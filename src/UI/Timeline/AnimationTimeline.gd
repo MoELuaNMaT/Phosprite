@@ -116,8 +116,7 @@ func _ready() -> void:
 	cel_size = loaded_cel_size
 	add_layer_list.get_popup().id_pressed.connect(on_add_layer_list_id_pressed)
 	frame_scroll_bar.value_changed.connect(_frame_scroll_changed)
-	if not frame_hbox.resized.is_connected(adjust_scroll_container):
-		frame_hbox.resized.connect(adjust_scroll_container.call_deferred)
+	_connect_tag_alignment_signals()
 	animation_timer.wait_time = 1 / Global.current_project.fps
 	fps_spinbox.value = Global.current_project.fps
 	_fill_blend_modes_option_button()
@@ -393,9 +392,26 @@ func _get_minimum_size() -> Vector2:
 	return Vector2(layer_vbox.size.x + cel_size + 26, cel_size + 105)
 
 
+func _connect_tag_alignment_signals() -> void:
+	var deferred_sync := adjust_scroll_container.call_deferred
+	var header_margin := (
+		frame_hbox.get_parent() as Control if is_instance_valid(frame_hbox) else null
+	)
+	var header_clip := (
+		header_margin.get_parent() as Container if is_instance_valid(header_margin) else null
+	)
+	for ctrl: Control in [frame_hbox, frame_scroll_container, tag_scroll_container, header_clip]:
+		if is_instance_valid(ctrl) and not ctrl.resized.is_connected(deferred_sync):
+			ctrl.resized.connect(deferred_sync)
+	for cont: Container in [frame_hbox, frame_scroll_container as Container, header_clip]:
+		if is_instance_valid(cont) and not cont.sort_children.is_connected(deferred_sync):
+			cont.sort_children.connect(deferred_sync)
+
+
 func _frame_scroll_changed(_value: float) -> void:
-	# Update the tag scroll as well:
+	# Update the tag scroll immediately and reconcile once sibling scroll containers settle:
 	adjust_scroll_container()
+	adjust_scroll_container.call_deferred()
 
 
 func _on_LayerVBox_resized() -> void:
@@ -1969,14 +1985,16 @@ func _on_layer_frame_h_split_dragged(offset: int) -> void:
 		layer_frame_header_h_split.split_offset = offset
 	if layer_frame_h_split.split_offset != offset:
 		layer_frame_h_split.split_offset = offset
+	adjust_scroll_container.call_deferred()
 
 
 func _on_keyframe_timeline_button_pressed() -> void:
 	var keyframe_timeline_enabled := not keyframe_timeline.visible
 	keyframe_timeline.visible = keyframe_timeline_enabled
-	_sync_tag_row_visibility()
 	layer_frame_header_h_split.get_parent().visible = not keyframe_timeline_enabled
 	frame_scroll_container.get_parent().visible = not keyframe_timeline_enabled
+	_sync_tag_row_visibility()
+	adjust_scroll_container.call_deferred()
 	PhospriteStage4Timeline.sync_keyframe_timeline_button(
 		keyframe_timeline_button, keyframe_timeline_enabled
 	)

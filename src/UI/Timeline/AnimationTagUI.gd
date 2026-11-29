@@ -7,7 +7,7 @@ const PhospriteTokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 
 var tag: AnimationTag
 var dragging_tag: AnimationTag
-var dragged_initial := 0
+var dragged_initial := 0.0
 var is_dragging := Drag.NONE
 
 @onready var line_2d := $Line2D as Line2D
@@ -132,6 +132,8 @@ func _resize_tag(resize: Drag, value: int) -> void:
 
 func _on_resize_from_gui_input(event: InputEvent) -> void:
 	var cel_size: int = Global.animation_timeline.cel_size
+	if cel_size <= 0:
+		return
 	if event is InputEventMouseButton:
 		if event.pressed:
 			is_dragging = Drag.FROM
@@ -145,14 +147,15 @@ func _on_resize_from_gui_input(event: InputEvent) -> void:
 			dragging_tag = null
 	elif event is InputEventMouseMotion:
 		if is_dragging == Drag.FROM:
-			var dragged_offset := snappedi(event.global_position.x, cel_size)
-			var diff := roundi(float(dragged_offset - dragged_initial) / cel_size)
+			var diff := roundi((event.global_position.x - dragged_initial) / float(cel_size))
 			dragging_tag.from = clampi(tag.from + diff, 1, tag.to)
 			update_position_and_size(dragging_tag)
 
 
 func _on_resize_to_gui_input(event: InputEvent) -> void:
 	var cel_size: int = Global.animation_timeline.cel_size
+	if cel_size <= 0:
+		return
 	if event is InputEventMouseButton:
 		if event.pressed:
 			is_dragging = Drag.TO
@@ -166,7 +169,6 @@ func _on_resize_to_gui_input(event: InputEvent) -> void:
 			dragging_tag = null
 	elif event is InputEventMouseMotion:
 		if is_dragging == Drag.TO:
-			var dragged_offset := snappedi(event.global_position.x, cel_size)
-			var diff := roundi(float(dragged_offset - dragged_initial) / cel_size)
+			var diff := roundi((event.global_position.x - dragged_initial) / float(cel_size))
 			dragging_tag.to = clampi(tag.to + diff, tag.from, Global.current_project.frames.size())
 			update_position_and_size(dragging_tag)

@@ -83,10 +83,16 @@ func test_animation_tag_span_aligns_exactly_to_frame_range() -> void:
 	check_has(
 		tl_source,
 		"var unscrolled_frame_x := frame_hbox.global_position.x + scroll_x",
-		"TagSpacer aligns directly to unscrolled FrameHBox global X",
+		"sync_tag_scroll_alignment computes unscrolled FrameHBox global X",
 	)
 	check_has(
 		tl_source,
-		"hbox.custom_minimum_size.x = spacer_w + frame_hbox.size.x + extra_right",
-		"TagScroll HBoxContainer width includes TagSpacer plus FrameHBox width",
+		"tag_container.position = Vector2(frame_hbox.global_position.x - expected_clip_global_x, 0.0)",
+		"TagContainer anchors directly to FrameHBox global X inside TagClip",
+	)
+	var tscn := FileAccess.get_file_as_string("res://src/UI/Timeline/AnimationTimeline.tscn")
+	check_has(
+		tscn,
+		'parent="TimelineContainer/MainBodyPanel/MainBodyVBoxContainer"',
+		"TagScroll lives inside MainBodyVBoxContainer directly above the Frame header row",
 	)

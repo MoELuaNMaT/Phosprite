@@ -81,6 +81,7 @@ func frames_array() -> Array:
 
 func _frame_span_metrics() -> Vector2:
 	var timeline := Global.animation_timeline
+	var cel_w: int = timeline.cel_size if is_instance_valid(timeline) else 36
 	var frame_hbox := (
 		timeline.get("frame_hbox") as HBoxContainer if is_instance_valid(timeline) else null
 	)
@@ -90,16 +91,19 @@ func _frame_span_metrics() -> Vector2:
 		if from_idx >= 0 and to_idx >= from_idx and to_idx < frame_hbox.get_child_count():
 			var start_btn := frame_hbox.get_child(from_idx) as Control
 			var end_btn := frame_hbox.get_child(to_idx) as Control
-			if (
+			var min_btn_w := maxf(1.0, float(mini(cel_w, 22)))
+			var layout_ready := (
 				is_instance_valid(start_btn)
 				and is_instance_valid(end_btn)
-				and start_btn.size.x > 0.0
-				and end_btn.size.x > 0.0
-			):
+				and start_btn.size.x >= min_btn_w
+				and end_btn.size.x >= min_btn_w
+				and (from_idx == 0 or start_btn.position.x > 0.0)
+				and (to_idx == from_idx or end_btn.position.x > start_btn.position.x)
+			)
+			if layout_ready:
 				var left_x := start_btn.position.x + 1.0
 				var right_x := end_btn.position.x + end_btn.size.x - 1.0
 				return Vector2(left_x, maxf(4.0, right_x - left_x))
-	var cel_w: int = timeline.cel_size if is_instance_valid(timeline) else 36
 	var tag_base_size := cel_w + CEL_SEPARATION
 	return Vector2(
 		float((from - 1) * tag_base_size + 1), float(maxi(4, get_size() * tag_base_size - 2))
@@ -114,6 +118,16 @@ func get_minimum_size() -> int:
 	return roundi(_frame_span_metrics().y)
 
 
+static func _resolve_frame_clip_control(frame_hbox: Control, frame_scroll: Control) -> Control:
+	if is_instance_valid(frame_hbox):
+		var header_margin := frame_hbox.get_parent() as Control
+		if is_instance_valid(header_margin):
+			var header_clip := header_margin.get_parent() as Control
+			if is_instance_valid(header_clip):
+				return header_clip
+	return frame_scroll
+
+
 static func sync_tag_scroll_alignment(
 	tag_scroll: ScrollContainer,
 	tag_spacer: Control,
@@ -126,19 +140,44 @@ static func sync_tag_scroll_alignment(
 		return
 	var scroll_x := frame_scroll_bar.value if is_instance_valid(frame_scroll_bar) else 0.0
 	var unscrolled_frame_x := frame_hbox.global_position.x + scroll_x
-	var spacer_w := maxf(0.0, unscrolled_frame_x - tag_scroll.global_position.x)
+	var clip_control := _resolve_frame_clip_control(frame_hbox, frame_scroll)
+	var clip_left_global_x := (
+		clip_control.global_position.x
+		if (is_instance_valid(clip_control) and clip_control.size.x > 0.0)
+		else unscrolled_frame_x
+	)
+	var spacer_w := maxf(0.0, clip_left_global_x - tag_scroll.global_position.x)
 	if is_instance_valid(tag_spacer):
 		tag_spacer.custom_minimum_size.x = spacer_w
-	if is_instance_valid(tag_container):
-		tag_container.custom_minimum_size = Vector2(
-			frame_hbox.size.x, tag_container.custom_minimum_size.y
-		)
-	var frame_view_w := frame_scroll.size.x if is_instance_valid(frame_scroll) else 0.0
-	var extra_right := maxf(0.0, tag_scroll.size.x - spacer_w - frame_view_w)
 	var hbox := tag_scroll.get_child(0) as Control if tag_scroll.get_child_count() > 0 else null
-	if is_instance_valid(hbox):
-		hbox.custom_minimum_size.x = spacer_w + frame_hbox.size.x + extra_right
-	tag_scroll.scroll_horizontal = roundi(scroll_x)
+	var tag_parent := (
+		tag_container.get_parent() as Control if is_instance_valid(tag_container) else null
+	)
+	var span_w := maxf(frame_hbox.size.x, frame_hbox.get_combined_minimum_size().x)
+	var row_h := maxf(tag_scroll.size.y, tag_scroll.custom_minimum_size.y)
+	if is_instance_valid(tag_parent) and tag_parent != hbox:
+		var clip_w := (
+			clip_control.size.x
+			if (is_instance_valid(clip_control) and clip_control.size.x > 0.0)
+			else maxf(0.0, tag_scroll.size.x - spacer_w)
+		)
+		if is_instance_valid(hbox):
+			hbox.custom_minimum_size.x = spacer_w + clip_w
+		tag_scroll.scroll_horizontal = 0
+		tag_parent.position = Vector2(spacer_w, 0.0)
+		tag_parent.size = Vector2(clip_w, row_h)
+		var expected_clip_global_x := tag_scroll.global_position.x + spacer_w
+		tag_container.custom_minimum_size = Vector2(span_w, tag_container.custom_minimum_size.y)
+		tag_container.position = Vector2(frame_hbox.global_position.x - expected_clip_global_x, 0.0)
+		tag_container.size = Vector2(span_w, row_h)
+	else:
+		if is_instance_valid(tag_container):
+			tag_container.custom_minimum_size = Vector2(span_w, tag_container.custom_minimum_size.y)
+		var frame_view_w := frame_scroll.size.x if is_instance_valid(frame_scroll) else 0.0
+		var extra_right := maxf(0.0, tag_scroll.size.x - spacer_w - frame_view_w)
+		if is_instance_valid(hbox):
+			hbox.custom_minimum_size.x = spacer_w + span_w + extra_right
+		tag_scroll.scroll_horizontal = roundi(scroll_x)
 	if is_instance_valid(tag_container):
 		for tag_c: Control in tag_container.get_children():
 			if tag_c.has_method(&"update_position_and_size"):

@@ -802,31 +802,6 @@ value = 6.0
 allow_greater = true
 suffix = "FPS"
 
-[node name="TagScroll" type="ScrollContainer" parent="TimelineContainer/TimelineButtons/VBoxContainer" unique_id=383551925]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 24)
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-mouse_filter = 2
-theme = SubResource("20")
-vertical_scroll_mode = 3
-
-[node name="HBoxContainer" type="HBoxContainer" parent="TimelineContainer/TimelineButtons/VBoxContainer/TagScroll" unique_id=499322457]
-layout_mode = 2
-size_flags_horizontal = 3
-size_flags_vertical = 3
-theme_override_constants/separation = 0
-
-[node name="TagSpacer" type="Control" parent="TimelineContainer/TimelineButtons/VBoxContainer/TagScroll/HBoxContainer" unique_id=1421991326]
-unique_name_in_owner = true
-layout_mode = 2
-
-[node name="TagContainer" type="Control" parent="TimelineContainer/TimelineButtons/VBoxContainer/TagScroll/HBoxContainer" unique_id=1957699808]
-unique_name_in_owner = true
-layout_mode = 2
-size_flags_horizontal = 3
-
 [node name="MainBodyPanel" type="PanelContainer" parent="TimelineContainer" unique_id=206516430]
 layout_mode = 2
 size_flags_vertical = 3
@@ -836,6 +811,42 @@ mouse_filter = 1
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 0
+
+[node name="TagScroll" type="ScrollContainer" parent="TimelineContainer/MainBodyPanel/MainBodyVBoxContainer" unique_id=383551925]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 24)
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 1
+mouse_filter = 2
+theme = SubResource("20")
+horizontal_scroll_mode = 3
+vertical_scroll_mode = 3
+
+[node name="HBoxContainer" type="HBoxContainer" parent="TimelineContainer/MainBodyPanel/MainBodyVBoxContainer/TagScroll" unique_id=499322457]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+theme_override_constants/separation = 0
+
+[node name="TagSpacer" type="Control" parent="TimelineContainer/MainBodyPanel/MainBodyVBoxContainer/TagScroll/HBoxContainer" unique_id=1421991326]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+
+[node name="TagClip" type="Control" parent="TimelineContainer/MainBodyPanel/MainBodyVBoxContainer/TagScroll/HBoxContainer"]
+unique_name_in_owner = true
+clip_contents = true
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_filter = 2
+
+[node name="TagContainer" type="Control" parent="TimelineContainer/MainBodyPanel/MainBodyVBoxContainer/TagScroll/HBoxContainer/TagClip" unique_id=1957699808]
+unique_name_in_owner = true
+layout_mode = 0
+mouse_filter = 2
 
 [node name="MarginContainer" type="MarginContainer" parent="TimelineContainer/MainBodyPanel/MainBodyVBoxContainer" unique_id=444685561]
 clip_contents = true

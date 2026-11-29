@@ -341,6 +341,11 @@ func _find_tag_resize_target(screen_position: Vector2) -> Dictionary:
 	var tag_container := _timeline.get("tag_container") as Control
 	if not is_instance_valid(tag_container):
 		return {}
+	var tag_clip := tag_container.get_parent() as Control
+	if is_instance_valid(tag_clip) and tag_clip.clip_contents:
+		var clip_rect := tag_clip.get_global_rect()
+		if screen_position.x < clip_rect.position.x or screen_position.x > clip_rect.end.x:
+			return {}
 	var best_target: Dictionary = {}
 	var best_distance := INF
 	var best_inside_body := false
