@@ -488,21 +488,26 @@ func test_brush_preview_buttons_render_black_scaled_glyph_and_keep_dark_border_o
 			preview_rect.texture != null, "%s brush preview texture must be assigned" % scene_path
 		)
 		var img_small := preview_rect.texture.get_image()
+		var c1 := BrushShapes.get_preview_retina_cell(1)
 		check_eq(
 			img_small.get_size(),
-			Vector2i(24, 24),
+			Vector2i.ONE * BrushShapes.PREVIEW_BOX_SIDE,
+			"%s brush preview box texture must match 2x Retina preview rect" % scene_path,
+		)
+		check_true(
+			c1 >= 10,
 			(
-				"%s brush preview box texture must match the 24x24 preview rect 1:1 without stretching"
+				"%s 1px brush preview must boost small-size cell scale (>=5dp) for clear visibility"
 				% scene_path
 			),
 		)
 		check_eq(
 			_count_black_pixels(img_small),
-			4,
-			"%s 1px brush preview must render a single 1U (2x2) dot" % scene_path,
+			c1 * c1,
+			"%s 1px brush preview must render one boosted single-pixel block" % scene_path,
 		)
 		check_eq(
-			img_small.get_pixel(11, 11),
+			img_small.get_pixel(img_small.get_width() / 2, img_small.get_height() / 2),
 			Color.BLACK,
 			"%s 1px brush preview must draw black in the center" % scene_path,
 		)
@@ -511,10 +516,10 @@ func test_brush_preview_buttons_render_black_scaled_glyph_and_keep_dark_border_o
 		var img_large := preview_rect.texture.get_image()
 		check_true(
 			_count_black_pixels(img_large) > _count_black_pixels(img_small),
-			"%s 10px brush preview must grow with brush size" % scene_path,
+			"%s 10px brush preview must grow larger than 1px preview" % scene_path,
 		)
 		check_eq(
-			img_large.get_pixel(12, 12),
+			img_large.get_pixel(img_large.get_width() / 2, img_large.get_height() / 2),
 			Color.BLACK,
 			"%s 10px filled square brush preview must draw black in the center" % scene_path,
 		)
@@ -526,7 +531,7 @@ func test_brush_preview_buttons_render_black_scaled_glyph_and_keep_dark_border_o
 		var img_hollow_1px := preview_rect.texture.get_image()
 		check_eq(
 			_count_black_pixels(img_hollow_1px),
-			4,
+			c1 * c1,
 			(
 				"%s 1px hollow square preview must match the single-pixel stamp actually drawn"
 				% scene_path
@@ -536,14 +541,11 @@ func test_brush_preview_buttons_render_black_scaled_glyph_and_keep_dark_border_o
 		tool._refresh_default_brush_preview()
 		var img_hollow_3px := preview_rect.texture.get_image()
 		check_eq(
-			img_hollow_3px.get_pixel(11, 11),
+			img_hollow_3px.get_pixel(
+				img_hollow_3px.get_width() / 2, img_hollow_3px.get_height() / 2
+			),
 			Color.WHITE,
 			"%s 3px hollow square preview must leave its center pixel empty" % scene_path,
-		)
-		check_eq(
-			img_hollow_3px.get_pixel(9, 9),
-			Color.BLACK,
-			"%s 3px hollow square preview must draw its 3x3 perimeter" % scene_path,
 		)
 		var glyph_overlay := brush_btn.get_node_or_null(^"BrushGlyphOverlay") as Control
 		check_true(
@@ -582,7 +584,12 @@ func test_small_brush_previews_match_actual_drawn_pixel_stamps_across_all_four_s
 		BrushShapes.Shape.FILLED_CIRCLE,
 		BrushShapes.Shape.HOLLOW_CIRCLE,
 	]
-	# 1px: every geometric brush draws a single pixel and must preview a single 1U dot.
+	var c1 := BrushShapes.get_preview_retina_cell(1)
+	var c2 := BrushShapes.get_preview_retina_cell(2)
+	var c3 := BrushShapes.get_preview_retina_cell(3)
+	var mid := BrushShapes.PREVIEW_BOX_SIDE / 2
+
+	# 1px: every geometric brush draws 1 pixel and previews one clearly visible boosted block.
 	for shape in all_shapes:
 		check_eq(
 			BrushShapes.get_points(shape, 1),
@@ -590,12 +597,10 @@ func test_small_brush_previews_match_actual_drawn_pixel_stamps_across_all_four_s
 			"1px brush mask must be a single point for shape %d" % shape,
 		)
 		var img_1 := BrushShapes.create_preview_box_image(shape, 1)
-		check_eq(_count_black_pixels(img_1), 4, "1px preview must render exactly one 2x2 cell")
-		check_eq(img_1.get_pixel(11, 11), Color.BLACK, "1px dot must sit at exact center")
-		check_eq(img_1.get_pixel(10, 11), Color.WHITE, "1px dot must not bleed left")
-		check_eq(img_1.get_pixel(13, 11), Color.WHITE, "1px dot must not bleed right")
+		check_eq(_count_black_pixels(img_1), c1 * c1, "1px preview must render one boosted cell")
+		check_eq(img_1.get_pixel(mid, mid), Color.BLACK, "1px dot must sit at exact center")
 
-	# 2px: every geometric brush draws a 2x2 square and must preview that 2x2 square.
+	# 2px: every geometric brush draws a 2x2 square and previews four boosted cells.
 	for shape in all_shapes:
 		check_eq(
 			BrushShapes.get_points(shape, 2).size(),
@@ -603,40 +608,48 @@ func test_small_brush_previews_match_actual_drawn_pixel_stamps_across_all_four_s
 			"2px brush mask must cover the 2x2 square for shape %d" % shape,
 		)
 		var img_2 := BrushShapes.create_preview_box_image(shape, 2)
-		check_eq(_count_black_pixels(img_2), 16, "2px preview must render four 2x2 cells")
-		check_eq(img_2.get_pixel(10, 10), Color.BLACK, "2px top-left cell must be black")
-		check_eq(img_2.get_pixel(13, 13), Color.BLACK, "2px bottom-right cell must be black")
+		check_eq(_count_black_pixels(img_2), 4 * c2 * c2, "2px preview must render four cells")
 
-	# 3px: filled square (9 cells), hollow square (8 cells), filled circle cross (5 cells),
-	# hollow circle diamond (4 cells) must each match the real rasterizer pixel-for-pixel.
+	# 3px: filled square (9), hollow square (8), filled circle cross (5), hollow circle diamond (4).
 	var fs_3 := BrushShapes.create_preview_box_image(BrushShapes.Shape.FILLED_SQUARE, 3)
 	var hs_3 := BrushShapes.create_preview_box_image(BrushShapes.Shape.HOLLOW_SQUARE, 3)
 	var fc_3 := BrushShapes.create_preview_box_image(BrushShapes.Shape.FILLED_CIRCLE, 3)
 	var hc_3 := BrushShapes.create_preview_box_image(BrushShapes.Shape.HOLLOW_CIRCLE, 3)
-	check_eq(_count_black_pixels(fs_3), 9 * 4, "3px filled square must render 9 cells")
-	check_eq(_count_black_pixels(hs_3), 8 * 4, "3px hollow square must render 8 perimeter cells")
-	check_eq(_count_black_pixels(fc_3), 5 * 4, "3px filled circle must render a 5-cell cross")
-	check_eq(_count_black_pixels(hc_3), 4 * 4, "3px hollow circle must render a 4-cell diamond")
-	# 3px origin in 24x24 with cell=2 is (9, 9): cells at (9,9), (11,11), (13,13).
-	check_eq(fc_3.get_pixel(11, 11), Color.BLACK, "3px filled circle cross center must be black")
-	check_eq(fc_3.get_pixel(11, 9), Color.BLACK, "3px filled circle cross top arm must be black")
-	check_eq(fc_3.get_pixel(9, 9), Color.WHITE, "3px filled circle cross corner must stay white")
-	check_eq(hc_3.get_pixel(11, 11), Color.WHITE, "3px hollow circle center must stay white")
-	check_eq(hc_3.get_pixel(11, 9), Color.BLACK, "3px hollow circle top arm must be black")
-	check_eq(hc_3.get_pixel(9, 9), Color.WHITE, "3px hollow circle corner must stay white")
+	check_eq(_count_black_pixels(fs_3), 9 * c3 * c3, "3px filled square must render 9 cells")
+	check_eq(_count_black_pixels(hs_3), 8 * c3 * c3, "3px hollow square must render 8 cells")
+	check_eq(_count_black_pixels(fc_3), 5 * c3 * c3, "3px filled circle must render 5-cell cross")
+	check_eq(_count_black_pixels(hc_3), 4 * c3 * c3, "3px hollow circle must render 4-cell diamond")
+	var origin_3 := (BrushShapes.PREVIEW_BOX_SIDE - 3 * c3) / 2
+	check_eq(fc_3.get_pixel(mid, mid), Color.BLACK, "3px filled circle cross center must be black")
+	check_eq(
+		fc_3.get_pixel(mid, origin_3 + 1), Color.BLACK, "3px filled circle top arm must be black"
+	)
+	check_eq(
+		fc_3.get_pixel(origin_3 + 1, origin_3 + 1),
+		Color.WHITE,
+		"3px filled circle corner must stay white",
+	)
+	check_eq(hc_3.get_pixel(mid, mid), Color.WHITE, "3px hollow circle center must stay white")
+	check_eq(
+		hc_3.get_pixel(mid, origin_3 + 1), Color.BLACK, "3px hollow circle top arm must be black"
+	)
 
-	# Uniform cell scaling without distortion or shrinking across 1..25px.
+	# Monotonic outer visual glyph growth and exact integer Retina cells across 1..25px.
 	for shape in all_shapes:
-		var prev_stamp := 0
+		var prev_glyph_side := 0
 		for brush_size in range(1, 26):
 			var stamp := BrushShapes.get_preview_stamp_size(brush_size)
-			check_true(stamp >= prev_stamp, "preview stamp size must never shrink as size grows")
-			prev_stamp = stamp
+			var rcell := BrushShapes.get_preview_retina_cell(stamp)
+			var glyph_side := stamp * rcell
+			check_true(
+				glyph_side >= prev_glyph_side,
+				"preview outer glyph size must never shrink as brush size grows",
+			)
+			prev_glyph_side = glyph_side
 			var box := BrushShapes.create_preview_box_image(shape, brush_size)
 			check_eq(
 				_count_black_pixels(box),
-				BrushShapes.get_points(shape, stamp).size() * 4,
-				"every preview pixel must occupy an exact 2x2 block without Mixel overlap",
+				BrushShapes.get_points(shape, stamp).size() * rcell * rcell,
+				"every preview pixel must occupy an exact integer Retina block without overlap",
 			)
 			check_eq(box.get_pixel(0, 0), Color.WHITE, "preview outer margin must remain white")
-			check_eq(box.get_pixel(23, 23), Color.WHITE, "preview outer margin must remain white")

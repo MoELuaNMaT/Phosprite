@@ -10,9 +10,16 @@ enum Shape {
 
 const PREVIEW_SOURCE_LIMIT := 64
 const PREVIEW_PADDING := 2
-const PREVIEW_PIXEL_CELL := 2
-const PREVIEW_BOX_SIDE := 24
-const PREVIEW_BOX_MARGIN := 1
+const PREVIEW_RETINA_SCALE := 2
+const PREVIEW_BOX_LOGICAL_SIDE := 24
+const PREVIEW_BOX_SIDE := PREVIEW_BOX_LOGICAL_SIDE * PREVIEW_RETINA_SCALE
+const SMALL_BRUSH_RETINA_CELLS := {
+	1: 12,
+	2: 8,
+	3: 7,
+	4: 6,
+}
+const DEFAULT_RETINA_CELL := 5
 
 
 static func get_points(shape: Shape, brush_size: int) -> Array[Vector2i]:
@@ -33,16 +40,22 @@ static func get_points(shape: Shape, brush_size: int) -> Array[Vector2i]:
 	return []
 
 
+static func get_preview_retina_cell(stamp_size: int) -> int:
+	var safe_stamp := maxi(1, stamp_size)
+	return int(SMALL_BRUSH_RETINA_CELLS.get(safe_stamp, DEFAULT_RETINA_CELL))
+
+
 static func get_preview_stamp_size(
 	brush_size: int,
-	inner_side := float(PREVIEW_BOX_SIDE),
-	cell := PREVIEW_PIXEL_CELL,
-	margin := float(PREVIEW_BOX_MARGIN),
+	inner_side_dp := float(PREVIEW_BOX_LOGICAL_SIDE),
 ) -> int:
-	var safe_cell := maxi(1, cell)
-	var usable := maxf(float(safe_cell), inner_side - margin * 2.0)
-	var max_stamp := maxi(1, int(floorf(usable / float(safe_cell))))
-	return clampi(maxi(1, brush_size), 1, max_stamp)
+	var inner_retina := maxi(8, int(roundf(inner_side_dp * float(PREVIEW_RETINA_SCALE))))
+	var usable_retina := maxi(DEFAULT_RETINA_CELL, inner_retina - 2)
+	var max_stamp := maxi(1, int(floorf(float(usable_retina) / float(DEFAULT_RETINA_CELL))))
+	var candidate := clampi(maxi(1, brush_size), 1, max_stamp)
+	while candidate > 1 and candidate * get_preview_retina_cell(candidate) > usable_retina:
+		candidate -= 1
+	return candidate
 
 
 static func create_preview_image(
@@ -67,19 +80,19 @@ static func create_preview_box_image(
 	brush_size: int,
 	box_side := PREVIEW_BOX_SIDE,
 	color := Color.BLACK,
-	cell := PREVIEW_PIXEL_CELL,
 ) -> Image:
-	var safe_side := maxi(4, box_side)
-	var safe_cell := maxi(1, cell)
-	var stamp_size := get_preview_stamp_size(brush_size, float(safe_side), safe_cell)
-	var glyph_side := stamp_size * safe_cell
+	var safe_side := maxi(16, box_side)
+	var inner_dp := float(safe_side) / float(PREVIEW_RETINA_SCALE)
+	var stamp_size := get_preview_stamp_size(brush_size, inner_dp)
+	var rcell := mini(get_preview_retina_cell(stamp_size), maxi(1, (safe_side - 2) / stamp_size))
+	var glyph_side := stamp_size * rcell
 	@warning_ignore("integer_division")
 	var origin := Vector2i((safe_side - glyph_side) / 2, (safe_side - glyph_side) / 2)
-	var pixel_rect_size := Vector2i(safe_cell, safe_cell)
+	var pixel_rect_size := Vector2i(rcell, rcell)
 	var image := Image.create_empty(safe_side, safe_side, false, Image.FORMAT_RGBA8)
 	image.fill(Color.WHITE)
 	for point in get_points(shape, stamp_size):
-		image.fill_rect(Rect2i(origin + point * safe_cell, pixel_rect_size), color)
+		image.fill_rect(Rect2i(origin + point * rcell, pixel_rect_size), color)
 	return image
 
 
@@ -128,12 +141,14 @@ static func draw_preview_glyph(
 	if safe_size.x <= inset * 2.0 or safe_size.y <= inset * 2.0:
 		safe_size = Vector2(32.0, 32.0)
 	var inner_side := maxf(8.0, floorf(minf(safe_size.x, safe_size.y) - inset * 2.0))
-	var cell := float(PREVIEW_PIXEL_CELL)
-	var stamp_size := get_preview_stamp_size(brush_size, inner_side, PREVIEW_PIXEL_CELL)
-	var glyph_side := float(stamp_size * PREVIEW_PIXEL_CELL)
+	var stamp_size := get_preview_stamp_size(brush_size, inner_side)
+	var rcell := get_preview_retina_cell(stamp_size)
+	var scale_inv := 1.0 / float(PREVIEW_RETINA_SCALE)
+	var cell := float(rcell) * scale_inv
+	var glyph_retina := float(stamp_size * rcell)
 	var origin := Vector2(
-		floorf((safe_size.x - glyph_side) * 0.5),
-		floorf((safe_size.y - glyph_side) * 0.5),
+		floorf((safe_size.x * float(PREVIEW_RETINA_SCALE) - glyph_retina) * 0.5) * scale_inv,
+		floorf((safe_size.y * float(PREVIEW_RETINA_SCALE) - glyph_retina) * 0.5) * scale_inv,
 	)
 	var pixel_size := Vector2(cell, cell)
 	canvas.draw_rect(
