@@ -26,6 +26,7 @@ var _controls_toggle_button: Button
 var _last_drawer_height := 42.0
 var _last_adapted_project_id := -1
 var _pending_reconcile_token := 0
+var _last_preview_touch_msec := -1
 
 @onready
 var preview_viewport_container := $VBox/HBox/PreviewViewportContainer as SubViewportContainer
@@ -99,7 +100,35 @@ static func is_touch_canceled(event: InputEventScreenTouch) -> bool:
 	return event.canceled or (not event.pressed and event.position == Vector2(-1, -1))
 
 
+static func should_ignore_preview_mouse_button(
+	event: InputEventMouseButton,
+	has_active_touches: bool,
+	now_msec: int,
+	last_touch_msec: int,
+) -> bool:
+	if event == null or event.button_index != MOUSE_BUTTON_LEFT or not event.pressed:
+		return true
+	return not TouchUIBehavior.should_restore_pointer_mode(
+		event.device, has_active_touches, now_msec, last_touch_msec
+	)
+
+
+func _is_in_touch_grace_window(now_msec: int = Time.get_ticks_msec()) -> bool:
+	return not TouchUIBehavior.should_restore_pointer_mode(
+		0, not _preview_touches.is_empty(), now_msec, _last_preview_touch_msec
+	)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+		if not _preview_touches.is_empty() or not _navigation_ids.is_empty():
+			_preview_touches.clear()
+			_rebase_preview_navigation()
+
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_last_preview_touch_msec = Time.get_ticks_msec()
 	if OS.get_name() != "iOS" or not is_visible_in_tree():
 		return
 	if event is InputEventScreenTouch:
@@ -109,22 +138,30 @@ func _input(event: InputEvent) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if event is not InputEventMouseButton:
+		return
+	var mb := event as InputEventMouseButton
+	if should_ignore_preview_mouse_button(
+		mb, not _preview_touches.is_empty(), Time.get_ticks_msec(), _last_preview_touch_msec
+	):
+		return
+	if not mb.double_click:
+		return
 	var checker: ColorRect = $VBox/HBox/PreviewViewportContainer/SubViewport/TransparentChecker
-	if event is InputEventMouseButton:
-		var mouse_pos := checker.get_local_mouse_position()
-		if (
-			mouse_pos.x >= 0
-			and mouse_pos.y >= 0
-			and mouse_pos.x <= checker.size.x
-			and mouse_pos.y <= checker.size.y
-		):
-			if event.double_click:
-				if canvas_preview.mode == canvas_preview.Mode.SPRITESHEET:
-					var sprite_sheet_idx = canvas_preview.frame_index
-					var x: int = sprite_sheet_idx % canvas_preview.h_frames
-					var y: int = sprite_sheet_idx / canvas_preview.v_frames
-					mouse_pos += Vector2(x, y) * checker.size
-				Global.camera.offset = mouse_pos
+	var mouse_pos := checker.get_local_mouse_position()
+	if (
+		mouse_pos.x >= 0
+		and mouse_pos.y >= 0
+		and mouse_pos.x <= checker.size.x
+		and mouse_pos.y <= checker.size.y
+	):
+		if canvas_preview.mode == canvas_preview.Mode.SPRITESHEET:
+			var sprite_sheet_idx = canvas_preview.frame_index
+			var x: int = sprite_sheet_idx % canvas_preview.h_frames
+			var y: int = sprite_sheet_idx / canvas_preview.v_frames
+			mouse_pos += Vector2(x, y) * checker.size
+		Global.camera.offset = mouse_pos
+		Global.camera.update_transparent_checker_offset()
 
 
 func _handle_preview_touch(event: InputEventScreenTouch) -> void:
@@ -863,6 +900,8 @@ func _on_EndFrame_value_changed(value: float) -> void:
 
 
 func _on_PreviewViewportContainer_mouse_entered() -> void:
+	if OS.get_name() == "iOS" and _is_in_touch_grace_window():
+		return
 	camera.set_process_input(true)
 
 

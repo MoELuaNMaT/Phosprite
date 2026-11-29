@@ -1247,17 +1247,29 @@ func _position_quick_hud() -> void:
 
 
 func _draw_quick_hud_preview() -> void:
-	if not is_instance_valid(_quick_hud_preview):
+	if not is_instance_valid(_quick_hud_preview) or _quick_pixel_mode == Tokens.LEGACY:
 		return
 	var center := _quick_hud_preview.size * 0.5
-	var mode := _quick_pixel_mode
-	if mode == Tokens.LEGACY:
-		return
-	var outline := Tokens.color(mode, &"outline_ink")
+	var outline := Tokens.color(_quick_pixel_mode, &"outline_ink")
 	var fill := Tools.get_assigned_color(MOUSE_BUTTON_LEFT)
-	# Keep actual pixel size; larger brushes are clipped by the preview
-	# viewport, not falsely represented as a different brush size.
 	var square := roundi(maxf(_quick_hud_value, 1.0)) if _quick_hud_size_mode else 12
+	var draw_tool := _current_tool_options() as BaseDrawTool
+	if (
+		_quick_hud_size_mode
+		and draw_tool != null
+		and draw_tool._brush != null
+		and draw_tool._brush.type in BaseDrawTool.DEFAULT_GEOMETRIC_BRUSHES
+		and square <= 64
+	):
+		BrushShapeGenerator.draw_hud_stamp(
+			_quick_hud_preview,
+			center,
+			draw_tool._default_brush_shape(draw_tool._brush.type),
+			square,
+			fill,
+			outline
+		)
+		return
 	var rect := Rect2(
 		Vector2(roundi(center.x - square * 0.5), roundi(center.y - square * 0.5)),
 		Vector2(square, square)

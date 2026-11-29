@@ -9,8 +9,6 @@ const DEFAULT_GEOMETRIC_BRUSHES := [
 	Brushes.CIRCLE,
 	Brushes.FILLED_CIRCLE,
 ]
-const BRUSH_PREVIEW_MIN_ICON_SIZE := 9
-const BRUSH_PREVIEW_MAX_ICON_SIZE := 15
 
 var _brush := Brushes.get_default_brush()
 var _brush_size := 1
@@ -254,12 +252,9 @@ func update_brush() -> void:
 
 func _refresh_default_brush_preview() -> void:
 	var shape := _default_brush_shape(_brush.type)
-	var icon_size := clampi(
-		maxi(_brush_size, BRUSH_PREVIEW_MIN_ICON_SIZE),
-		BRUSH_PREVIEW_MIN_ICON_SIZE,
-		BRUSH_PREVIEW_MAX_ICON_SIZE,
+	var preview := BrushShapes.create_preview_box_image(
+		shape, _brush_size, BrushShapes.PREVIEW_BOX_SIDE, Color.BLACK
 	)
-	var preview := BrushShapes.create_preview_image(shape, icon_size, Color.BLACK)
 	_brush_texture = ImageTexture.create_from_image(preview)
 	var brush_btn := $Brush/Type as Button
 	brush_btn.icon = null
@@ -314,12 +309,7 @@ func _draw_brush_glyph_overlay(overlay: Control) -> void:
 	if _brush == null or _brush.type not in DEFAULT_GEOMETRIC_BRUSHES:
 		return
 	var shape := _default_brush_shape(_brush.type)
-	var icon_size := clampi(
-		maxi(_brush_size, BRUSH_PREVIEW_MIN_ICON_SIZE),
-		BRUSH_PREVIEW_MIN_ICON_SIZE,
-		BRUSH_PREVIEW_MAX_ICON_SIZE,
-	)
-	BrushShapes.draw_preview_glyph(overlay, overlay.size, shape, icon_size, Color.BLACK, 4.0)
+	BrushShapes.draw_preview_glyph(overlay, overlay.size, shape, _brush_size, Color.BLACK, 4.0)
 
 
 func _default_brush_shape(brush_type: int) -> BrushShapes.Shape:

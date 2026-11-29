@@ -333,36 +333,19 @@ func _on_BrushSize_value_changed(value: float) -> void:
 func update_brush() -> void:
 	$Brush/BrushSize.suffix = "px"  # Assume we are using default brushes
 	match _brush.type:
-		Brushes.PIXEL:
-			_brush_texture = ImageTexture.create_from_image(
-				BrushShapes.create_preview_image(
-					BrushShapes.Shape.FILLED_SQUARE,
-					clampi(maxi(_brush_size, 9), 9, 15),
-					Color.BLACK
-				)
-			)
-		Brushes.HOLLOW_SQUARE:
-			_brush_texture = ImageTexture.create_from_image(
-				BrushShapes.create_preview_image(
-					BrushShapes.Shape.HOLLOW_SQUARE,
-					clampi(maxi(_brush_size, 9), 9, 15),
-					Color.BLACK
-				)
-			)
-		Brushes.CIRCLE:
-			_brush_texture = ImageTexture.create_from_image(
-				BrushShapes.create_preview_image(
-					BrushShapes.Shape.HOLLOW_CIRCLE,
-					clampi(maxi(_brush_size, 9), 9, 15),
-					Color.BLACK
-				)
-			)
-		Brushes.FILLED_CIRCLE:
-			_brush_texture = ImageTexture.create_from_image(
-				BrushShapes.create_preview_image(
-					BrushShapes.Shape.FILLED_CIRCLE,
-					clampi(maxi(_brush_size, 9), 9, 15),
-					Color.BLACK
+		Brushes.PIXEL, Brushes.HOLLOW_SQUARE, Brushes.CIRCLE, Brushes.FILLED_CIRCLE:
+			_brush_texture = (
+				ImageTexture
+				. create_from_image(
+					(
+						BrushShapes
+						. create_preview_box_image(
+							_default_brush_shape(_brush.type),
+							_brush_size,
+							BrushShapes.PREVIEW_BOX_SIDE,
+							Color.BLACK,
+						)
+					)
 				)
 			)
 		Brushes.FILE, Brushes.RANDOM_FILE, Brushes.CUSTOM:
@@ -482,20 +465,26 @@ func _ensure_brush_glyph_overlay() -> Control:
 	return overlay
 
 
+func _default_brush_shape(brush_type: int) -> BrushShapes.Shape:
+	match brush_type:
+		Brushes.PIXEL:
+			return BrushShapes.Shape.FILLED_SQUARE
+		Brushes.HOLLOW_SQUARE:
+			return BrushShapes.Shape.HOLLOW_SQUARE
+		Brushes.CIRCLE:
+			return BrushShapes.Shape.HOLLOW_CIRCLE
+		Brushes.FILLED_CIRCLE:
+			return BrushShapes.Shape.FILLED_CIRCLE
+	return BrushShapes.Shape.FILLED_SQUARE
+
+
 func _draw_brush_glyph_overlay(overlay: Control) -> void:
 	if not is_instance_valid(overlay) or _brush == null:
 		return
-	var shape := BrushShapes.Shape.FILLED_SQUARE
-	match _brush.type:
-		Brushes.PIXEL:
-			shape = BrushShapes.Shape.FILLED_SQUARE
-		Brushes.HOLLOW_SQUARE:
-			shape = BrushShapes.Shape.HOLLOW_SQUARE
-		Brushes.CIRCLE:
-			shape = BrushShapes.Shape.HOLLOW_CIRCLE
-		Brushes.FILLED_CIRCLE:
-			shape = BrushShapes.Shape.FILLED_CIRCLE
-		_:
-			return
-	var icon_size := clampi(maxi(_brush_size, 9), 9, 15)
-	BrushShapes.draw_preview_glyph(overlay, overlay.size, shape, icon_size, Color.BLACK, 4.0)
+	if (
+		_brush.type
+		not in [Brushes.PIXEL, Brushes.HOLLOW_SQUARE, Brushes.CIRCLE, Brushes.FILLED_CIRCLE]
+	):
+		return
+	var shape := _default_brush_shape(_brush.type)
+	BrushShapes.draw_preview_glyph(overlay, overlay.size, shape, _brush_size, Color.BLACK, 4.0)
