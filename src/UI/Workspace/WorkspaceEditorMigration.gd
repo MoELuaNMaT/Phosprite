@@ -676,10 +676,15 @@ func _configure_ui1_tools_fixed_width(enabled: bool) -> void:
 		current_size.x = UI1_TOOLS_FIXED_WIDTH
 		dock_host.set_module_size(Builtins.TOOLS_ID, current_size)
 	elif placement == WorkspaceSurface.Placement.FLOATING:
-		var current_rect := surface.get_floating_rect(Builtins.TOOLS_ID)
-		if current_rect.has_area():
-			current_rect.size.x = UI1_TOOLS_FIXED_WIDTH
-			surface.set_floating_rect(Builtins.TOOLS_ID, current_rect)
+		var desired_rect := surface.get_desired_floating_rect(Builtins.TOOLS_ID)
+		if (
+			desired_rect.has_area()
+			and not is_equal_approx(desired_rect.size.x, UI1_TOOLS_FIXED_WIDTH)
+		):
+			desired_rect.size.x = UI1_TOOLS_FIXED_WIDTH
+			surface.restore_floating_module(
+				Builtins.TOOLS_ID, desired_rect, surface.get_floating_anchors(Builtins.TOOLS_ID)
+			)
 
 
 func _merge_left_tool_options_into_tools() -> bool:

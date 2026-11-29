@@ -326,3 +326,172 @@ func test_real_project_switch_updates_mode_and_single_frame_binding() -> void:
 		AnimationTimeline.TIMELINE_HEIGHT_SECTION, project_b.project_uuid
 	)
 	timeline.set_timeline_mode(original_mode, false, false)
+
+
+func test_toolbar_and_palette_restore_positions_when_timeline_is_pulled_down_after_avoidance(
+) -> void:
+	var scene := tree.current_scene as Control
+	check_true(scene != null, "editor scene should be loaded")
+	if scene == null:
+		return
+
+	var shell := scene.get_node_or_null("AppShellController")
+	var surface := scene.find_child("WorkspaceSurface", true, false) as WorkspaceSurface
+	var dock_host := scene.find_child("WorkspaceDockHost", true, false) as WorkspaceDockHost
+	var store := scene.find_child("WorkspaceLayoutStore", true, false) as WorkspaceLayoutStore
+	var interaction := (
+		scene.find_child("WorkspaceInteractionController", true, false)
+		as WorkspaceInteractionController
+	)
+	var profile_ctrl := (
+		scene.find_child("WorkspaceUIProfileController", true, false)
+		as WorkspaceUIProfileController
+	)
+	var timeline := Global.animation_timeline as AnimationTimeline
+	check_true(
+		(
+			surface != null
+			and dock_host != null
+			and store != null
+			and interaction != null
+			and profile_ctrl != null
+			and timeline != null
+		),
+		"workspace runtime nodes must be available",
+	)
+	if (
+		surface == null
+		or dock_host == null
+		or store == null
+		or interaction == null
+		or profile_ctrl == null
+		or timeline == null
+	):
+		return
+
+	var prev_shell_mode := int(shell.mode) if shell != null else -1
+	if shell != null and prev_shell_mode != shell.ShellMode.EDITOR:
+		shell.set_mode(shell.ShellMode.EDITOR, false)
+	var prev_dock_size := dock_host.size
+	var prev_slot := store.get_active_layout_slot()
+	var saved_snapshot := store.capture_snapshot()
+	var prev_mode := timeline.get_timeline_mode()
+	var prev_tl_size := dock_host.layout.get_module_size(Builtins.TIMELINE_ID)
+
+	profile_ctrl.switch_profile(1)
+	timeline.set_timeline_mode(AnimationTimeline.TimelineMode.ANIMATION, false)
+	await tree.process_frame
+	if dock_host.size.x < 900.0 or dock_host.size.y < 680.0:
+		dock_host.size = Vector2(1180.0, 760.0)
+	dock_host.refresh_layout_geometry()
+	await tree.process_frame
+
+	var base_tl_size := dock_host.layout.get_module_size(Builtins.TIMELINE_ID)
+	base_tl_size.y = 200.0
+	dock_host.set_module_size(Builtins.TIMELINE_ID, base_tl_size)
+	await tree.process_frame
+
+	var bounds_low := surface.get_floating_bounds()
+	var tools_initial_in := Rect2(
+		Vector2(bounds_low.position.x + 12.0, bounds_low.end.y - 340.0),
+		Vector2(Builtins.TOOL_SIDEBAR_WIDTH, 310.0),
+	)
+	var palette_initial_in := Rect2(
+		Vector2(bounds_low.end.x - 296.0, bounds_low.end.y - 360.0),
+		Vector2(280.0, 336.0),
+	)
+	check_true(
+		surface.set_floating_rect(Builtins.TOOLS_ID, tools_initial_in, false),
+		"Tools placed in lower workspace above default Timeline",
+	)
+	check_true(
+		surface.set_floating_rect(Builtins.PALETTE_ID, palette_initial_in, false),
+		"Palette placed in lower workspace above default Timeline",
+	)
+	var tools_origin := surface.get_floating_rect(Builtins.TOOLS_ID)
+	var palette_origin := surface.get_floating_rect(Builtins.PALETTE_ID)
+
+	# 1. Pull Timeline UP via real WorkspaceInteractionController resize transaction and release.
+	var grip_origin := Vector2(400.0, 300.0)
+	var start_tl := dock_host.layout.get_module_size(Builtins.TIMELINE_ID)
+	var tall_h := WorkspaceDockHost.timeline_height_limit(dock_host.size.y, 142.0)
+	check_true(
+		interaction._begin_resize(
+			Builtins.TIMELINE_ID, grip_origin, -1, WorkspaceModule.ResizeEdge.TOP
+		),
+		"begin upward Timeline drag",
+	)
+	interaction._update_resize(grip_origin + Vector2(0.0, start_tl.y - tall_h))
+	interaction._finish_resize()
+	await tree.process_frame
+
+	var tools_pushed := surface.get_floating_rect(Builtins.TOOLS_ID)
+	var palette_pushed := surface.get_floating_rect(Builtins.PALETTE_ID)
+	var bounds_tall := surface.get_floating_bounds()
+	check_true(
+		(
+			tools_pushed.position.y < tools_origin.position.y
+			and tools_pushed.end.y <= bounds_tall.end.y + 0.5
+		),
+		"Tools moves upward to avoid pulled-up Timeline",
+	)
+	check_true(
+		(
+			palette_pushed.position.y < palette_origin.position.y
+			and palette_pushed.end.y <= bounds_tall.end.y + 0.5
+		),
+		"Palette moves upward to avoid pulled-up Timeline",
+	)
+
+	# Verify persisted layout reload while Timeline is still pulled up keeps desired origins.
+	check_true(store.restore_current_layout(), "persisted layout reloads cleanly while tall")
+
+	# 2. Pull Timeline BACK DOWN and verify Tools and Palette restore original positions and sizes.
+	var tall_tl := dock_host.layout.get_module_size(Builtins.TIMELINE_ID)
+	check_true(
+		interaction._begin_resize(
+			Builtins.TIMELINE_ID, grip_origin, -1, WorkspaceModule.ResizeEdge.TOP
+		),
+		"begin downward Timeline drag",
+	)
+	interaction._update_resize(grip_origin + Vector2(0.0, tall_tl.y - 200.0))
+	interaction._finish_resize()
+	await tree.process_frame
+
+	var tools_restored := surface.get_floating_rect(Builtins.TOOLS_ID)
+	var palette_restored := surface.get_floating_rect(Builtins.PALETTE_ID)
+	check_almost_eq(
+		tools_restored.position.y,
+		tools_origin.position.y,
+		0.5,
+		"Tools restores its original Y position when Timeline is pulled back down",
+	)
+	check_almost_eq(
+		tools_restored.size.y,
+		tools_origin.size.y,
+		0.5,
+		"Tools restores its original height when Timeline is pulled back down",
+	)
+	check_almost_eq(
+		palette_restored.position.y,
+		palette_origin.position.y,
+		0.5,
+		"Palette restores its original Y position when Timeline is pulled back down",
+	)
+	check_almost_eq(
+		palette_restored.size.y,
+		palette_origin.size.y,
+		0.5,
+		"Palette restores its original height when Timeline is pulled back down",
+	)
+
+	# Restore original test environment state.
+	profile_ctrl.switch_profile(prev_slot)
+	store.apply_snapshot(saved_snapshot)
+	timeline.set_timeline_mode(prev_mode, false)
+	dock_host.size = prev_dock_size
+	dock_host.set_module_size(Builtins.TIMELINE_ID, prev_tl_size)
+	store.save_current_layout(false)
+	if shell != null and prev_shell_mode >= 0 and shell.mode != prev_shell_mode:
+		shell.set_mode(prev_shell_mode, false)
+	await tree.process_frame

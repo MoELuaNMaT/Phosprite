@@ -271,7 +271,10 @@ func _capture_module(module_id: StringName) -> Dictionary:
 			entry["size"] = _vector_to_array(surface.dock_host.layout.get_module_size(module_id))
 			entry["region_fill"] = surface.dock_host.layout.is_module_region_fill(module_id)
 		WorkspaceSurface.Placement.FLOATING:
-			entry["rect"] = _rect_to_array(surface.get_floating_rect(module_id))
+			entry["rect"] = _rect_to_array(surface.get_desired_floating_rect(module_id))
+			var anchors := surface.get_floating_anchors(module_id)
+			if anchors != 0:
+				entry["anchors"] = anchors
 		WorkspaceSurface.Placement.COLLAPSED:
 			entry["restore"] = _encode_restore_state(surface.get_restore_state(module_id))
 	return entry
@@ -314,7 +317,14 @@ func _apply_module_entry(entry: Dictionary) -> bool:
 				bool(entry.get("region_fill", false))
 			)
 		"floating":
-			return surface.float_module(module_id, _array_to_rect(entry.get("rect", [])))
+			return (
+				surface
+				. restore_floating_module(
+					module_id,
+					_array_to_rect(entry.get("rect", [])),
+					int(entry.get("anchors", -1)),
+				)
+			)
 		"collapsed":
 			return _apply_collapsed_entry(module_id, entry.get("restore", {}) as Dictionary)
 		_:
@@ -334,7 +344,14 @@ func _apply_collapsed_entry(module_id: StringName, restore: Dictionary) -> bool:
 			bool(restore.get("region_fill", false))
 		)
 	elif restore_placement == "floating":
-		placed = surface.float_module(module_id, _array_to_rect(restore.get("rect", [])))
+		placed = (
+			surface
+			. restore_floating_module(
+				module_id,
+				_array_to_rect(restore.get("rect", [])),
+				int(restore.get("anchors", -1)),
+			)
+		)
 	if not placed:
 		return false
 	var module := manager.get_instance(module_id)
@@ -421,10 +438,15 @@ func _encode_restore_state(restore: Dictionary) -> Dictionary:
 			"region_fill": bool(restore.get("region_fill", false)),
 		}
 	if placement == WorkspaceSurface.Placement.FLOATING:
-		return {
+		var desired := restore.get("desired_rect", restore.get("rect", Rect2())) as Rect2
+		var encoded := {
 			"placement": "floating",
-			"rect": _rect_to_array(restore.get("rect", Rect2()) as Rect2),
+			"rect": _rect_to_array(desired),
 		}
+		var anchors := int(restore.get("anchors", 0))
+		if anchors != 0:
+			encoded["anchors"] = anchors
+		return encoded
 	return {"placement": "none"}
 
 
