@@ -32,6 +32,7 @@ func _ready() -> void:
 	if not is_instance_valid(tag):
 		return
 	$Button.text = tag.name
+	$Button.clip_text = true
 	_apply_tag_chrome()
 	update_position_and_size()
 
@@ -79,6 +80,11 @@ func update_position_and_size(from_tag := tag) -> void:
 	position = from_tag.get_position()
 	custom_minimum_size.x = from_tag.get_minimum_size()
 	size.x = custom_minimum_size.x
+	var btn := get_node_or_null(^"Button") as Button
+	if is_instance_valid(btn):
+		var inner_w := maxf(4.0, size.x - 4.0)
+		btn.offset_left = -inner_w * 0.5
+		btn.offset_right = inner_w * 0.5
 	var point_2 := line_2d.get_point_position(2)
 	var point_3 := line_2d.get_point_position(3)
 	point_2.x = custom_minimum_size.x
@@ -147,8 +153,14 @@ func _on_resize_from_gui_input(event: InputEvent) -> void:
 			dragging_tag = null
 	elif event is InputEventMouseMotion:
 		if is_dragging == Drag.FROM:
-			var diff := roundi((event.global_position.x - dragged_initial) / float(cel_size))
-			dragging_tag.from = clampi(tag.from + diff, 1, tag.to)
+			var hovered_frame := AnimationTag.frame_number_at_global_x(
+				Global.animation_timeline, event.global_position.x
+			)
+			if hovered_frame > 0:
+				dragging_tag.from = clampi(hovered_frame, 1, tag.to)
+			else:
+				var diff := roundi((event.global_position.x - dragged_initial) / float(cel_size))
+				dragging_tag.from = clampi(tag.from + diff, 1, tag.to)
 			update_position_and_size(dragging_tag)
 
 
@@ -169,6 +181,16 @@ func _on_resize_to_gui_input(event: InputEvent) -> void:
 			dragging_tag = null
 	elif event is InputEventMouseMotion:
 		if is_dragging == Drag.TO:
-			var diff := roundi((event.global_position.x - dragged_initial) / float(cel_size))
-			dragging_tag.to = clampi(tag.to + diff, tag.from, Global.current_project.frames.size())
+			var hovered_frame := AnimationTag.frame_number_at_global_x(
+				Global.animation_timeline, event.global_position.x
+			)
+			if hovered_frame > 0:
+				dragging_tag.to = clampi(
+					hovered_frame, tag.from, Global.current_project.frames.size()
+				)
+			else:
+				var diff := roundi((event.global_position.x - dragged_initial) / float(cel_size))
+				dragging_tag.to = clampi(
+					tag.to + diff, tag.from, Global.current_project.frames.size()
+				)
 			update_position_and_size(dragging_tag)

@@ -3,7 +3,7 @@ extends "res://tests/test_base.gd"
 const ProjectFactoryScript := preload("res://src/ProjectLibrary/ProjectFactory.gd")
 
 
-func test_ipad_wide_layer_toolbar_keeps_frame_tags_aligned_across_scroll_split_and_zoom() -> void:
+func test_ipad_wide_layer_toolbar_keeps_frame_tags_aligned_and_non_overlapping() -> void:
 	var scene := tree.current_scene
 	check_true(scene != null, "editor scene must be loaded")
 	if scene == null:
@@ -37,7 +37,10 @@ func test_ipad_wide_layer_toolbar_keeps_frame_tags_aligned_across_scroll_split_a
 	var prev_layer_tools_min := layer_tools.custom_minimum_size
 	layer_tools.custom_minimum_size.x = 460.0
 
-	var tags: Array[AnimationTag] = [AnimationTag.new("Range3To7", Color.ORANGE, 3, 7)]
+	var tags: Array[AnimationTag] = [
+		AnimationTag.new("Range1To3", Color.ORANGE, 1, 3),
+		AnimationTag.new("Range3To7", Color.ORANGE, 3, 7),
+	]
 	test_project.animation_tags = tags
 	tl.tag_scroll_container.visible = true
 	tl.frame_scroll_bar.value = 0.0
@@ -48,29 +51,46 @@ func test_ipad_wide_layer_toolbar_keeps_frame_tags_aligned_across_scroll_split_a
 
 	var fb3 := tl.frame_hbox.get_child(2) as Control
 	var fb7 := tl.frame_hbox.get_child(6) as Control
-	var tag_ui := tl.tag_container.get_child(0) as Control
+	var tag_1_to_3 := tl.tag_container.get_child(0) as Control
+	var tag_3_to_7 := tl.tag_container.get_child(1) as Control
+	var split_3 := AnimationTag.center_split_offset(fb3.size.x)
+	var split_7 := AnimationTag.center_split_offset(fb7.size.x)
+	var fb3_mid_global := fb3.global_position.x + fb3.size.x * 0.5
+	var fb7_mid_global := fb7.global_position.x + fb7.size.x * 0.5
+
 	check_almost_eq(
-		tag_ui.global_position.x,
-		fb3.global_position.x + 1.0,
+		tag_1_to_3.global_position.x + tag_1_to_3.size.x,
+		fb3_mid_global - split_3,
 		1.0,
-		"Tag(3..7) left edge aligns with Frame 3 despite wide iPad LayerTools bar",
+		"Tag(1..3) right end sits left of Frame 3 center",
 	)
 	check_almost_eq(
-		tag_ui.global_position.x + tag_ui.size.x,
-		fb7.global_position.x + fb7.size.x - 1.0,
+		tag_3_to_7.global_position.x,
+		fb3_mid_global + split_3,
 		1.0,
-		"Tag(3..7) right edge aligns with Frame 7 instead of drifting to Frame 10",
+		"Tag(3..7) left start sits right of Frame 3 center",
+	)
+	check_true(
+		tag_1_to_3.global_position.x + tag_1_to_3.size.x + 6.0 < tag_3_to_7.global_position.x,
+		"Tag(1..3) end and Tag(3..7) start do not overlap on shared Frame 3",
+	)
+	check_almost_eq(
+		tag_3_to_7.global_position.x + tag_3_to_7.size.x,
+		fb7_mid_global - split_7,
+		1.0,
+		"Tag(3..7) right end sits left of Frame 7 center",
 	)
 
 	# Horizontal scroll alignment and left-divider clipping.
 	tl.frame_scroll_bar.value = 96.0
 	await tree.process_frame
 	await tree.process_frame
+	fb3_mid_global = fb3.global_position.x + fb3.size.x * 0.5
 	check_almost_eq(
-		tag_ui.global_position.x,
-		fb3.global_position.x + 1.0,
+		tag_3_to_7.global_position.x,
+		fb3_mid_global + split_3,
 		1.0,
-		"Tag(3..7) left edge tracks Frame 3 while horizontally scrolled",
+		"Tag(3..7) left start tracks Frame 3 center-right while horizontally scrolled",
 	)
 	var tag_clip := tl.tag_container.get_parent() as Control
 	var header_clip := (tl.frame_hbox.get_parent() as Control).get_parent() as Control
@@ -85,11 +105,12 @@ func test_ipad_wide_layer_toolbar_keeps_frame_tags_aligned_across_scroll_split_a
 	tl._on_layer_frame_h_split_dragged(-60)
 	await tree.process_frame
 	await tree.process_frame
+	fb3_mid_global = fb3.global_position.x + fb3.size.x * 0.5
 	check_almost_eq(
-		tag_ui.global_position.x,
-		fb3.global_position.x + 1.0,
+		tag_3_to_7.global_position.x,
+		fb3_mid_global + split_3,
 		1.0,
-		"Tag(3..7) stays aligned with Frame 3 after Layer/Frame splitter drag",
+		"Tag(3..7) stays aligned with Frame 3 center-right after splitter drag",
 	)
 
 	# Cel size zoom alignment and Keyframe round-trip.
@@ -101,17 +122,21 @@ func test_ipad_wide_layer_toolbar_keeps_frame_tags_aligned_across_scroll_split_a
 	tl.tag_scroll_container.visible = true
 	await tree.process_frame
 	await tree.process_frame
+	split_3 = AnimationTag.center_split_offset(fb3.size.x)
+	split_7 = AnimationTag.center_split_offset(fb7.size.x)
+	fb3_mid_global = fb3.global_position.x + fb3.size.x * 0.5
+	fb7_mid_global = fb7.global_position.x + fb7.size.x * 0.5
 	check_almost_eq(
-		tag_ui.global_position.x,
-		fb3.global_position.x + 1.0,
+		tag_3_to_7.global_position.x,
+		fb3_mid_global + split_3,
 		1.0,
-		"Tag(3..7) left edge stays aligned after cel_size change and Keyframe toggle round-trip",
+		"Tag(3..7) start stays aligned after cel_size change and Keyframe toggle round-trip",
 	)
 	check_almost_eq(
-		tag_ui.global_position.x + tag_ui.size.x,
-		fb7.global_position.x + fb7.size.x - 1.0,
+		tag_3_to_7.global_position.x + tag_3_to_7.size.x,
+		fb7_mid_global - split_7,
 		1.0,
-		"Tag(3..7) right edge stays aligned after cel_size change and Keyframe toggle round-trip",
+		"Tag(3..7) end stays aligned after cel_size change and Keyframe toggle round-trip",
 	)
 
 	# Cleanup and restore shared editor state.

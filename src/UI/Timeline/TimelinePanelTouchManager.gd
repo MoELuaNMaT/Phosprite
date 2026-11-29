@@ -384,12 +384,15 @@ func _update_tag_resize_preview(screen_x: float) -> void:
 	var cel_size := int(_timeline.get("cel_size"))
 	if cel_size <= 0:
 		return
+	var hovered_frame := AnimationTag.frame_number_at_global_x(_timeline, screen_x)
 	var diff := roundi((screen_x - _tag_resize_origin_x) / float(cel_size))
 	if _tag_resize_side == TAG_DRAG_FROM:
-		_tag_resize_preview.from = clampi(source_tag.from + diff, 1, source_tag.to)
+		var candidate_from: int = hovered_frame if hovered_frame > 0 else source_tag.from + diff
+		_tag_resize_preview.from = clampi(candidate_from, 1, source_tag.to)
 	elif _tag_resize_side == TAG_DRAG_TO:
+		var candidate_to: int = hovered_frame if hovered_frame > 0 else source_tag.to + diff
 		_tag_resize_preview.to = clampi(
-			source_tag.to + diff, source_tag.from, Global.current_project.frames.size()
+			candidate_to, source_tag.from, Global.current_project.frames.size()
 		)
 	_tag_resize_ui.call("update_position_and_size", _tag_resize_preview)
 

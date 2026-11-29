@@ -52,33 +52,37 @@ func test_tag_properties_does_not_auto_focus_name_input() -> void:
 	dialog.queue_free()
 
 
-func test_animation_tag_span_aligns_exactly_to_frame_range() -> void:
-	var tag := AnimationTag.new("Run", Color.WHITE, 2, 4)
-	var expected_cel: int = (
+func test_animation_tag_places_start_center_right_and_end_center_left_without_overlap() -> void:
+	var tag_a := AnimationTag.new("Intro", Color.WHITE, 1, 3)
+	var tag_b := AnimationTag.new("Loop", Color.WHITE, 3, 7)
+	var single_tag := AnimationTag.new("Hit", Color.WHITE, 3, 3)
+	var cel_w: float = float(
 		Global.animation_timeline.cel_size if is_instance_valid(Global.animation_timeline) else 36
 	)
-	var pos := tag.get_position()
-	var width := tag.get_minimum_size()
-	if (
-		is_instance_valid(Global.animation_timeline)
-		and is_instance_valid(Global.animation_timeline.frame_hbox)
-		and Global.animation_timeline.frame_hbox.get_child_count() >= 4
-	):
-		var start_btn := Global.animation_timeline.frame_hbox.get_child(1) as Control
-		var end_btn := Global.animation_timeline.frame_hbox.get_child(3) as Control
-		if start_btn.size.x > 0.0 and end_btn.size.x > 0.0:
-			check_almost_eq(
-				pos.x, start_btn.position.x + 1.0, 0.5, "tag left edge matches start frame"
-			)
-			check_almost_eq(
-				float(width),
-				(end_btn.position.x + end_btn.size.x) - start_btn.position.x - 2.0,
-				1.0,
-				"tag width spans exact frame range",
-			)
-	else:
-		check_almost_eq(pos.x, float(expected_cel + 1), 0.5, "fallback left edge matches frame 2")
-		check_eq(width, 3 * expected_cel - 2, "fallback width spans 3 frames with 1px inset")
+	var split := AnimationTag.center_split_offset(cel_w)
+
+	var a_pos := tag_a.get_position().x
+	var a_end := a_pos + float(tag_a.get_minimum_size())
+	var b_pos := tag_b.get_position().x
+	var b_end := b_pos + float(tag_b.get_minimum_size())
+
+	var frame1_mid := cel_w * 0.5
+	var frame3_mid := 2.0 * cel_w + cel_w * 0.5
+	var frame7_mid := 6.0 * cel_w + cel_w * 0.5
+
+	check_almost_eq(a_pos, frame1_mid + split, 0.5, "Tag A start sits right of Frame 1 center")
+	check_almost_eq(a_end, frame3_mid - split, 0.5, "Tag A end sits left of Frame 3 center")
+	check_almost_eq(b_pos, frame3_mid + split, 0.5, "Tag B start sits right of Frame 3 center")
+	check_almost_eq(b_end, frame7_mid - split, 0.5, "Tag B end sits left of Frame 7 center")
+	check_true(
+		a_end < frame3_mid and frame3_mid < b_pos and (b_pos - a_end) >= 8.0,
+		"Tags sharing Frame 3 (1..3 and 3..7) never cross or overlap on Frame 3",
+	)
+	check_true(
+		single_tag.get_minimum_size() >= 8,
+		"single-frame tag (from == to) remains valid and non-inverted",
+	)
+
 	var tl_source := FileAccess.get_file_as_string("res://src/Classes/AnimationTag.gd")
 	check_has(
 		tl_source,

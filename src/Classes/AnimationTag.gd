@@ -79,6 +79,45 @@ func frames_array() -> Array:
 	return range(from - 1, to)
 
 
+static func center_split_offset(frame_width: float) -> float:
+	return clampf(roundf(frame_width * 0.15), 4.0, 12.0)
+
+
+static func compute_span_for_frame_bounds(
+	from_frame: int, to_frame: int, start_left: float, start_w: float, end_left: float, end_w: float
+) -> Vector2:
+	if to_frame <= from_frame:
+		var single_mid := start_left + start_w * 0.5
+		var half_w := maxf(4.0, roundf(start_w * 0.28))
+		return Vector2(single_mid - half_w, maxf(4.0, half_w * 2.0))
+	var start_mid := start_left + start_w * 0.5
+	var end_mid := end_left + end_w * 0.5
+	var left_x := start_mid + center_split_offset(start_w)
+	var right_x := end_mid - center_split_offset(end_w)
+	return Vector2(left_x, maxf(4.0, right_x - left_x))
+
+
+static func frame_number_at_global_x(timeline: Node, screen_x: float) -> int:
+	if not is_instance_valid(timeline):
+		return -1
+	var frame_hbox := timeline.get("frame_hbox") as HBoxContainer
+	if not is_instance_valid(frame_hbox) or frame_hbox.get_child_count() <= 0:
+		return -1
+	var count := frame_hbox.get_child_count()
+	var first_btn := frame_hbox.get_child(0) as Control
+	if not is_instance_valid(first_btn) or first_btn.size.x <= 0.0:
+		return -1
+	if screen_x < first_btn.global_position.x:
+		return 1
+	for i in count:
+		var btn := frame_hbox.get_child(i) as Control
+		if not is_instance_valid(btn):
+			continue
+		if screen_x < btn.global_position.x + btn.size.x:
+			return i + 1
+	return count
+
+
 func _frame_span_metrics() -> Vector2:
 	var timeline := Global.animation_timeline
 	var cel_w: int = timeline.cel_size if is_instance_valid(timeline) else 36
@@ -101,12 +140,18 @@ func _frame_span_metrics() -> Vector2:
 				and (to_idx == from_idx or end_btn.position.x > start_btn.position.x)
 			)
 			if layout_ready:
-				var left_x := start_btn.position.x + 1.0
-				var right_x := end_btn.position.x + end_btn.size.x - 1.0
-				return Vector2(left_x, maxf(4.0, right_x - left_x))
-	var tag_base_size := cel_w + CEL_SEPARATION
-	return Vector2(
-		float((from - 1) * tag_base_size + 1), float(maxi(4, get_size() * tag_base_size - 2))
+				return compute_span_for_frame_bounds(
+					from,
+					to,
+					start_btn.position.x,
+					start_btn.size.x,
+					end_btn.position.x,
+					end_btn.size.x
+				)
+	var tag_base_size := float(cel_w + CEL_SEPARATION)
+	var f_w := float(cel_w)
+	return compute_span_for_frame_bounds(
+		from, to, float(from - 1) * tag_base_size, f_w, float(to - 1) * tag_base_size, f_w
 	)
 
 
