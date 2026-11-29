@@ -15,6 +15,7 @@ enum ContextAction {
 	RENAME,
 	CREATE_FOLDER,
 	MERGE_SELECTED,
+	DELETE_LAYER,
 }
 
 const LAYER_CARD_SCENE := preload("res://src/UI/Timeline/SingleFrameLayerCard.tscn")
@@ -25,6 +26,10 @@ const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
 const PhospriteTokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 const QIcons := preload("res://src/UI/DesignSystem/PhospriteQIcons.gd")
 const CONTEXT_HOLD_MSEC := 650
+const REORDER_PREVIEW_OPACITY := 0.88
+const AUTO_SCROLL_MIN_SPEED := 90.0
+const AUTO_SCROLL_MAX_SPEED := 520.0
+const AUTO_SCROLL_RAMP_PX := 72.0
 
 const VISIBLE_EYE_TEXTURE := preload("res://assets/graphics/layers/layer_visible.png")
 const INVISIBLE_EYE_TEXTURE := preload("res://assets/graphics/layers/layer_invisible.png")
@@ -37,6 +42,11 @@ var _cards_by_layer: Dictionary = {}
 var _settings_layer: BaseLayer
 var _blend_menu_has_group := -1
 var _context_layer_index := -1
+var _reorder_source_layer := -1
+var _reorder_target_layer := -1
+var _reorder_insert_left := true
+var _reorder_last_screen_pos := Vector2.ZERO
+var _reorder_preview: Control = null
 
 @onready var layer_settings_panel := %LayerSettingsPanel as PanelContainer
 @onready var current_layer_name := %CurrentLayerName as Label
@@ -53,6 +63,8 @@ var _context_layer_index := -1
 
 
 func _ready() -> void:
+	if DisplayServer.is_touchscreen_available() or OS.get_name() == "iOS":
+		add_layer_button.mouse_filter = Control.MOUSE_FILTER_PASS
 	_gesture_resolver.long_press_msec = CONTEXT_HOLD_MSEC
 	_setup_context_menu()
 	layer_opacity_slider.value_changed.connect(_on_layer_opacity_changed)
@@ -66,6 +78,20 @@ func _ready() -> void:
 	Themes.theme_switched.connect(_refresh_stage4_visuals)
 	Global.pixel_ui_unit_changed.connect(_refresh_stage4_visuals)
 	_refresh_stage4_visuals()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+		_gesture_resolver.reset()
+		_finish_card_reorder()
+
+
+func apply_touch_scroll_filter(touch_enabled: bool) -> void:
+	if touch_enabled and is_instance_valid(add_layer_button):
+		add_layer_button.mouse_filter = Control.MOUSE_FILTER_PASS
+	for child in layer_row.get_children():
+		if child is SingleFrameLayerCard:
+			(child as SingleFrameLayerCard).apply_touch_scroll_filter(touch_enabled)
 
 
 func _refresh_stage4_visuals() -> void:
@@ -98,11 +124,18 @@ func _refresh_stage4_visuals() -> void:
 	_sync_layer_settings()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	if _reorder_source_layer >= 0:
+		if not is_visible_in_tree():
+			_finish_card_reorder()
+			return
+		_update_card_reorder_auto_scroll(_reorder_last_screen_pos, delta)
+		_update_card_reorder_target(_reorder_last_screen_pos)
 	_consume_gesture_actions(_gesture_resolver.poll(Time.get_ticks_msec()))
 
 
 func _exit_tree() -> void:
+	_finish_card_reorder()
 	_disconnect_settings_layer()
 	_unbind_project()
 	_gesture_resolver.reset()
@@ -121,6 +154,7 @@ func set_project(project: Project) -> void:
 func refresh() -> void:
 	if not is_instance_valid(layer_row):
 		return
+	_finish_card_reorder()
 	_cards_by_layer.clear()
 	for child in layer_row.get_children():
 		if child == add_layer_button:
@@ -149,6 +183,10 @@ func refresh() -> void:
 		card.pointer_cancel.connect(_on_card_pointer_cancel)
 		card.context_requested.connect(_show_card_context_menu)
 		card.swipe_selection.connect(_on_card_swipe_selection)
+		card.reorder_started.connect(_on_card_reorder_started)
+		card.reorder_updated.connect(_on_card_reorder_updated)
+		card.reorder_finished.connect(_on_card_reorder_finished)
+		card.reorder_cancelled.connect(_on_card_reorder_cancelled)
 		_cards_by_layer[layer_index] = card
 	_sync_layer_settings()
 	call_deferred("_sync_content_geometry")
@@ -240,6 +278,8 @@ func _on_layer_opacity_changed(value: float) -> void:
 	):
 		return
 	var layer := project.layers[project.current_layer]
+	if layer.has_keyframes("opacity"):
+		return
 	var new_opacity := value / 100.0
 	if is_equal_approx(layer.opacity, new_opacity):
 		return
@@ -354,8 +394,9 @@ func _sync_layer_settings() -> void:
 		and project.current_layer >= 0
 		and project.current_layer < project.layers.size()
 	)
+	var layer: BaseLayer = project.layers[project.current_layer] if has_layer else null
 	layer_settings_panel.modulate = Color(1.0, 1.0, 1.0, 1.0 if has_layer else 0.55)
-	layer_opacity_slider.editable = has_layer
+	layer_opacity_slider.editable = has_layer and not layer.has_keyframes("opacity")
 	layer_visibility_button.disabled = not has_layer
 	layer_style_button.disabled = not has_layer
 	if not has_layer:
@@ -367,7 +408,6 @@ func _sync_layer_settings() -> void:
 		layer_style_button.selected = -1
 		return
 
-	var layer := project.layers[project.current_layer]
 	_bind_settings_layer(layer)
 	current_layer_name.text = layer.name
 	_set_opacity_slider_value(layer.opacity * 100.0)
@@ -469,6 +509,170 @@ func _on_card_swipe_selection(layer_index: int) -> void:
 	_toggle_layer_in_multiselect(layer_index)
 
 
+func _on_card_reorder_started(layer_index: int, screen_position: Vector2) -> void:
+	if not _is_valid_card_layer(layer_index) or not is_visible_in_tree():
+		return
+	_finish_card_reorder()
+	if not _is_layer_selected(layer_index):
+		_select_only_layer(layer_index)
+	elif _bound_project.current_layer != layer_index:
+		_bound_project.change_cel(-1, layer_index)
+	_reorder_source_layer = layer_index
+	_reorder_target_layer = layer_index
+	_reorder_insert_left = true
+	_reorder_last_screen_pos = screen_position
+	var source_card := _cards_by_layer.get(layer_index) as Control
+	if is_instance_valid(source_card):
+		source_card.modulate.a = 0.45
+		_create_card_reorder_preview(source_card, _bound_project.layers[layer_index].name)
+	_update_card_reorder_preview_position(screen_position)
+	_update_card_reorder_target(screen_position)
+
+
+func _on_card_reorder_updated(layer_index: int, screen_position: Vector2) -> void:
+	if layer_index != _reorder_source_layer:
+		return
+	_reorder_last_screen_pos = screen_position
+	_update_card_reorder_preview_position(screen_position)
+	_update_card_reorder_target(screen_position)
+
+
+func _on_card_reorder_finished(layer_index: int, screen_position: Vector2) -> void:
+	if layer_index != _reorder_source_layer:
+		_finish_card_reorder()
+		return
+	_reorder_last_screen_pos = screen_position
+	_update_card_reorder_target(screen_position)
+	var source_layer := _reorder_source_layer
+	var target_layer := _reorder_target_layer
+	var insert_left := _reorder_insert_left
+	_finish_card_reorder()
+	_commit_card_reorder(source_layer, target_layer, insert_left)
+
+
+func _on_card_reorder_cancelled(_layer_index: int) -> void:
+	_finish_card_reorder()
+
+
+func _create_card_reorder_preview(source_card: Control, title: String) -> void:
+	_clear_card_reorder_preview()
+	if get_tree() == null or not is_instance_valid(get_tree().root):
+		return
+	var preview := Button.new()
+	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preview.focus_mode = Control.FOCUS_NONE
+	preview.custom_minimum_size = source_card.size
+	preview.size = source_card.size
+	preview.text = title
+	preview.modulate = Color(1.0, 1.0, 1.0, REORDER_PREVIEW_OPACITY)
+	preview.z_index = 4096
+	if is_instance_valid(Global.control) and Global.control.theme != null:
+		preview.theme = Global.control.theme
+	get_tree().root.add_child(preview)
+	_reorder_preview = preview
+
+
+func _update_card_reorder_preview_position(screen_position: Vector2) -> void:
+	if is_instance_valid(_reorder_preview):
+		_reorder_preview.global_position = screen_position - _reorder_preview.size * 0.5
+
+
+func _update_card_reorder_auto_scroll(screen_position: Vector2, delta: float) -> void:
+	if not is_instance_valid(scroll_container) or delta <= 0.0:
+		return
+	var visible_rect := scroll_container.get_global_rect()
+	var overflow := 0.0
+	if screen_position.x < visible_rect.position.x:
+		overflow = screen_position.x - visible_rect.position.x
+	elif screen_position.x > visible_rect.end.x:
+		overflow = screen_position.x - visible_rect.end.x
+	if is_zero_approx(overflow):
+		return
+	var strength := clampf(absf(overflow) / AUTO_SCROLL_RAMP_PX, 0.0, 1.0)
+	var speed := lerpf(AUTO_SCROLL_MIN_SPEED, AUTO_SCROLL_MAX_SPEED, strength)
+	var bar := scroll_container.get_h_scroll_bar()
+	var max_scroll := maxf(0.0, bar.max_value - bar.page) if is_instance_valid(bar) else INF
+	scroll_container.scroll_horizontal = int(
+		round(
+			clampf(
+				float(scroll_container.scroll_horizontal) + signf(overflow) * speed * delta,
+				0.0,
+				max_scroll
+			)
+		)
+	)
+
+
+func _update_card_reorder_target(screen_position: Vector2) -> void:
+	var best_layer := _reorder_source_layer
+	var best_dist := INF
+	var insert_left := true
+	for child in layer_row.get_children():
+		if not child is SingleFrameLayerCard:
+			continue
+		var card := child as SingleFrameLayerCard
+		var rect := card.get_global_rect()
+		var center_x := rect.get_center().x
+		var dist := absf(screen_position.x - center_x)
+		if dist < best_dist:
+			best_dist = dist
+			best_layer = card.layer_index
+			insert_left = screen_position.x <= center_x
+	_reorder_target_layer = best_layer
+	_reorder_insert_left = insert_left
+
+
+func _commit_card_reorder(source_layer: int, target_layer: int, insert_left: bool) -> void:
+	var project := _bound_project
+	if (
+		project == null
+		or project != Global.current_project
+		or not _is_valid_card_layer(source_layer)
+		or not _is_valid_card_layer(target_layer)
+		or source_layer == target_layer
+	):
+		return
+	# Visual left is higher model layer index; visual right is lower model layer index.
+	var desired_index := target_layer + 1 if insert_left else target_layer
+	if source_layer < desired_index:
+		desired_index -= 1
+	desired_index = clampi(desired_index, 0, project.layers.size() - 1)
+	if desired_index == source_layer:
+		return
+	var from_indices := PackedInt32Array([source_layer])
+	var to_indices := PackedInt32Array([desired_index])
+	var from_parents := [project.layers[source_layer].parent]
+	var to_parents := [project.layers[target_layer].parent]
+	var prev_current_layer := project.current_layer
+	project.undo_redo.create_action("Change Layer Order")
+	project.undo_redo.add_do_method(project.move_layers.bind(from_indices, to_indices, to_parents))
+	project.undo_redo.add_undo_method(
+		project.move_layers.bind(to_indices, from_indices, from_parents)
+	)
+	project.undo_redo.add_do_method(project.change_cel.bind(-1, desired_index))
+	project.undo_redo.add_undo_method(project.change_cel.bind(-1, prev_current_layer))
+	project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
+	project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
+	project.undo_redo.commit_action()
+
+
+func _finish_card_reorder() -> void:
+	if _reorder_source_layer >= 0 and _cards_by_layer.has(_reorder_source_layer):
+		var source_card := _cards_by_layer.get(_reorder_source_layer) as Control
+		if is_instance_valid(source_card):
+			source_card.modulate.a = 1.0
+	_reorder_source_layer = -1
+	_reorder_target_layer = -1
+	_clear_card_reorder_preview()
+
+
+func _clear_card_reorder_preview() -> void:
+	if is_instance_valid(_reorder_preview):
+		_reorder_preview.hide()
+		_reorder_preview.queue_free()
+	_reorder_preview = null
+
+
 func _setup_context_menu() -> void:
 	layer_context_menu.add_item(tr("Properties"), ContextAction.PROPERTIES)
 	layer_context_menu.add_item(tr("Rename"), ContextAction.RENAME)
@@ -478,7 +682,10 @@ func _setup_context_menu() -> void:
 	layer_context_menu.add_item(tr("Flatten"), ContextAction.FLATTEN)
 	layer_context_menu.add_item(tr("Flatten visible"), ContextAction.FLATTEN_VISIBLE)
 	layer_context_menu.add_separator()
+	layer_context_menu.add_item(tr("Move Left"), ContextAction.MOVE_LEFT)
+	layer_context_menu.add_item(tr("Move Right"), ContextAction.MOVE_RIGHT)
 	layer_context_menu.add_item(tr("Duplicate layer"), ContextAction.DUPLICATE)
+	layer_context_menu.add_item(tr("Remove current layer"), ContextAction.DELETE_LAYER)
 	layer_context_menu.add_item(tr("Create folder from selection"), ContextAction.CREATE_FOLDER)
 	layer_context_menu.add_item(tr("Merge selected layers"), ContextAction.MERGE_SELECTED)
 	layer_context_menu.add_item(tr("Merge right (down)"), ContextAction.MERGE_RIGHT)
@@ -510,17 +717,74 @@ func _sync_context_menu() -> void:
 	var clip_index := layer_context_menu.get_item_index(ContextAction.CLIPPING_MASK)
 	layer_context_menu.set_item_checked(clip_index, layer.clipping_mask)
 	layer_context_menu.set_item_disabled(clip_index, _context_layer_index == 0)
+	var selection := _selected_layer_indices()
+	_set_context_disabled(
+		ContextAction.MOVE_LEFT, _is_move_left_disabled(project, _context_layer_index)
+	)
+	_set_context_disabled(
+		ContextAction.MOVE_RIGHT, _is_move_right_disabled(project, _context_layer_index)
+	)
+	_set_context_disabled(
+		ContextAction.DELETE_LAYER, not _can_delete_context_layers(project, _context_layer_index)
+	)
+	_set_context_disabled(ContextAction.CREATE_FOLDER, not _can_create_folder(selection))
+	_set_context_disabled(ContextAction.MERGE_SELECTED, not _can_merge_layers(selection))
 	var timeline := Global.animation_timeline as AnimationTimeline
 	if not is_instance_valid(timeline):
 		return
 	# The horizontal card order is reversed from the underlying layer indices.
 	# A higher-index layer is left (above); a lower-index layer is right (below).
 	timeline._toggle_layer_buttons()
-	_set_context_disabled(ContextAction.MERGE_RIGHT, timeline.merge_down_layer.disabled)
-	_set_context_disabled(ContextAction.EFFECTS, timeline.layer_fx.disabled)
+	if is_instance_valid(timeline.move_up_layer):
+		_set_context_disabled(ContextAction.MOVE_LEFT, timeline.move_up_layer.disabled)
+	if is_instance_valid(timeline.move_down_layer):
+		_set_context_disabled(ContextAction.MOVE_RIGHT, timeline.move_down_layer.disabled)
+	if is_instance_valid(timeline.merge_down_layer):
+		_set_context_disabled(ContextAction.MERGE_RIGHT, timeline.merge_down_layer.disabled)
+	if is_instance_valid(timeline.layer_fx):
+		_set_context_disabled(ContextAction.EFFECTS, timeline.layer_fx.disabled)
+
+
+func _is_move_left_disabled(project: Project, target_layer_index: int) -> bool:
+	return project == null or target_layer_index >= project.layers.size() - 1
+
+
+func _is_move_right_disabled(project: Project, target_layer_index: int) -> bool:
+	if project == null or target_layer_index < 0 or target_layer_index >= project.layers.size():
+		return true
+	var layer := project.layers[target_layer_index]
+	return target_layer_index == layer.get_child_count(true) and not is_instance_valid(layer.parent)
+
+
+func _can_delete_context_layers(project: Project, target_layer_index: int) -> bool:
+	if (
+		project == null
+		or project.layers.size() <= 1
+		or target_layer_index < 0
+		or target_layer_index >= project.layers.size()
+	):
+		return false
 	var selection := _selected_layer_indices()
-	_set_context_disabled(ContextAction.CREATE_FOLDER, not _can_create_folder(selection))
-	_set_context_disabled(ContextAction.MERGE_SELECTED, not _can_merge_layers(selection))
+	if not selection.has(target_layer_index):
+		selection = PackedInt32Array([target_layer_index])
+	var all_removed := PackedInt32Array()
+	for idx in selection:
+		var candidate := project.layers[idx]
+		if candidate.is_locked_in_hierarchy():
+			return false
+		if not all_removed.has(idx):
+			all_removed.append(idx)
+		for child in candidate.get_children(true):
+			if child.is_locked_in_hierarchy():
+				return false
+			if not all_removed.has(child.index):
+				all_removed.append(child.index)
+	if all_removed.is_empty() or all_removed.size() >= project.layers.size():
+		return false
+	for idx in project.layers.size():
+		if not all_removed.has(idx) and not (project.layers[idx] is GroupLayer):
+			return true
+	return false
 
 
 func _set_context_disabled(action: int, disabled: bool) -> void:
@@ -538,6 +802,9 @@ func _on_context_action(action: int) -> void:
 	var project := _bound_project
 	if not _is_layer_selected(_context_layer_index):
 		_select_only_layer(_context_layer_index)
+	elif project.current_layer != _context_layer_index:
+		project.change_cel(-1, _context_layer_index)
+	timeline._toggle_layer_buttons()
 	match action:
 		ContextAction.MULTI_SELECT:
 			if not multiselect_mode:
@@ -553,21 +820,45 @@ func _on_context_action(action: int) -> void:
 			# Reuse the Animation layer handler so its clipping icon and canvas
 			# refresh immediately when the command comes from Single Frame.
 			var visual_index := project.layers.size() - 1 - _context_layer_index
-			var button := timeline.layer_vbox.get_child(visual_index) as LayerButton
-			if is_instance_valid(button):
-				button._on_popup_menu_id_pressed(LayerButton.MenuOptions.CLIPPING_MASK)
+			if visual_index >= 0 and visual_index < timeline.layer_vbox.get_child_count():
+				var button := timeline.layer_vbox.get_child(visual_index) as LayerButton
+				if is_instance_valid(button):
+					button._on_popup_menu_id_pressed(LayerButton.MenuOptions.CLIPPING_MASK)
 		ContextAction.FLATTEN:
 			timeline.flatten_layers.call_deferred(_selected_layer_indices(), false)
 		ContextAction.FLATTEN_VISIBLE:
 			timeline.flatten_layers.call_deferred(_selected_layer_indices(), true)
 		ContextAction.MOVE_LEFT:
-			if not timeline.move_up_layer.disabled:
+			if (
+				not _is_move_left_disabled(project, _context_layer_index)
+				and (
+					not is_instance_valid(timeline.move_up_layer)
+					or not timeline.move_up_layer.disabled
+				)
+			):
 				timeline.change_layer_order(true)
 		ContextAction.MOVE_RIGHT:
-			if not timeline.move_down_layer.disabled:
+			if (
+				not _is_move_right_disabled(project, _context_layer_index)
+				and (
+					not is_instance_valid(timeline.move_down_layer)
+					or not timeline.move_down_layer.disabled
+				)
+			):
 				timeline.change_layer_order(false)
 		ContextAction.DUPLICATE:
 			_duplicate_selected_layers()
+		ContextAction.DELETE_LAYER:
+			if (
+				_can_delete_context_layers(project, _context_layer_index)
+				and (
+					not is_instance_valid(timeline.remove_layer)
+					or not timeline.remove_layer.disabled
+				)
+			):
+				timeline._on_RemoveLayer_pressed()
+				if multiselect_mode and _selected_layer_indices().size() <= 1:
+					multiselect_mode = false
 		ContextAction.CREATE_FOLDER:
 			_create_folder_from_selection()
 		ContextAction.MERGE_SELECTED:
@@ -889,7 +1180,7 @@ func _sync_content_geometry() -> void:
 
 func _rebuild_group_brackets() -> void:
 	var project := _bound_project
-	if project == null or not is_instance_valid(group_bracket_lane):
+	if project == null or not is_inside_tree() or not is_instance_valid(group_bracket_lane):
 		return
 	await get_tree().process_frame
 	if project != _bound_project or not is_instance_valid(group_bracket_lane):

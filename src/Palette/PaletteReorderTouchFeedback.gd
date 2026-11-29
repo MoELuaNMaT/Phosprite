@@ -13,24 +13,60 @@ var _preview: PaletteSwatch = null
 var _source_swatch: PaletteSwatch = null
 
 @onready var palette_grid := (
-	get_parent().get_node("PaletteVBoxContainer/ScrollContainer/PaletteGrid") as PaletteGrid
+	get_parent().get_node_or_null("PaletteVBoxContainer/ScrollContainer/PaletteGrid") as PaletteGrid
 )
 @onready var scroll_container := (
-	get_parent().get_node("PaletteVBoxContainer/ScrollContainer") as ScrollContainer
+	get_parent().get_node_or_null("PaletteVBoxContainer/ScrollContainer") as ScrollContainer
 )
 
 
 func _ready() -> void:
+	_bind_palette_grid_signals()
 	var ios := OS.get_name() == "iOS"
 	set_process_input(ios)
 	set_process(ios)
 
 
 func _exit_tree() -> void:
+	_unbind_palette_grid_signals()
+	_tracked_touches.clear()
+	_finish_reorder_feedback()
+
+
+func _bind_palette_grid_signals() -> void:
+	if not is_instance_valid(palette_grid):
+		return
+	if not palette_grid.visibility_changed.is_connected(_on_palette_grid_visibility_changed):
+		palette_grid.visibility_changed.connect(_on_palette_grid_visibility_changed)
+	if not palette_grid.touch_reorder_cancelled.is_connected(_on_palette_touch_reorder_cancelled):
+		palette_grid.touch_reorder_cancelled.connect(_on_palette_touch_reorder_cancelled)
+
+
+func _unbind_palette_grid_signals() -> void:
+	if not is_instance_valid(palette_grid):
+		return
+	if palette_grid.visibility_changed.is_connected(_on_palette_grid_visibility_changed):
+		palette_grid.visibility_changed.disconnect(_on_palette_grid_visibility_changed)
+	if palette_grid.touch_reorder_cancelled.is_connected(_on_palette_touch_reorder_cancelled):
+		palette_grid.touch_reorder_cancelled.disconnect(_on_palette_touch_reorder_cancelled)
+
+
+func _on_palette_grid_visibility_changed() -> void:
+	if not is_instance_valid(palette_grid) or not palette_grid.is_visible_in_tree():
+		_tracked_touches.clear()
+		_finish_reorder_feedback()
+
+
+func _on_palette_touch_reorder_cancelled() -> void:
+	_tracked_touches.clear()
 	_finish_reorder_feedback()
 
 
 func _input(event: InputEvent) -> void:
+	if not is_instance_valid(palette_grid) or not palette_grid.is_visible_in_tree():
+		_tracked_touches.clear()
+		_finish_reorder_feedback()
+		return
 	if event is InputEventScreenTouch:
 		_track_touch(event as InputEventScreenTouch)
 	elif event is InputEventScreenDrag:
@@ -38,6 +74,10 @@ func _input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if not is_instance_valid(palette_grid) or not palette_grid.is_visible_in_tree():
+		_tracked_touches.clear()
+		_finish_reorder_feedback()
+		return
 	if _active_touch < 0:
 		_try_begin_reorder_feedback()
 	if _active_touch < 0:
@@ -59,13 +99,25 @@ func _process(delta: float) -> void:
 
 
 func _track_touch(event: InputEventScreenTouch) -> void:
+	if not is_instance_valid(palette_grid) or not palette_grid.is_visible_in_tree():
+		_tracked_touches.clear()
+		_finish_reorder_feedback()
+		return
+	if event.canceled:
+		_tracked_touches.erase(event.index)
+		if event.index == _active_touch:
+			_finish_reorder_feedback()
+		return
 	if event.pressed:
 		var palette_index := palette_grid._ios_palette_index_at(event.position)
 		if palette_index < 0 or not palette_grid._ios_palette_index_has_color(palette_index):
 			return
+		var initial_scroll := (
+			float(scroll_container.scroll_vertical) if is_instance_valid(scroll_container) else 0.0
+		)
 		_tracked_touches[event.index] = {
 			"position": event.position,
-			"start_scroll": float(scroll_container.scroll_vertical),
+			"start_scroll": initial_scroll,
 		}
 		return
 	_tracked_touches.erase(event.index)
@@ -74,6 +126,10 @@ func _track_touch(event: InputEventScreenTouch) -> void:
 
 
 func _track_drag(event: InputEventScreenDrag) -> void:
+	if not is_instance_valid(palette_grid) or not palette_grid.is_visible_in_tree():
+		_tracked_touches.clear()
+		_finish_reorder_feedback()
+		return
 	if not _tracked_touches.has(event.index):
 		return
 	var touch: Dictionary = _tracked_touches[event.index]
@@ -90,7 +146,10 @@ func _try_begin_reorder_feedback() -> void:
 			continue
 		_active_touch = int(touch_index)
 		var touch: Dictionary = _tracked_touches[_active_touch]
-		_managed_scroll = float(touch.get("start_scroll", scroll_container.scroll_vertical))
+		var fallback_scroll := (
+			float(scroll_container.scroll_vertical) if is_instance_valid(scroll_container) else 0.0
+		)
+		_managed_scroll = float(touch.get("start_scroll", fallback_scroll))
 		_create_preview(int(candidate.get("palette_index", -1)))
 		_update_preview_position(touch.get("position", Vector2.ZERO))
 		return
@@ -128,6 +187,8 @@ func _update_preview_position(screen_position: Vector2) -> void:
 
 
 func _update_managed_scroll(screen_position: Vector2, delta: float) -> void:
+	if not is_instance_valid(scroll_container):
+		return
 	var visible_rect := scroll_container.get_global_rect()
 	var overflow := 0.0
 	if screen_position.y < visible_rect.position.y:
@@ -158,5 +219,6 @@ func _clear_preview() -> void:
 		_source_swatch.show_dragging_outline = false
 	_source_swatch = null
 	if is_instance_valid(_preview):
+		_preview.hide()
 		_preview.queue_free()
 	_preview = null

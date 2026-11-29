@@ -1,11 +1,15 @@
 extends BaseTool
 
-var _start_pos: Vector2i
+var _start_pos := Vector2i(Vector2.INF)
 var _offset: Vector2i
 var _snap_to_grid := false  ## Holding Ctrl while moving.
 var _undo_data := {}
+var _had_active_drag := false
+var _started_selection_transform := false
+var _pre_drag_preview_transform := Transform2D()
+var _initial_cel_offsets: Dictionary = {}
 
-@onready var selection_node := Global.canvas.selection
+@onready var selection_node := Global.canvas.selection if is_instance_valid(Global.canvas) else null
 
 
 func _input(event: InputEvent) -> void:
@@ -25,22 +29,43 @@ func draw_start(pos: Vector2i) -> void:
 		return
 	_start_pos = pos
 	_offset = pos
+	_had_active_drag = true
+	_started_selection_transform = false
+	_initial_cel_offsets.clear()
 	_undo_data = _get_undo_data()
+	var active_selection := _resolve_selection_node()
 	if Tools.is_placing_tiles():
 		# Clear selection if it it present (i tried moving the selection proview only but the)
 		# code for it gets too complex so i chose to clear it instead
-		if project.has_selection:
-			Global.canvas.selection.clear_selection(true)
+		if project.has_selection and is_instance_valid(active_selection):
+			active_selection.clear_selection(true)
 			project.selection_map_changed()
 		for cel in _get_selected_draw_cels():
 			if cel is not CelTileMap:
 				continue
-			(cel as CelTileMap).prev_offset = (cel as CelTileMap).offset
+			var tilemap_cel := cel as CelTileMap
+			tilemap_cel.prev_offset = tilemap_cel.offset
+			_initial_cel_offsets[tilemap_cel] = tilemap_cel.offset
 	else:
-		if project.has_selection:
-			selection_node.transformation_handles.begin_transform()
-	Global.canvas.sprite_changed_this_frame = true
-	Global.canvas.measurements.update_measurement(Global.MeasurementMode.MOVE)
+		for cel in _get_selected_draw_cels():
+			if cel is CelTileMap:
+				var tilemap_cel := cel as CelTileMap
+				_initial_cel_offsets[tilemap_cel] = tilemap_cel.offset
+		if (
+			project.has_selection
+			and is_instance_valid(active_selection)
+			and is_instance_valid(active_selection.transformation_handles)
+		):
+			_started_selection_transform = (not (
+				active_selection.transformation_handles.is_transforming()
+			))
+			if _started_selection_transform:
+				active_selection.transformation_handles.begin_transform()
+			_pre_drag_preview_transform = active_selection.transformation_handles.preview_transform
+	if is_instance_valid(Global.canvas):
+		Global.canvas.sprite_changed_this_frame = true
+		if is_instance_valid(Global.canvas.measurements):
+			Global.canvas.measurements.update_measurement(Global.MeasurementMode.MOVE)
 
 
 func draw_move(pos: Vector2i) -> void:
@@ -49,21 +74,29 @@ func draw_move(pos: Vector2i) -> void:
 	if not _can_layer_be_moved(project.layers[project.current_layer]):
 		return
 	pos = _snap_position(pos)
+	var active_selection := _resolve_selection_node()
 
 	if Tools.is_placing_tiles():
 		for cel in _get_selected_draw_cels():
 			if cel is not CelTileMap:
 				continue
 			(cel as CelTileMap).change_offset(cel.offset + pos - _offset)
-		Global.canvas.move_preview_location = pos - _start_pos
+		if is_instance_valid(Global.canvas):
+			Global.canvas.move_preview_location = pos - _start_pos
 	else:
-		if project.has_selection:
-			selection_node.transformation_handles.move_transform(pos - _offset)
-		else:
+		if (
+			project.has_selection
+			and is_instance_valid(active_selection)
+			and is_instance_valid(active_selection.transformation_handles)
+		):
+			active_selection.transformation_handles.move_transform(pos - _offset)
+		elif is_instance_valid(Global.canvas):
 			Global.canvas.move_preview_location = pos - _start_pos
 	_offset = pos
-	Global.canvas.sprite_changed_this_frame = true
-	Global.canvas.measurements.update_measurement(Global.MeasurementMode.MOVE)
+	if is_instance_valid(Global.canvas):
+		Global.canvas.sprite_changed_this_frame = true
+		if is_instance_valid(Global.canvas.measurements):
+			Global.canvas.measurements.update_measurement(Global.MeasurementMode.MOVE)
 
 
 func draw_end(pos: Vector2i) -> void:
@@ -87,15 +120,63 @@ func draw_end(pos: Vector2i) -> void:
 
 func cancel_tool() -> void:
 	super()
+	var project := Global.current_project
+	for cel_key in _initial_cel_offsets:
+		if is_instance_valid(cel_key) and cel_key is CelTileMap:
+			var tilemap_cel := cel_key as CelTileMap
+			var saved_offset: Vector2i = _initial_cel_offsets[cel_key]
+			if tilemap_cel.offset != saved_offset:
+				tilemap_cel.change_offset(saved_offset)
+	if _initial_cel_offsets.is_empty() and project != null:
+		for cel in _get_selected_draw_cels():
+			if cel is CelTileMap:
+				var tilemap_cel := cel as CelTileMap
+				if tilemap_cel.offset != tilemap_cel.prev_offset:
+					tilemap_cel.change_offset(tilemap_cel.prev_offset)
+
+	var active_selection := _resolve_selection_node()
+	if (
+		_had_active_drag
+		and project != null
+		and is_instance_valid(active_selection)
+		and is_instance_valid(active_selection.transformation_handles)
+		and active_selection.transformation_handles.is_transforming()
+	):
+		if _started_selection_transform:
+			active_selection.transform_content_cancel(project)
+		else:
+			active_selection.transformation_handles.preview_transform = _pre_drag_preview_transform
+			active_selection.transformation_handles.queue_redraw()
+			active_selection.queue_redraw()
+
 	_reset_tool()
+	if is_instance_valid(Global.canvas):
+		if project != null:
+			Global.canvas.update_selected_cels_textures(project)
+		Global.canvas.queue_redraw()
+
+
+func _resolve_selection_node() -> SelectionNode:
+	if is_instance_valid(selection_node):
+		return selection_node
+	if is_instance_valid(Global.canvas) and is_instance_valid(Global.canvas.selection):
+		selection_node = Global.canvas.selection
+		return selection_node
+	return null
 
 
 func _reset_tool() -> void:
-	Global.canvas.move_preview_location = Vector2i.ZERO
-	_start_pos = Vector2.INF
+	_undo_data.clear()
+	_initial_cel_offsets.clear()
+	_had_active_drag = false
+	_started_selection_transform = false
+	_start_pos = Vector2i(Vector2.INF)
 	_snap_to_grid = false
-	Global.canvas.sprite_changed_this_frame = true
-	Global.canvas.measurements.update_measurement(Global.MeasurementMode.NONE)
+	if is_instance_valid(Global.canvas):
+		Global.canvas.move_preview_location = Vector2i.ZERO
+		Global.canvas.sprite_changed_this_frame = true
+		if is_instance_valid(Global.canvas.measurements):
+			Global.canvas.measurements.update_measurement(Global.MeasurementMode.NONE)
 
 
 func _get_affected_cels() -> Array[BaseCel]:

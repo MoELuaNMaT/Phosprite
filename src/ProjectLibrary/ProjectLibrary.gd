@@ -12,26 +12,42 @@ const DATA_ENTRY := "data.json"
 const PREVIEW_ENTRY := "preview.png"
 
 var projects_directory := StoragePolicy.PROJECTS_DIRECTORY
+var last_scan_cache_hits := 0
+var last_scan_cache_misses := 0
+
+var _metadata_cache: Dictionary = {}
 
 
 func _init(directory := StoragePolicy.PROJECTS_DIRECTORY) -> void:
 	projects_directory = directory
 
 
-## Returns the current managed-project library without instantiating Project objects.
-## Only ZIP metadata, preview.png and filesystem timestamps are read on the healthy fast path.
+## Returns the current managed-project library without instantiating target documents.
+## Only ZIP metadata, preview.png and filesystem timestamps are read on cache misses;
+## unchanged files hit the in-memory (path + modified_time + file_size) index cache.
 func scan(include_thumbnails := true) -> Array[ProjectLibraryEntry]:
+	last_scan_cache_hits = 0
+	last_scan_cache_misses = 0
 	var entries: Array[ProjectLibraryEntry] = []
 	if not DirAccess.dir_exists_absolute(projects_directory):
+		_metadata_cache.clear()
 		var dir_error := DirAccess.make_dir_recursive_absolute(projects_directory)
 		if dir_error != OK:
 			return entries
 
+	var seen_keys: Dictionary = {}
 	var file_names := DirAccess.get_files_at(projects_directory)
 	for file_name in file_names:
 		if file_name.get_extension().to_lower() != StoragePolicy.PROJECT_EXTENSION.trim_prefix("."):
 			continue
-		entries.append(_read_entry(projects_directory.path_join(file_name), include_thumbnails))
+		var full_path := projects_directory.path_join(file_name)
+		var cache_key := _normalized_path(full_path)
+		seen_keys[cache_key] = true
+		entries.append(_read_entry_cached(full_path, include_thumbnails))
+
+	for existing_key in _metadata_cache.keys():
+		if not seen_keys.has(existing_key):
+			_metadata_cache.erase(existing_key)
 
 	_repair_duplicate_uuids(entries)
 	for entry: ProjectLibraryEntry in entries:
@@ -86,14 +102,35 @@ func rename_project(path: String, requested_name: String) -> Dictionary:
 		return {"ok": false, "error": ERR_INVALID_PARAMETER, "path": path, "name": base_name}
 
 	var target_path := path.get_base_dir().path_join(base_name + StoragePolicy.PROJECT_EXTENSION)
-	if _normalized_path(target_path) == _normalized_path(path):
+	var normalized_source := _normalized_path(path)
+	var normalized_target := _normalized_path(target_path)
+	if normalized_target == normalized_source:
+		_sync_renamed_export_file_name(path, base_name)
+		_invalidate_cache_path(path)
 		return {"ok": true, "error": OK, "path": path, "name": base_name}
-	if FileAccess.file_exists(target_path):
-		return {"ok": false, "error": ERR_ALREADY_EXISTS, "path": path, "name": base_name}
 
-	var error := DirAccess.rename_absolute(path, target_path)
-	if error != OK:
-		return {"ok": false, "error": error, "path": path, "name": base_name}
+	var is_case_only_rename := normalized_target.to_lower() == normalized_source.to_lower()
+	if not is_case_only_rename:
+		if FileAccess.file_exists(target_path):
+			return {"ok": false, "error": ERR_ALREADY_EXISTS, "path": path, "name": base_name}
+		var error := DirAccess.rename_absolute(path, target_path)
+		if error != OK:
+			return {"ok": false, "error": error, "path": path, "name": base_name}
+	else:
+		if _has_distinct_case_conflict(path, target_path, entry):
+			return {"ok": false, "error": ERR_ALREADY_EXISTS, "path": path, "name": base_name}
+		var temp_rename_path := _next_case_rename_temp_path(path, entry.uuid)
+		var step_one := DirAccess.rename_absolute(path, temp_rename_path)
+		if step_one != OK:
+			return {"ok": false, "error": step_one, "path": path, "name": base_name}
+		var step_two := DirAccess.rename_absolute(temp_rename_path, target_path)
+		if step_two != OK:
+			DirAccess.rename_absolute(temp_rename_path, path)
+			return {"ok": false, "error": step_two, "path": path, "name": base_name}
+
+	_sync_renamed_export_file_name(target_path, base_name)
+	_invalidate_cache_path(path)
+	_invalidate_cache_path(target_path)
 	return {"ok": true, "error": OK, "path": target_path, "name": base_name}
 
 
@@ -124,6 +161,7 @@ func duplicate_project(path: String) -> Dictionary:
 	if not _rewrite_project_identity(target_path, project_uuid, entry.canvas_size):
 		_remove_if_present(target_path)
 		return {"ok": false, "error": ERR_FILE_CORRUPT, "path": "", "uuid": ""}
+	_invalidate_cache_path(target_path)
 	return {"ok": true, "error": OK, "path": target_path, "uuid": project_uuid}
 
 
@@ -133,10 +171,155 @@ func delete_project(path: String, project_uuid := "") -> Error:
 	var error := DirAccess.remove_absolute(path)
 	if error != OK:
 		return error
+	_invalidate_cache_path(path)
 	if ProjectIdentityScript.is_valid_uuid(project_uuid):
 		RecoveryStore.remove_staging(project_uuid)
 		RecoveryStore.discard(project_uuid, true)
 	return OK
+
+
+func _read_entry_cached(path: String, include_thumbnail := true) -> ProjectLibraryEntry:
+	var cache_key := _normalized_path(path)
+	var modified_time := FileAccess.get_modified_time(path)
+	var file_size := _get_file_size(path)
+	if _metadata_cache.has(cache_key):
+		var cached := _metadata_cache[cache_key] as Dictionary
+		if (
+			int(cached.get("modified_time", -1)) == modified_time
+			and int(cached.get("file_size", -2)) == file_size
+		):
+			last_scan_cache_hits += 1
+			var cached_entry := Entry.new(path)
+			cached_entry.modified_time = modified_time
+			cached_entry.health_state = (
+				int(cached.get("health_state", Entry.HealthState.CORRUPTED))
+				as ProjectLibraryEntry.HealthState
+			)
+			cached_entry.uuid = str(cached.get("uuid", ""))
+			cached_entry.canvas_size = cached.get("canvas_size", Vector2i.ZERO) as Vector2i
+			if (
+				include_thumbnail
+				and cached_entry.health_state == ProjectLibraryEntry.HealthState.OK
+			):
+				load_thumbnail(cached_entry)
+			return cached_entry
+
+	last_scan_cache_misses += 1
+	var entry := _read_entry(path, include_thumbnail)
+	_store_cache_entry(path, entry, file_size)
+	return entry
+
+
+func _store_cache_entry(path: String, entry: ProjectLibraryEntry, precomputed_size := -2) -> void:
+	var file_size := precomputed_size if precomputed_size >= -1 else _get_file_size(path)
+	_metadata_cache[_normalized_path(path)] = {
+		"modified_time": entry.modified_time,
+		"file_size": file_size,
+		"health_state": entry.health_state,
+		"uuid": entry.uuid,
+		"canvas_size": entry.canvas_size,
+	}
+
+
+func _invalidate_cache_path(path: String) -> void:
+	if path.is_empty():
+		return
+	_metadata_cache.erase(_normalized_path(path))
+
+
+func _get_file_size(path: String) -> int:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return -1
+	var length := file.get_length()
+	file.close()
+	return length
+
+
+func _has_distinct_case_conflict(
+	source_path: String, target_path: String, source_entry: ProjectLibraryEntry
+) -> bool:
+	if not FileAccess.file_exists(target_path):
+		return false
+	var source_file := source_path.get_file()
+	var target_file := target_path.get_file()
+	if source_file != target_file:
+		var siblings := DirAccess.get_files_at(source_path.get_base_dir())
+		if siblings.has(source_file) and siblings.has(target_file):
+			return true
+	var target_entry := _read_entry(target_path, false)
+	if target_entry.health_state != ProjectLibraryEntry.HealthState.OK:
+		return true
+	return source_entry.uuid.is_empty() or target_entry.uuid != source_entry.uuid
+
+
+func _next_case_rename_temp_path(path: String, project_uuid: String) -> String:
+	var directory := path.get_base_dir()
+	var token := project_uuid if not project_uuid.is_empty() else str(Time.get_ticks_usec())
+	var suffix := 0
+	var candidate := directory.path_join(
+		".phosprite_case_rename_%s%s" % [token, StoragePolicy.PROJECT_EXTENSION]
+	)
+	while FileAccess.file_exists(candidate):
+		suffix += 1
+		candidate = directory.path_join(
+			".phosprite_case_rename_%s_%d%s" % [token, suffix, StoragePolicy.PROJECT_EXTENSION]
+		)
+	return candidate
+
+
+func _sync_renamed_export_file_name(path: String, new_name: String) -> bool:
+	var reader := ZIPReader.new()
+	if reader.open(path) != OK or not reader.file_exists(DATA_ENTRY):
+		return false
+	var data_value: Variant = _parse_json(reader.read_file(DATA_ENTRY))
+	if not data_value is Dictionary:
+		reader.close()
+		return false
+	var data := data_value as Dictionary
+	var current_export_name := str(data.get("export_file_name", ""))
+	var profile_needs_update := false
+	if data.get("export_profile") is Dictionary:
+		var export_profile := data["export_profile"] as Dictionary
+		if str(export_profile.get("file_name", "")) != new_name:
+			export_profile["file_name"] = new_name
+			profile_needs_update = true
+	if current_export_name == new_name and not profile_needs_update:
+		reader.close()
+		return true
+	data["export_file_name"] = new_name
+
+	var temp_path := path + ".p3_rename_meta_tmp"
+	_remove_if_present(temp_path)
+	var packer := ZIPPacker.new()
+	if packer.open(temp_path) != OK:
+		reader.close()
+		return false
+
+	var write_ok := true
+	for file_path in reader.get_files():
+		if file_path.ends_with("/"):
+			continue
+		var bytes := reader.read_file(file_path)
+		if file_path == DATA_ENTRY:
+			bytes = JSON.stringify(data).to_utf8_buffer()
+		packer.compression_level = reader.get_compression_level(file_path)
+		if packer.start_file(file_path) != OK:
+			write_ok = false
+			break
+		if packer.write_file(bytes) != OK or packer.close_file() != OK:
+			write_ok = false
+			break
+
+	packer.close()
+	reader.close()
+	if not write_ok:
+		_remove_if_present(temp_path)
+		return false
+	if DirAccess.rename_absolute(temp_path, path) != OK:
+		_remove_if_present(temp_path)
+		return false
+	return true
 
 
 func _read_entry(path: String, include_thumbnail := true) -> ProjectLibraryEntry:
@@ -232,13 +415,16 @@ func _repair_duplicate_uuids(entries: Array[ProjectLibraryEntry]) -> void:
 			if replacement_uuid.is_empty():
 				entry.health_state = ProjectLibraryEntry.HealthState.CORRUPTED
 				entry.uuid = ""
+				_invalidate_cache_path(entry.path)
 				continue
 			if not _rewrite_project_identity(entry.path, replacement_uuid, entry.canvas_size):
 				entry.health_state = ProjectLibraryEntry.HealthState.CORRUPTED
 				entry.uuid = ""
+				_invalidate_cache_path(entry.path)
 				continue
 			entry.uuid = replacement_uuid
 			entry.modified_time = FileAccess.get_modified_time(entry.path)
+			_store_cache_entry(entry.path, entry)
 			reserved_uuids[replacement_uuid] = true
 
 

@@ -29,3 +29,5 @@ addons/godotsteam
 
 # Font obtained from pinned, hash-checked upstream at iOS build time.
 /assets/fonts/NotoSansCJKsc-Regular.otf
+/assets/fonts/NotoSansCJKsc-Regular.otf.import
+/docs/**/*.import

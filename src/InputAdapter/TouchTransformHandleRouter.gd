@@ -9,6 +9,32 @@ const TOUCH_HANDLE_RADIUS_PX := TOUCH_HANDLE_DIAMETER_PX * 0.5
 const MIN_ZOOM := 0.0001
 
 
+static func hits_transform_handle(canvas, viewport_position: Vector2) -> bool:
+	if not is_instance_valid(canvas) or not is_instance_valid(canvas.selection):
+		return false
+	var transformation_handles = canvas.selection.transformation_handles
+	if not is_instance_valid(transformation_handles):
+		return false
+	if not is_instance_valid(transformation_handles.transformed_selection_map):
+		return false
+	if not Tools.has_selection_tool():
+		return false
+
+	var project := Global.current_project
+	if not is_instance_valid(project) or not project.has_selection or project.layers.is_empty():
+		return false
+	if not project.layers[project.current_layer].can_layer_get_drawn():
+		return false
+
+	var local_position: Vector2 = (
+		transformation_handles.get_global_transform_with_canvas().affine_inverse()
+		* viewport_position
+	)
+	if Global.mirror_view:
+		local_position.x = project.size.x - local_position.x
+	return _nearest_touch_handle(transformation_handles, local_position) != null
+
+
 static func handle_event(canvas, viewport_position: Vector2, event: InputEvent) -> bool:
 	if event is not InputEventMouseButton and event is not InputEventMouseMotion:
 		return false

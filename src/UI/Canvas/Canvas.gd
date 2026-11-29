@@ -7,13 +7,33 @@ const TOUCH_TRANSFORM_HANDLE_ROUTER := preload(
 )
 
 var current_pixel := Vector2.ZERO
-var sprite_changed_this_frame := false  ## For optimization purposes
-var update_all_layers := false
+var sprite_changed_this_frame := false:  ## For optimization purposes
+	set(value):
+		sprite_changed_this_frame = value
+		if value:
+			_selected_cels_dirty = true
+var update_all_layers := false:
+	set(value):
+		update_all_layers = value
+		if value:
+			_selected_cels_dirty = true
 ## For optimization purposes. A kind of override to force include a layer during canvas update.
 ## Used in Undo/Redo for FX and visibility changes
-var mandatory_update_layers := PackedInt32Array()
-var project_changed := false
-var move_preview_location := Vector2i.ZERO
+var mandatory_update_layers := PackedInt32Array():
+	set(value):
+		mandatory_update_layers = value
+		if not value.is_empty():
+			_selected_cels_dirty = true
+var project_changed := false:
+	set(value):
+		project_changed = value
+		if value:
+			_selected_cels_dirty = true
+var move_preview_location := Vector2i.ZERO:
+	set(value):
+		if move_preview_location != value:
+			move_preview_location = value
+			_selected_cels_dirty = true
 var layer_texture_array := Texture2DArray.new()
 var layer_metadata_image := Image.new()
 var layer_metadata_texture := ImageTexture.new()
@@ -22,6 +42,13 @@ var _adapter_pointer_mode := false
 var _adapter_tool_preview_active := false
 var _preview_only_layer_index := -1
 var _preview_only_layer_owner_id := 0
+var _is_drawing := false
+var _selected_cels_dirty := true
+var _last_layer_state_signature := 0
+var _layer_upload_count := 0
+var _uploaded_layer_images: Dictionary[int, Image] = {}
+var _observed_frame_cels: Array[BaseCel] = []
+var _observed_cel_callables: Array[Callable] = []
 
 @onready var currently_visible_frame := $CurrentlyVisibleFrame as SubViewport
 @onready var current_frame_drawer := $CurrentlyVisibleFrame/CurrentFrameDrawer as Node2D
@@ -63,7 +90,36 @@ func _ready() -> void:
 	camera_zoom()
 
 
+func _exit_tree() -> void:
+	_clear_observed_frame_cels()
+
+
+func is_drawing() -> bool:
+	return _is_drawing
+
+
+func is_touch_adapter_enabled() -> bool:
+	return _input_adapter != null and _input_adapter.is_enabled()
+
+
+func mark_layers_dirty() -> void:
+	_selected_cels_dirty = true
+
+
+func is_selected_cels_dirty() -> bool:
+	return _selected_cels_dirty
+
+
+func get_layer_upload_count() -> int:
+	return _layer_upload_count
+
+
+func get_uploaded_layer_image(ordered_index: int) -> Image:
+	return _uploaded_layer_images.get(ordered_index)
+
+
 func _draw() -> void:
+	_is_drawing = true
 	var position_tmp := position
 	var scale_tmp := scale
 	if Global.mirror_view:
@@ -74,7 +130,7 @@ func _draw() -> void:
 	var cel_to_draw = Global.current_project.find_first_drawable_cel()
 	draw_set_transform(position_tmp, rotation, scale_tmp)
 	# Placeholder so we can have a material here
-	if is_instance_valid(cel_to_draw):
+	if is_instance_valid(cel_to_draw) and is_instance_valid(cel_to_draw.image_texture):
 		draw_texture(cel_to_draw.image_texture, Vector2.ZERO)
 	draw_layers(project_changed)
 	project_changed = false
@@ -85,10 +141,11 @@ func _draw() -> void:
 	tile_mode.queue_redraw()
 	draw_set_transform(position, rotation, scale)
 	color_index.queue_redraw()
+	_is_drawing = false
 
 
 func _input(event: InputEvent) -> void:
-	if _input_adapter.handle_event(self, event):
+	if not event.has_meta(&"canvas_adapter_synthetic") and _input_adapter.handle_event(self, event):
 		return
 	if (
 		(event is InputEventMouseMotion or event is InputEventMouseButton)
@@ -127,6 +184,8 @@ func _input(event: InputEvent) -> void:
 
 
 func handle_adapter_tool_event(viewport_position: Vector2, event: InputEvent) -> void:
+	if event is InputEventMouse and not event.has_meta(&"canvas_adapter_synthetic"):
+		event.set_meta(&"canvas_adapter_synthetic", true)
 	if TOUCH_TRANSFORM_HANDLE_ROUTER.handle_event(self, viewport_position, event):
 		return
 	var canvas_position := get_global_transform_with_canvas().affine_inverse() * viewport_position
@@ -178,6 +237,7 @@ func _handle_tool_event(pixel: Vector2i, event: InputEvent) -> void:
 
 func queue_redraw_all_layers() -> void:
 	project_changed = true
+	_selected_cels_dirty = true
 	var project := Global.current_project
 	var current_cel := project.get_current_cel()
 	if current_cel is Cel3D:
@@ -196,6 +256,7 @@ func set_preview_only_layer(layer_index: int, owner: Object = null) -> void:
 		return
 	_preview_only_layer_index = layer_index
 	_preview_only_layer_owner_id = owner_id
+	_selected_cels_dirty = true
 	queue_redraw_all_layers()
 
 
@@ -207,6 +268,7 @@ func clear_preview_only_layer(owner: Object = null) -> void:
 		return
 	_preview_only_layer_index = -1
 	_preview_only_layer_owner_id = 0
+	_selected_cels_dirty = true
 	queue_redraw_all_layers()
 
 
@@ -235,6 +297,7 @@ func update_texture(
 		if frame_i != project.current_frame:
 			# Don't update if the cel is on a different frame (can happen with undo/redo)
 			return
+		_selected_cels_dirty = true
 		var layer := project.layers[layer_i].get_blender_ancestor()
 		var cel_image: Image
 		if layer.is_blender():
@@ -250,10 +313,13 @@ func update_texture(
 			cel_image.get_size()
 			== Vector2i(layer_texture_array.get_width(), layer_texture_array.get_height())
 		):
-			layer_texture_array.update_layer(cel_image, project.ordered_layers.find(layer.index))
+			var target_ordered := project.ordered_layers.find(layer.index)
+			layer_texture_array.update_layer(cel_image, target_ordered)
+			_uploaded_layer_images[target_ordered] = cel_image
 
 
 func update_selected_cels_textures(project := Global.current_project) -> void:
+	_selected_cels_dirty = true
 	for cel_index in project.selected_cels:
 		var frame_index: int = cel_index[0]
 		var layer_index: int = cel_index[1]
@@ -264,12 +330,26 @@ func update_selected_cels_textures(project := Global.current_project) -> void:
 
 func draw_layers(force_recreate := false) -> void:
 	var project := Global.current_project
+	if project == null or project.frames.is_empty():
+		return
+	_sync_observed_frame_cels(project)
+	var current_signature := _compute_layer_state_signature(project)
+	if current_signature != _last_layer_state_signature:
+		update_all_layers = true
+		_selected_cels_dirty = true
 	var recreate_texture_array := (
 		layer_texture_array.get_layers() != project.layers.size()
 		or layer_texture_array.get_width() != project.size.x
 		or layer_texture_array.get_height() != project.size.y
 		or force_recreate
 	)
+	if (
+		not recreate_texture_array
+		and not _selected_cels_dirty
+		and not update_all_layers
+		and mandatory_update_layers.is_empty()
+	):
+		return
 	if recreate_texture_array:
 		var textures: Array[Image] = []
 		textures.resize(project.layers.size())
@@ -279,31 +359,37 @@ func draw_layers(force_recreate := false) -> void:
 		# We are using RGH because RG8 causes the move tool preview to be imprecise and
 		# not follow the pixel grid, and because RGF is not supported by all hardware
 		# see https://github.com/Orama-Interactive/Pixelorama/issues/1546.
-		layer_metadata_image = Image.create(project.layers.size(), 4, false, Image.FORMAT_RGH)
-		for i in project.layers.size():
-			var layer := project.layers[i]
-			var ordered_index := project.ordered_layers.find(layer.index)
-			var cel_image := Image.new()
-			_update_texture_array_layer(project, layer, cel_image, false)
-			textures[ordered_index] = cel_image
-			# Store the origin
-			if [project.current_frame, i] in project.selected_cels:
-				var origin := Vector2(move_preview_location).abs() / Vector2(cel_image.get_size())
-				layer_metadata_image.set_pixel(
-					ordered_index, 2, Color(origin.x, origin.y, 0.0, 0.0)
-				)
-			else:
-				layer_metadata_image.set_pixel(ordered_index, 2, Color())
+		if project.layers.size() > 0:
+			layer_metadata_image = Image.create(project.layers.size(), 4, false, Image.FORMAT_RGH)
+			for i in project.layers.size():
+				var layer := project.layers[i]
+				var ordered_index := project.ordered_layers.find(layer.index)
+				var cel_image := Image.new()
+				_update_texture_array_layer(project, layer, cel_image, false)
+				textures[ordered_index] = cel_image
+				# Store the origin
+				if [project.current_frame, i] in project.selected_cels:
+					var origin := (
+						Vector2(move_preview_location).abs() / Vector2(cel_image.get_size())
+					)
+					layer_metadata_image.set_pixel(
+						ordered_index, 2, Color(origin.x, origin.y, 0.0, 0.0)
+					)
+				else:
+					layer_metadata_image.set_pixel(ordered_index, 2, Color())
 
-		layer_texture_array.create_from_images(textures)
-		layer_metadata_texture.set_image(layer_metadata_image)
+			layer_texture_array.create_from_images(textures)
+			_uploaded_layer_images.clear()
+			for tex_idx in textures.size():
+				_uploaded_layer_images[tex_idx] = textures[tex_idx]
+			layer_metadata_texture.set_image(layer_metadata_image)
 	else:  # Update the TextureArray
 		if layer_texture_array.get_layers() > 0:
 			for i in project.layers.size():
 				var layer := project.layers[i]
+				var is_selected_cel := [project.current_frame, i] in project.selected_cels
 				if not update_all_layers:
-					var test_array := [project.current_frame, i]
-					if not test_array in project.selected_cels:
+					if not is_selected_cel:
 						var include := false
 						if i in mandatory_update_layers:
 							include = true
@@ -322,21 +408,30 @@ func draw_layers(force_recreate := false) -> void:
 				var parent_layer := layer.get_blender_ancestor()
 				if layer != parent_layer:
 					_update_texture_array_layer(project, parent_layer, Image.new(), true)
-				var origin := Vector2(move_preview_location).abs() / Vector2(cel_image.get_size())
-				layer_metadata_image.set_pixel(
-					ordered_index, 2, Color(origin.x, origin.y, 0.0, 0.0)
-				)
+				if is_selected_cel:
+					var origin := (
+						Vector2(move_preview_location).abs() / Vector2(cel_image.get_size())
+					)
+					layer_metadata_image.set_pixel(
+						ordered_index, 2, Color(origin.x, origin.y, 0.0, 0.0)
+					)
+				else:
+					layer_metadata_image.set_pixel(ordered_index, 2, Color())
 			layer_metadata_texture.update(layer_metadata_image)
 
-	material.set_shader_parameter("origin_x_positive", move_preview_location.x > 0)
-	material.set_shader_parameter("origin_y_positive", move_preview_location.y > 0)
-	mandatory_update_layers = []
+	if is_instance_valid(material):
+		material.set_shader_parameter("origin_x_positive", move_preview_location.x > 0)
+		material.set_shader_parameter("origin_y_positive", move_preview_location.y > 0)
+	mandatory_update_layers = PackedInt32Array()
 	update_all_layers = false
+	_selected_cels_dirty = false
+	_last_layer_state_signature = current_signature
 
 
 func _update_texture_array_layer(
 	project: Project, layer: BaseLayer, cel_image: Image, update_layer: bool
 ) -> void:
+	_layer_upload_count += 1
 	var ordered_index := project.ordered_layers.find(layer.index)
 	var cel := project.frames[project.current_frame].cels[layer.index]
 	var include := true
@@ -357,6 +452,7 @@ func _update_texture_array_layer(
 		include = false
 	if update_layer:
 		layer_texture_array.update_layer(cel_image, ordered_index)
+		_uploaded_layer_images[ordered_index] = cel_image
 	DrawingAlgos.set_layer_metadata_image(layer, cel, layer_metadata_image, ordered_index, include)
 	_apply_preview_only_layer_metadata(layer, cel, ordered_index)
 
@@ -374,12 +470,121 @@ func _apply_preview_only_layer_metadata(layer: BaseLayer, cel: BaseCel, ordered_
 	layer_metadata_image.set_pixel(ordered_index, 3, Color.BLACK)
 
 
+func _sync_observed_frame_cels(project: Project) -> void:
+	if project == null or project.frames.is_empty():
+		_clear_observed_frame_cels()
+		return
+	var frame_idx := clampi(project.current_frame, 0, project.frames.size() - 1)
+	var current_cels := project.frames[frame_idx].cels
+	if _observed_frame_cels.size() == current_cels.size():
+		var same_cels := true
+		for i in current_cels.size():
+			if _observed_frame_cels[i] != current_cels[i]:
+				same_cels = false
+				break
+		if same_cels:
+			return
+	_clear_observed_frame_cels()
+	for i in current_cels.size():
+		var cel := current_cels[i]
+		if not is_instance_valid(cel):
+			continue
+		var cb := _on_observed_cel_texture_changed.bind(i)
+		cel.texture_changed.connect(cb)
+		_observed_frame_cels.append(cel)
+		_observed_cel_callables.append(cb)
+
+
+func _clear_observed_frame_cels() -> void:
+	for i in _observed_frame_cels.size():
+		var cel := _observed_frame_cels[i]
+		var cb := _observed_cel_callables[i]
+		if is_instance_valid(cel) and cel.texture_changed.is_connected(cb):
+			cel.texture_changed.disconnect(cb)
+	_observed_frame_cels.clear()
+	_observed_cel_callables.clear()
+
+
+func _on_observed_cel_texture_changed(layer_index: int) -> void:
+	_selected_cels_dirty = true
+	var project := Global.current_project
+	if project != null and [project.current_frame, layer_index] not in project.selected_cels:
+		if layer_index not in mandatory_update_layers:
+			var updated := mandatory_update_layers.duplicate()
+			updated.append(layer_index)
+			mandatory_update_layers = updated
+
+
+func _compute_layer_state_signature(project: Project) -> int:
+	if project == null or project.frames.is_empty() or project.layers.is_empty():
+		return 0
+	var frame_idx := clampi(project.current_frame, 0, project.frames.size() - 1)
+	var frame := project.frames[frame_idx]
+	var state: Array = [
+		project.get_instance_id(),
+		frame_idx,
+		project.size,
+		project.ordered_layers,
+		Global.display_layer_effects,
+		project.auto_outline_enabled,
+		project.auto_outline_color,
+		project.auto_outline_width,
+		project.auto_outline_diagonals,
+		_preview_only_layer_index,
+	]
+	var has_indexed_cel := false
+	for i in project.layers.size():
+		var layer := project.layers[i]
+		var cel: BaseCel = frame.cels[i] if i < frame.cels.size() else null
+		if cel is PixelCel and (cel as PixelCel).image.is_indexed:
+			has_indexed_cel = true
+		var parent_idx := layer.parent.index if is_instance_valid(layer.parent) else -1
+		var fx_state: Array = []
+		for effect in layer.effects:
+			if effect == null:
+				continue
+			var shader_id := (
+				effect.shader.get_rid().get_id() if is_instance_valid(effect.shader) else 0
+			)
+			(
+				fx_state
+				. append(
+					[
+						effect.enabled,
+						shader_id,
+						effect.params.hash(),
+						effect.animated_params.hash(),
+					]
+				)
+			)
+		(
+			state
+			. append(
+				[
+					layer.visible,
+					layer.get_opacity(frame_idx),
+					layer.blend_mode,
+					layer.clipping_mask,
+					parent_idx,
+					layer.effects_enabled,
+					cel.opacity if cel != null else 0.0,
+					cel.z_index if cel != null else 0,
+					fx_state,
+				]
+			)
+		)
+	if has_indexed_cel and is_instance_valid(Palettes.current_palette):
+		state.append(Palettes.current_palette.colors.hash())
+	return state.hash()
+
+
 func refresh_onion() -> void:
 	onion_past.queue_redraw()
 	onion_future.queue_redraw()
 
 
 func _on_project_about_to_switch() -> void:
+	_clear_observed_frame_cels()
 	var project := Global.current_project
 	if project.resized.is_connected(camera_zoom):
 		project.resized.disconnect(camera_zoom)
@@ -388,6 +593,8 @@ func _on_project_about_to_switch() -> void:
 
 
 func _on_project_switched() -> void:
+	_selected_cels_dirty = true
+	_last_layer_state_signature = 0
 	var project := Global.current_project
 	if not project.resized.is_connected(camera_zoom):
 		project.resized.connect(camera_zoom.bind(project))

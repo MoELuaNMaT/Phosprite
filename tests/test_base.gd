@@ -44,25 +44,31 @@ func check_true(condition: bool, message: String) -> void:
 		fail(message)
 
 
+func _format_val(value: Variant) -> String:
+	if value is Object:
+		return str(value)
+	return var_to_str(value)
+
+
 ## Fails unless [param actual] equals [param expected].
 func check_eq(actual: Variant, expected: Variant, message: String) -> void:
 	_record_check()
 	if actual != expected:
-		fail("%s (expected %s, got %s)" % [message, var_to_str(expected), var_to_str(actual)])
+		fail("%s (expected %s, got %s)" % [message, _format_val(expected), _format_val(actual)])
 
 
 ## Fails unless [param actual] differs from [param unexpected].
 func check_ne(actual: Variant, unexpected: Variant, message: String) -> void:
 	_record_check()
 	if actual == unexpected:
-		fail("%s (value should not be %s)" % [message, var_to_str(unexpected)])
+		fail("%s (value should not be %s)" % [message, _format_val(unexpected)])
 
 
 ## Fails unless [param haystack] contains [param needle].
 func check_has(haystack: Variant, needle: Variant, message: String) -> void:
 	_record_check()
 	if not (needle in haystack):
-		fail("%s (missing %s)" % [message, var_to_str(needle)])
+		fail("%s (missing %s)" % [message, _format_val(needle)])
 
 
 ## Fails unless [param path] points at an existing file.

@@ -44,6 +44,7 @@ var _preview_images: Array[Export.ProcessedImage]
 var _configured_project: Project
 var _profile_only := false
 var _is_initializing_export_settings := false
+var _is_exporting := false
 
 @onready var tabs: TabBar = $VBoxContainer/TabBar
 @onready var previews: GridContainer = $"%Previews"
@@ -115,6 +116,31 @@ func _ready() -> void:
 			dialog_child.always_on_top = path_dialog_popup.always_on_top
 	if not canceled.is_connected(_on_dialog_canceled):
 		canceled.connect(_on_dialog_canceled)
+	if not path_line_edit.text_submitted.is_connected(_on_path_line_edit_submitted):
+		path_line_edit.text_submitted.connect(_on_path_line_edit_submitted)
+
+
+func _process(_delta: float) -> void:
+	if not visible:
+		return
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		return
+	var keyboard_height := DisplayServer.virtual_keyboard_get_height()
+	if keyboard_height <= 0:
+		return
+	var parent_viewport: Viewport = (
+		get_parent().get_viewport() if is_instance_valid(get_parent()) else null
+	)
+	if not is_instance_valid(parent_viewport):
+		return
+	var vp_size := Vector2i(parent_viewport.get_visible_rect().size)
+	if vp_size.x <= 0 or vp_size.y <= 0:
+		return
+	var root_window := get_tree().root if get_tree() != null else null
+	var scale := root_window.content_scale_factor if is_instance_valid(root_window) else 1.0
+	position = ProjectGallery.dialog_position_above_virtual_keyboard(
+		vp_size, size, keyboard_height, scale
+	)
 
 
 func configure_for_project(project: Project, profile_only := false) -> void:
@@ -189,13 +215,15 @@ func _set_project_export_settings(
 	project.export_directory_path = directory_path
 	project.file_name = file_name
 	project.file_format = file_format
-	if settings_changed and not _is_initializing_export_settings:
+	if settings_changed and not _is_initializing_export_settings and not project.is_transient:
 		project.has_changed = true
 
 
 func set_preview() -> void:
 	_preview_images = Export.processed_images
 	if _preview_images.is_empty():
+		remove_previews()
+		preview_frames.clear()
 		return
 	var preview_data := {
 		"exporter_id": _target_project().file_format,
@@ -578,6 +606,8 @@ func _on_interpolation_item_selected(id: Image.Interpolation) -> void:
 
 
 func _on_confirmed() -> void:
+	if _is_exporting:
+		return
 	var project := _target_project()
 	if _profile_only:
 		gallery_profile_confirmed.emit(EXPORT_PROFILE.capture(project))
@@ -599,6 +629,8 @@ func _run_export_and_emit(project: Project) -> void:
 
 
 func export() -> bool:
+	if _is_exporting:
+		return false
 	var project := _target_project()
 	project.export_overwrite = false
 	var share_export := SHARE_SERVICE.is_share_export_platform()
@@ -627,23 +659,27 @@ func export() -> bool:
 			return false
 		project.export_directory_path = SHARE_SERVICE.STAGING_DIRECTORY
 
-	if not await Export.export_processed_images(false, self, project):
+	_is_exporting = true
+	get_ok_button().disabled = true
+	get_cancel_button().disabled = true
+	var exported_ok := await Export.export_processed_images(false, self, project)
+	# Custom extension exporters may run on Export's worker thread; join if started.
+	while Export.gif_export_thread.is_alive():
+		await get_tree().process_frame
+	if Export.gif_export_thread.is_started():
+		Export.gif_export_thread.wait_to_finish()
+	_is_exporting = false
+	get_ok_button().disabled = false
+	get_cancel_button().disabled = false
+	if not exported_ok:
 		return false
 	if not share_export:
 		hide()
 		return true
 
-	# GIF/APNG may be encoded on Export's worker thread. Its public export method
-	# can return after the worker starts, so wait without blocking the main loop,
-	# then join the finished worker before resolving the artifact on disk.
-	while Export.gif_export_thread.is_alive():
-		await get_tree().process_frame
-	if Export.gif_export_thread.is_started():
-		Export.gif_export_thread.wait_to_finish()
-
 	var extension := Export.file_format_string(project.file_format, true)
 	var artifacts := SHARE_SERVICE.find_staged_files(extension)
-	if artifacts.size() != 1:
+	if artifacts.size() != 1 or not _is_non_empty_file(artifacts[0]):
 		Global.popup_error(
 			tr("Share Export expected one finished file, but found %d.") % artifacts.size()
 		)
@@ -663,6 +699,15 @@ func export() -> bool:
 
 func _supports_single_share_artifact(project: Project) -> bool:
 	return Export.is_single_file_format(project) or Export.processed_images.size() == 1
+
+
+static func _is_non_empty_file(path: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return false
+	var length := file.get_length()
+	file.close()
+	return length > 0
 
 
 func _on_path_button_pressed() -> void:
@@ -768,11 +813,20 @@ func _on_frame_timer_timeout() -> void:
 	frame_timer.start()
 
 
+func _on_path_line_edit_submitted(_new_text: String) -> void:
+	path_line_edit.release_focus()
+
+
 func _on_ExportDialog_visibility_changed() -> void:
 	if not visible:
 		frame_timer.stop()
-		Export.blended_frames.clear()
-		Export.processed_images.clear()
+		var path_picker_open := is_instance_valid(path_dialog_popup) and path_dialog_popup.visible
+		if not _is_exporting and not path_picker_open:
+			preview_frames.clear()
+			_preview_images = []
+			remove_previews()
+			Export.blended_frames.clear()
+			Export.processed_images.clear()
 
 
 func _on_dialog_canceled() -> void:

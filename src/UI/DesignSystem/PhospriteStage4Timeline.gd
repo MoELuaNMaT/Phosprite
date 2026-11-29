@@ -77,6 +77,8 @@ static func apply(timeline: Control) -> void:
 				and gbtn.get_child(0) is TextureRect
 			):
 				apply_layer_icon(gbtn.get_child(0) as TextureRect, global_defaults[gname], mode)
+	if timeline.has_method(&"update_global_layer_buttons") and Global.current_project != null:
+		timeline.call(&"update_global_layer_buttons")
 
 
 static func _style_add_layer_dropdown(button: Button, mode: StringName) -> void:

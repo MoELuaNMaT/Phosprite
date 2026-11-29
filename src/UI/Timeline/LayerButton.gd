@@ -36,8 +36,11 @@ var audio_playing_at_frame := 0
 var audio_player: AudioStreamPlayer
 
 var _old_camera_auto_release_gui_focus: bool
+var _bound_layer: BaseLayer
 var _bound_color_ancestors: Array[BaseLayer] = []
-@onready var properties: AcceptDialog = Global.control.find_child("LayerProperties")
+@onready var properties: AcceptDialog = (
+	Global.control.find_child("LayerProperties") if is_instance_valid(Global.control) else null
+)
 @onready var main_button := %LayerMainButton as Button
 @onready var expand_button := %ExpandButton as BaseButton
 @onready var visibility_button := %VisibilityButton as BaseButton
@@ -54,22 +57,24 @@ var _bound_color_ancestors: Array[BaseLayer] = []
 
 
 func _ready() -> void:
-	if DisplayServer.is_touchscreen_available():
+	if DisplayServer.is_touchscreen_available() or OS.get_name() == "iOS":
 		mouse_filter = Control.MOUSE_FILTER_PASS
 	main_button.layer_index = layer_index
 	main_button.hierarchy_depth_pixel_shift = HIERARCHY_DEPTH_PIXEL_SHIFT
 	hierarchy_spacer.hierarchy_depth_pixel_shift = HIERARCHY_DEPTH_PIXEL_SHIFT
-	Global.cel_switched.connect(_on_cel_switched)
+	if not Global.cel_switched.is_connected(_on_cel_switched):
+		Global.cel_switched.connect(_on_cel_switched)
 	popup_menu.about_to_popup.connect(_sync_layer_context_menu)
 	var layer := Global.current_project.layers[layer_index]
-	layer.name_changed.connect(
-		func():
-			label.text = layer.name
-			line_edit.text = layer.name
-	)
-	layer.visibility_changed.connect(_on_layer_visibility_changed)
-	layer.locked_changed.connect(update_buttons)
-	layer.ui_color_changed.connect(func(): layer_ui_color.color = layer.get_ui_color())
+	_bound_layer = layer
+	if not layer.name_changed.is_connected(_on_layer_name_changed):
+		layer.name_changed.connect(_on_layer_name_changed)
+	if not layer.visibility_changed.is_connected(_on_layer_visibility_changed):
+		layer.visibility_changed.connect(_on_layer_visibility_changed)
+	if not layer.locked_changed.is_connected(update_buttons):
+		layer.locked_changed.connect(update_buttons)
+	if not layer.ui_color_changed.is_connected(_on_layer_ui_color_changed):
+		layer.ui_color_changed.connect(_on_layer_ui_color_changed)
 	refresh_ancestor_color_sources()
 	if layer is PixelLayer:
 		linked_button.visible = true
@@ -78,20 +83,22 @@ func _ready() -> void:
 	elif layer is AudioLayer:
 		audio_player = AudioStreamPlayer.new()
 		audio_player.stream = layer.audio
-		layer.audio_changed.connect(func(): audio_player.stream = layer.audio)
+		if not layer.audio_changed.is_connected(_on_layer_audio_changed):
+			layer.audio_changed.connect(_on_layer_audio_changed)
 		add_child(audio_player)
-		Global.animation_timeline.animation_started.connect(_on_animation_started)
-		Global.animation_timeline.animation_looped.connect(_on_animation_looped)
-		Global.animation_timeline.animation_finished.connect(_on_animation_finished)
-	custom_minimum_size.y = Global.animation_timeline.cel_size
+		if is_instance_valid(Global.animation_timeline):
+			Global.animation_timeline.animation_started.connect(_on_animation_started)
+			Global.animation_timeline.animation_looped.connect(_on_animation_looped)
+			Global.animation_timeline.animation_finished.connect(_on_animation_finished)
+	if is_instance_valid(Global.animation_timeline):
+		custom_minimum_size.y = Global.animation_timeline.cel_size
 	label.text = layer.name
 	line_edit.text = layer.name
 	layer_ui_color.color = layer.get_ui_color()
 	layer_fx_texture_rect.visible = layer.effects.size() > 0
 	layer_type_texture_rect.texture = ARRAY_TEXTURE_TYPES[layer.get_layer_type()]
-	layer.effects_added_removed.connect(
-		func(): layer_fx_texture_rect.visible = layer.effects.size() > 0
-	)
+	if not layer.effects_added_removed.is_connected(_on_layer_effects_added_removed):
+		layer.effects_added_removed.connect(_on_layer_effects_added_removed)
 	for child in $HBoxContainer.get_children():
 		if not child is Button:
 			continue
@@ -102,12 +109,99 @@ func _ready() -> void:
 	# Visualize how deep into the hierarchy the layer is
 	hierarchy_spacer.layer_index = layer_index
 	update_buttons()
-	Themes.theme_switched.connect(_refresh_stage4_visuals)
-	Global.pixel_ui_unit_changed.connect(_refresh_stage4_visuals)
+	if not Themes.theme_switched.is_connected(_refresh_stage4_visuals):
+		Themes.theme_switched.connect(_refresh_stage4_visuals)
+	if not Global.pixel_ui_unit_changed.is_connected(_refresh_stage4_visuals):
+		Global.pixel_ui_unit_changed.connect(_refresh_stage4_visuals)
 	_refresh_stage4_visuals()
 
 
+func _exit_tree() -> void:
+	if Global.cel_switched.is_connected(_on_cel_switched):
+		Global.cel_switched.disconnect(_on_cel_switched)
+	if Themes.theme_switched.is_connected(_refresh_stage4_visuals):
+		Themes.theme_switched.disconnect(_refresh_stage4_visuals)
+	if Global.pixel_ui_unit_changed.is_connected(_refresh_stage4_visuals):
+		Global.pixel_ui_unit_changed.disconnect(_refresh_stage4_visuals)
+	if is_instance_valid(Global.animation_timeline):
+		if Global.animation_timeline.animation_started.is_connected(_on_animation_started):
+			Global.animation_timeline.animation_started.disconnect(_on_animation_started)
+		if Global.animation_timeline.animation_looped.is_connected(_on_animation_looped):
+			Global.animation_timeline.animation_looped.disconnect(_on_animation_looped)
+		if Global.animation_timeline.animation_finished.is_connected(_on_animation_finished):
+			Global.animation_timeline.animation_finished.disconnect(_on_animation_finished)
+	for ancestor in _bound_color_ancestors:
+		if (
+			is_instance_valid(ancestor)
+			and ancestor.ui_color_changed.is_connected(_on_ancestor_ui_color_changed)
+		):
+			ancestor.ui_color_changed.disconnect(_on_ancestor_ui_color_changed)
+	_bound_color_ancestors.clear()
+	var layer := _bound_layer
+	if is_instance_valid(layer):
+		if layer.name_changed.is_connected(_on_layer_name_changed):
+			layer.name_changed.disconnect(_on_layer_name_changed)
+		if layer.visibility_changed.is_connected(_on_layer_visibility_changed):
+			layer.visibility_changed.disconnect(_on_layer_visibility_changed)
+		if layer.locked_changed.is_connected(update_buttons):
+			layer.locked_changed.disconnect(update_buttons)
+		if layer.ui_color_changed.is_connected(_on_layer_ui_color_changed):
+			layer.ui_color_changed.disconnect(_on_layer_ui_color_changed)
+		if layer.effects_added_removed.is_connected(_on_layer_effects_added_removed):
+			layer.effects_added_removed.disconnect(_on_layer_effects_added_removed)
+		if layer is AudioLayer and layer.audio_changed.is_connected(_on_layer_audio_changed):
+			layer.audio_changed.disconnect(_on_layer_audio_changed)
+	_bound_layer = null
+
+
+func _on_layer_name_changed() -> void:
+	if not is_inside_tree() or not is_instance_valid(_bound_layer):
+		return
+	if is_instance_valid(label):
+		label.text = _bound_layer.name
+	if is_instance_valid(line_edit):
+		line_edit.text = _bound_layer.name
+
+
+func _on_layer_ui_color_changed() -> void:
+	if (
+		not is_inside_tree()
+		or not is_instance_valid(_bound_layer)
+		or not is_instance_valid(layer_ui_color)
+	):
+		return
+	layer_ui_color.color = _bound_layer.get_ui_color()
+
+
+func _on_layer_audio_changed() -> void:
+	if (
+		not is_inside_tree()
+		or not is_instance_valid(_bound_layer)
+		or not (_bound_layer is AudioLayer)
+		or not is_instance_valid(audio_player)
+	):
+		return
+	audio_player.stream = (_bound_layer as AudioLayer).audio
+
+
+func _on_layer_effects_added_removed() -> void:
+	if (
+		not is_inside_tree()
+		or not is_instance_valid(_bound_layer)
+		or not is_instance_valid(layer_fx_texture_rect)
+	):
+		return
+	layer_fx_texture_rect.visible = _bound_layer.effects.size() > 0
+
+
+func _stop_audio_player() -> void:
+	if is_instance_valid(audio_player):
+		audio_player.stop()
+
+
 func _refresh_stage4_visuals() -> void:
+	if not is_inside_tree():
+		return
 	var mode := Stage4.active_mode()
 	Stage4.style_button(main_button, mode)
 	for side_button in [visibility_button, lock_button, linked_button, expand_button]:
@@ -146,7 +240,9 @@ func refresh_ancestor_color_sources() -> void:
 		):
 			ancestor.ui_color_changed.disconnect(_on_ancestor_ui_color_changed)
 	_bound_color_ancestors.clear()
-	var layer := Global.current_project.layers[layer_index]
+	var layer := _resolve_layer()
+	if layer == null:
+		return
 	for ancestor in layer.get_ancestors():
 		if not ancestor.ui_color_changed.is_connected(_on_ancestor_ui_color_changed):
 			ancestor.ui_color_changed.connect(_on_ancestor_ui_color_changed)
@@ -155,13 +251,21 @@ func refresh_ancestor_color_sources() -> void:
 
 
 func _on_ancestor_ui_color_changed() -> void:
-	layer_ui_color.color = Global.current_project.layers[layer_index].get_ui_color()
+	if not is_inside_tree() or not is_instance_valid(layer_ui_color):
+		return
+	var layer := _resolve_layer()
+	if layer != null:
+		layer_ui_color.color = layer.get_ui_color()
 
 
 func _on_cel_switched() -> void:
+	if not is_inside_tree() or not is_instance_valid(main_button):
+		return
 	z_index = 1 if button_pressed else 0
 	var project := Global.current_project
-	var layer := project.layers[layer_index]
+	var layer := _resolve_layer()
+	if project == null or layer == null:
+		return
 	if layer is AudioLayer:
 		if not is_instance_valid(audio_player):
 			return
@@ -183,8 +287,10 @@ func _on_cel_switched() -> void:
 
 
 func _on_layer_visibility_changed() -> void:
+	if not is_inside_tree():
+		return
 	update_buttons()
-	var layer := Global.current_project.layers[layer_index]
+	var layer := _resolve_layer()
 	if layer is AudioLayer:
 		_play_audio(not animation_running)
 
@@ -195,7 +301,7 @@ func _on_animation_started(_dir: bool) -> void:
 
 
 func _on_animation_looped() -> void:
-	var layer := Global.current_project.layers[layer_index]
+	var layer := _resolve_layer()
 	if layer is AudioLayer:
 		if layer.playback_frame > 0 or not layer.is_visible_in_hierarchy():
 			if is_instance_valid(audio_player):
@@ -231,7 +337,10 @@ func _play_audio(single_frame: bool) -> void:
 	if not is_instance_valid(audio_player):
 		return
 	var project := Global.current_project
-	var layer := project.layers[layer_index] as AudioLayer
+	var base_layer := _resolve_layer()
+	if project == null or not (base_layer is AudioLayer):
+		return
+	var layer := base_layer as AudioLayer
 	if not layer.is_visible_in_hierarchy():
 		return
 	var audio_length := layer.get_audio_length()
@@ -242,14 +351,32 @@ func _play_audio(single_frame: bool) -> void:
 		audio_playing_at_frame = project.current_frame
 		if single_frame:
 			var timer := get_tree().create_timer(frame.get_duration_in_seconds(project.fps))
-			timer.timeout.connect(func(): audio_player.stop())
+			timer.timeout.connect(_stop_audio_player)
 	else:
 		audio_player.stop()
 
 
+func _resolve_layer() -> BaseLayer:
+	var project := Global.current_project
+	if project != null and layer_index >= 0 and layer_index < project.layers.size():
+		_bound_layer = project.layers[layer_index]
+		return _bound_layer
+	if is_instance_valid(_bound_layer):
+		return _bound_layer
+	return null
+
+
 func update_buttons() -> void:
-	var layer := Global.current_project.layers[layer_index]
-	if layer is GroupLayer:
+	if not is_inside_tree():
+		return
+	var layer := _resolve_layer()
+	if (
+		layer == null
+		or not is_instance_valid(visibility_button)
+		or not is_instance_valid(lock_button)
+	):
+		return
+	if layer is GroupLayer and is_instance_valid(expand_button):
 		if layer.expanded:
 			Global.change_button_texturerect(expand_button.get_child(0), "group_expanded.png")
 		else:
@@ -298,8 +425,10 @@ func update_buttons() -> void:
 
 	visibility_button.modulate.a = 1
 	lock_button.modulate.a = 1
-	popup_menu.set_item_checked(MenuOptions.CLIPPING_MASK, layer.clipping_mask)
-	clipping_mask_icon.visible = layer.clipping_mask
+	if is_instance_valid(popup_menu):
+		popup_menu.set_item_checked(MenuOptions.CLIPPING_MASK, layer.clipping_mask)
+	if is_instance_valid(clipping_mask_icon):
+		clipping_mask_icon.visible = layer.clipping_mask
 	if is_instance_valid(layer.parent):
 		if not layer.parent.is_visible_in_hierarchy():
 			visibility_button.modulate.a = 0.33
@@ -313,19 +442,56 @@ func _update_buttons_all_layers() -> void:
 	Global.animation_timeline.update_global_layer_buttons()
 
 
+static func _refresh_clipping_mask_ui() -> void:
+	if is_instance_valid(Global.animation_timeline):
+		if Global.animation_timeline.has_method("update_layer_expanded_status"):
+			Global.animation_timeline.update_layer_expanded_status()
+		if Global.animation_timeline.has_method("update_global_layer_buttons"):
+			Global.animation_timeline.update_global_layer_buttons()
+	if is_instance_valid(Global.canvas):
+		Global.canvas.update_all_layers = true
+		Global.canvas.draw_layers()
+
+
 func _input(event: InputEvent) -> void:
-	if (
-		Input.is_action_just_pressed(&"rename_layer")
-		and layer_index == Global.current_project.current_layer
-		and line_edit.visible == false
-	):
-		_show_rename_edit()
-	elif (
-		(event.is_action_released(&"ui_accept") or event.is_action_released(&"ui_cancel"))
-		and line_edit.visible
-		and event.keycode != KEY_SPACE
-	):
+	if not is_instance_valid(line_edit):
+		return
+	if not line_edit.visible:
+		if (
+			Global.current_project != null
+			and Input.is_action_just_pressed(&"rename_layer")
+			and layer_index == Global.current_project.current_layer
+		):
+			_show_rename_edit()
+		return
+	if event.is_action_pressed(&"ui_cancel") or event.is_action_released(&"ui_cancel"):
+		_cancel_layer_rename()
+		return
+	if event.is_action_pressed(&"ui_accept") or event.is_action_released(&"ui_accept"):
+		if event is InputEventKey and (event as InputEventKey).keycode == KEY_SPACE:
+			return
 		_save_layer_name(line_edit.text)
+		var viewport := get_viewport()
+		if viewport != null:
+			viewport.set_input_as_handled()
+
+
+func _cancel_layer_rename() -> void:
+	var layer := _resolve_layer()
+	if layer != null:
+		line_edit.text = layer.name
+		if is_instance_valid(label):
+			label.text = layer.name
+	# Hide before focus changes so focus_exited sees line_edit.visible == false and skips saving.
+	line_edit.visible = false
+	line_edit.editable = false
+	if is_instance_valid(label):
+		label.visible = true
+	if is_instance_valid(Global.camera):
+		Global.camera.auto_release_gui_focus = _old_camera_auto_release_gui_focus
+	var viewport := get_viewport()
+	if viewport != null:
+		viewport.set_input_as_handled()
 
 
 func _on_layer_main_button_pressed() -> void:
@@ -369,8 +535,9 @@ func _on_layer_name_line_edit_focus_exited() -> void:
 
 func _show_rename_edit() -> void:
 	# Temporarily disable gui focus release mechanism when renaming layer.
-	_old_camera_auto_release_gui_focus = Global.camera.auto_release_gui_focus
-	Global.camera.auto_release_gui_focus = false
+	if is_instance_valid(Global.camera):
+		_old_camera_auto_release_gui_focus = Global.camera.auto_release_gui_focus
+		Global.camera.auto_release_gui_focus = false
 	label.visible = false
 	line_edit.visible = true
 	line_edit.editable = true
@@ -380,19 +547,30 @@ func _show_rename_edit() -> void:
 
 
 func _save_layer_name(new_name: String) -> void:
-	Global.camera.auto_release_gui_focus = _old_camera_auto_release_gui_focus
-	label.visible = true
+	if not is_instance_valid(line_edit) or not line_edit.visible:
+		return
 	line_edit.visible = false
 	line_edit.editable = false
+	if is_instance_valid(label):
+		label.visible = true
+	if is_instance_valid(Global.camera):
+		Global.camera.auto_release_gui_focus = _old_camera_auto_release_gui_focus
 
 	var project: Project = Global.current_project
+	if project == null or layer_index < 0 or layer_index >= project.layers.size():
+		return
+	var layer: BaseLayer = project.layers[layer_index]
+	if new_name.strip_edges().is_empty() or new_name == layer.name:
+		line_edit.text = layer.name
+		if is_instance_valid(label):
+			label.text = layer.name
+		return
+
 	project.undo_redo.create_action("Rename Layer")
-	if layer_index < project.layers.size():
-		var layer: BaseLayer = project.layers[layer_index]
-		project.undo_redo.add_do_property(layer, "name", new_name)
-		project.undo_redo.add_undo_property(layer, "name", layer.name)
-		project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
-		project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
+	project.undo_redo.add_do_property(layer, "name", new_name)
+	project.undo_redo.add_undo_property(layer, "name", layer.name)
+	project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
+	project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
 	project.undo_redo.commit_action()
 
 
@@ -526,18 +704,35 @@ func _select_current_layer() -> void:
 
 func _on_popup_menu_id_pressed(id: int) -> void:
 	var project := Global.current_project
-	var layer := project.layers[layer_index]
+	var context_layer := project.layers[layer_index]
 	if id == MenuOptions.PROPERTIES:
 		properties.layer_indices = _get_layer_indices()
 		properties.popup_centered_clamped()
 	elif id == MenuOptions.CLIPPING_MASK:
 		# Layer context actions must respect the swipe-selected batch.
-		var new_clipping_mask := not layer.clipping_mask
+		var new_clipping_mask := not context_layer.clipping_mask
+		var has_change := false
 		for selected_index in _get_layer_indices():
-			project.layers[selected_index].clipping_mask = new_clipping_mask
-		Global.animation_timeline.update_global_layer_buttons()
-		Global.canvas.update_all_layers = true
-		Global.canvas.draw_layers()
+			if selected_index <= 0 and new_clipping_mask:
+				continue
+			if project.layers[selected_index].clipping_mask != new_clipping_mask:
+				has_change = true
+				break
+		if not has_change:
+			return
+		project.undo_redo.create_action("Set Layer Clipping Mask")
+		for selected_index in _get_layer_indices():
+			if selected_index <= 0 and new_clipping_mask:
+				continue
+			var layer := project.layers[selected_index]
+			project.undo_redo.add_do_property(layer, "clipping_mask", new_clipping_mask)
+			project.undo_redo.add_undo_property(layer, "clipping_mask", layer.clipping_mask)
+		project.undo_redo.add_do_method(LayerButton._refresh_clipping_mask_ui)
+		project.undo_redo.add_undo_method(LayerButton._refresh_clipping_mask_ui)
+		project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
+		project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
+		project.undo_redo.commit_action()
+		update_buttons()
 	elif id == MenuOptions.FLATTEN:
 		var indices := _get_layer_indices()
 		Global.animation_timeline.flatten_layers.call_deferred(indices, false)
@@ -569,6 +764,7 @@ func _sync_layer_context_menu() -> void:
 	popup_menu.set_item_checked(
 		MenuOptions.CLIPPING_MASK, project.layers[layer_index].clipping_mask
 	)
+	popup_menu.set_item_disabled(MenuOptions.CLIPPING_MASK, layer_index == 0)
 	popup_menu.set_item_disabled(MenuOptions.MERGE_DOWN, timeline.merge_down_layer.disabled)
 	popup_menu.set_item_disabled(MenuOptions.EFFECTS, project.layers[layer_index] is AudioLayer)
 

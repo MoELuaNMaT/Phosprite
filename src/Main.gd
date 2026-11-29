@@ -295,7 +295,7 @@ func _ready() -> void:
 
 	quit_and_save_dialog.add_button("Exit without saving", false, "ExitWithoutSaving")
 	_last_session_last_project = get_last_project_path()
-	_handle_cmdline_arguments()
+	await _handle_cmdline_arguments()
 	get_tree().root.files_dropped.connect(_on_files_dropped)
 	if top_menu_container.has_method("set_return_home_visible"):
 		top_menu_container.set_return_home_visible(managed_storage)
@@ -428,20 +428,18 @@ func _project_switched() -> void:
 # Taken from
 # https://github.com/godotengine/godot/blob/master/editor/settings/editor_settings.cpp#L1801
 func _get_auto_display_scale() -> float:
-	if OS.get_name() == "macOS" or OS.get_name() == "Android":
-		return DisplayServer.screen_get_max_scale()
+	return Global._get_auto_display_scale()
 
-	var dpi := DisplayServer.screen_get_dpi()
-	var smallest_dimension := mini(
-		DisplayServer.screen_get_size().x, DisplayServer.screen_get_size().y
-	)
-	if dpi >= 192 && smallest_dimension >= 1400:
-		return 2.0  # hiDPI display.
-	elif smallest_dimension >= 1700:
-		return 1.5  # Likely a hiDPI display, but we aren't certain due to the returned DPI.
-	# TODO: Return 0.75 if smallest_dimension <= 800, once we make icons looks good
-	# when scaled to non-integer display scale values. Might need SVGs.
-	return 1.0
+
+func uses_managed_storage() -> bool:
+	if OS.get_name() == "iOS" or STORAGE_POLICY.uses_managed_project_storage():
+		return true
+	if is_instance_valid(app_shell_controller):
+		if bool(app_shell_controller.get(&"managed_mode")):
+			return true
+		if bool(app_shell_controller.get(&"managed_storage_enabled")):
+			return true
+	return false
 
 
 func _handle_layout_files() -> void:
@@ -480,6 +478,13 @@ func _setup_application_window_size() -> void:
 	if OS.get_name() == "Web":
 		return
 
+	_handle_window_config()
+
+
+func _handle_window_config(is_mobile: bool = OS.has_feature("mobile")) -> void:
+	if is_mobile or OS.get_name() == "iOS":
+		set_mobile_fullscreen_safe_area()
+		return
 	# Restore the window position/size if values are present in the configuration cache
 	if Global.config_cache.has_section_key("window", "screen"):
 		# Restore the window configuration if the screen in cache is not available
@@ -521,33 +526,57 @@ func _on_mobile_window_size_changed() -> void:
 	set_mobile_fullscreen_safe_area()
 
 
+static func compute_mobile_safe_shell_rect(
+	viewport_size: Vector2, window_rect: Rect2i, safe_area: Rect2i, scale_factor: float
+) -> Rect2:
+	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
+		return Rect2()
+	if not safe_area.has_area() or not window_rect.has_area():
+		return Rect2(Vector2.ZERO, viewport_size)
+	var scale := maxf(0.01, scale_factor)
+	var local_window := Rect2i(Vector2i.ZERO, window_rect.size)
+	var local_safe_px: Rect2i
+	if window_rect.position == Vector2i.ZERO or local_window.encloses(safe_area):
+		local_safe_px = local_window.intersection(safe_area)
+	else:
+		var clipped := window_rect.intersection(safe_area)
+		local_safe_px = Rect2i(clipped.position - window_rect.position, clipped.size)
+	if not local_safe_px.has_area():
+		return Rect2(Vector2.ZERO, viewport_size)
+	var pos := Vector2(local_safe_px.position) / scale
+	pos.x = clampf(pos.x, 0.0, viewport_size.x)
+	pos.y = clampf(pos.y, 0.0, viewport_size.y)
+	var max_shell := Vector2(maxf(0.0, viewport_size.x - pos.x), maxf(0.0, viewport_size.y - pos.y))
+	var shell_size := Vector2(local_safe_px.size) / scale
+	shell_size.x = clampf(shell_size.x, 0.0, max_shell.x)
+	shell_size.y = clampf(shell_size.y, 0.0, max_shell.y)
+	return Rect2(pos, shell_size)
+
+
 func set_mobile_fullscreen_safe_area() -> void:
-	if not OS.has_feature("mobile"):
+	if not OS.has_feature("mobile") and OS.get_name() != "iOS":
 		return
 	await get_tree().process_frame
-	var is_fullscreen := (
-		(get_window().mode == Window.MODE_EXCLUSIVE_FULLSCREEN)
-		or (get_window().mode == Window.MODE_FULLSCREEN)
+	if not is_inside_tree():
+		return
+	var window := get_window()
+	var safe_rect := compute_mobile_safe_shell_rect(
+		get_viewport_rect().size,
+		Rect2i(window.position, window.size),
+		DisplayServer.get_display_safe_area(),
+		window.content_scale_factor
 	)
+	if not safe_rect.has_area():
+		return
 	var shell_roots: Array[Control] = [editor_root, project_gallery_root]
-	if is_fullscreen:
-		var safe_area := DisplayServer.get_display_safe_area()
-		var scale_factor := maxf(0.01, get_window().content_scale_factor)
-		var pos := safe_area.position / scale_factor
-		var shell_size := safe_area.size / scale_factor
-		var viewport_size := get_viewport_rect().size
-		# Preserve top/side safe insets, but extend flush to the screen bottom so
-		# no clear-color strip cuts across the bottom Timeline and left Palette.
-		shell_size.y = maxf(shell_size.y, viewport_size.y - pos.y)
-		for shell_root: Control in shell_roots:
-			shell_root.set_anchors_preset(Control.PRESET_TOP_LEFT)
-			shell_root.position = pos
-			shell_root.size = shell_size
-		if is_instance_valid(project_gallery_root):
-			project_gallery_root.call_deferred("_update_layout")
-	else:
-		for shell_root: Control in shell_roots:
-			shell_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for shell_root: Control in shell_roots:
+		if not is_instance_valid(shell_root):
+			continue
+		shell_root.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		shell_root.position = safe_rect.position
+		shell_root.size = safe_rect.size
+	if is_instance_valid(project_gallery_root):
+		project_gallery_root.call_deferred("_update_layout")
 
 
 func set_custom_cursor() -> void:
@@ -653,7 +682,7 @@ func _handle_cmdline_arguments() -> void:
 				get_tree().quit()
 				break
 	if should_export:
-		Export.external_export(project)
+		await Export.external_export(project)
 
 
 func _on_applinks_data_received(uri: String) -> void:
@@ -662,10 +691,16 @@ func _on_applinks_data_received(uri: String) -> void:
 	elif uri.begins_with("content://"):
 		var path = Applinks.get_file_from_content_uri(uri)
 		if path:
-			OpenSave.handle_loading_file(path)
+			if uses_managed_storage():
+				_forward_external_paths_to_managed_shell(PackedStringArray([path]))
+			else:
+				OpenSave.handle_loading_file(path)
 	elif uri.begins_with("file://"):
 		var path := uri.trim_prefix("file://")
-		OpenSave.handle_loading_file(path)
+		if uses_managed_storage():
+			_forward_external_paths_to_managed_shell(PackedStringArray([path]))
+		else:
+			OpenSave.handle_loading_file(path)
 
 
 func _notification(what: int) -> void:
@@ -688,10 +723,20 @@ func _notification(what: int) -> void:
 		# pause the application
 		NOTIFICATION_APPLICATION_FOCUS_OUT:
 			_flush_managed_projects("background")
+			if (
+				is_instance_valid(app_shell_controller)
+				and app_shell_controller.has_method(&"cancel_pending_entry_trace")
+			):
+				app_shell_controller.cancel_pending_entry_trace()
 			if Global.pause_when_unfocused:
 				get_tree().paused = true
 		NOTIFICATION_APPLICATION_PAUSED:
-			_flush_managed_projects("suspend")
+			_flush_managed_projects("paused")
+			if (
+				is_instance_valid(app_shell_controller)
+				and app_shell_controller.has_method(&"cancel_pending_entry_trace")
+			):
+				app_shell_controller.cancel_pending_entry_trace()
 		NOTIFICATION_WM_MOUSE_EXIT:
 			# Do not pause the application if the mouse leaves the main window
 			# but there are child subwindows opened, because that makes them unresponsive.
@@ -719,7 +764,92 @@ func _flush_managed_projects(reason: String) -> bool:
 	return project_save_coordinator.flush_all(reason)
 
 
+func _forward_external_paths_to_managed_shell(paths: PackedStringArray) -> bool:
+	if paths.is_empty():
+		return false
+	if is_instance_valid(app_shell_controller):
+		for batch_method in [
+			&"_on_native_files_picked",
+			&"handoff_import_paths",
+			&"import_external_paths",
+			&"import_dropped_files",
+		]:
+			if app_shell_controller.has_method(batch_method):
+				app_shell_controller.call(batch_method, paths)
+				return true
+	if (
+		paths.size() > 1
+		and is_instance_valid(ios_document_bridge)
+		and bool(ios_document_bridge.get(&"active"))
+		and ios_document_bridge.has_method(&"enqueue_import_paths")
+	):
+		ios_document_bridge.enqueue_import_paths(paths)
+		return true
+	if (
+		is_instance_valid(app_shell_controller)
+		and app_shell_controller.has_method(&"handoff_import_path")
+	):
+		for i in paths.size():
+			var enter_editor := i == paths.size() - 1
+			app_shell_controller.handoff_import_path(paths[i], enter_editor)
+		return true
+	if (
+		is_instance_valid(ios_document_bridge)
+		and ios_document_bridge.has_method(&"enqueue_import_paths")
+	):
+		ios_document_bridge.enqueue_import_paths(paths)
+		return true
+	return false
+
+
+func request_managed_project_open() -> bool:
+	if not uses_managed_storage():
+		return false
+	if not _flush_managed_projects("open_shortcut"):
+		return false
+	if is_instance_valid(app_shell_controller):
+		if is_instance_valid(import_source_dialog):
+			app_shell_controller._on_import_requested()
+			return true
+		if is_instance_valid(ios_document_bridge):
+			ios_document_bridge._on_files_source_requested()
+			return true
+	elif is_instance_valid(ios_document_bridge):
+		ios_document_bridge._on_files_source_requested()
+		return true
+	return false
+
+
+func request_managed_save(project: Project = Global.current_project) -> bool:
+	if not uses_managed_storage():
+		return false
+	var target := project if project != null else Global.current_project
+	if target == null:
+		return false
+	if is_instance_valid(project_save_coordinator) and project_save_coordinator.managed_mode:
+		if target.save_path.is_empty():
+			var initial_path := STORAGE_POLICY.make_initial_project_path(target)
+			return project_save_coordinator.flush_project(target, "shortcut_save", initial_path)
+		return project_save_coordinator.flush_all("shortcut_save")
+	if target.save_path != "":
+		save_project(target.save_path, false)
+		return true
+	_save_to_managed_directory(target)
+	return not target.save_path.is_empty()
+
+
 func _on_files_dropped(files: PackedStringArray) -> void:
+	if uses_managed_storage():
+		var managed_paths := PackedStringArray()
+		for file in files:
+			if file.is_empty():
+				continue
+			if file.begins_with("lospec-palette://"):
+				Palettes.import_lospec_palette(file)
+			else:
+				managed_paths.append(file)
+		_forward_external_paths_to_managed_shell(managed_paths)
+		return
 	for file in files:
 		if not FileAccess.file_exists(file):
 			# If the file doesn't exist, it could be a URL. This can occur when dragging
@@ -845,6 +975,9 @@ func _show_save_dialog(project: Project, asks_for_new_name: bool) -> void:
 	# path must not leave the UI dimmed for a dialog that never opens.
 	if confine_to_managed_directory and _ensure_projects_directory() != OK:
 		return
+	if uses_managed_storage():
+		request_managed_save(project)
+		return
 	Global.dialog_open(true, true)
 	if OS.get_name() == "Web":
 		save_sprite_html5.popup_centered_clamped()
@@ -940,7 +1073,7 @@ func _on_restore_session_confirmation_dialog_confirmed() -> void:
 func show_quit_dialog() -> void:
 	changed_projects_on_quit = []
 	for project in Global.projects:
-		if project.has_changed:
+		if project != null and not project.is_transient and project.has_changed:
 			changed_projects_on_quit.append(project)
 
 	if not quit_dialog.visible:

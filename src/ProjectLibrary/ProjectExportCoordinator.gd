@@ -85,6 +85,8 @@ func run_batch(paths: PackedStringArray, profile: ExportProfile) -> Dictionary:
 func _on_gallery_profile_confirmed(profile: ExportProfile) -> void:
 	if not busy or not _batch_mode:
 		return
+	if is_instance_valid(export_dialog) and export_dialog.visible:
+		export_dialog.hide()
 	Global.dialog_open(false)
 	_release_preview()
 	export_dialog.clear_configured_project()
@@ -159,17 +161,16 @@ func _export_one(project: Project) -> bool:
 
 	if not await Export.export_processed_images(false, export_dialog, project):
 		return false
-	if not share_export:
-		return true
-
 	while Export.gif_export_thread.is_alive():
 		await get_tree().process_frame
 	if Export.gif_export_thread.is_started():
 		Export.gif_export_thread.wait_to_finish()
+	if not share_export:
+		return true
 
 	var extension := Export.file_format_string(project.file_format, true)
 	var artifacts := ShareService.find_staged_files(extension)
-	if artifacts.size() != 1:
+	if artifacts.size() != 1 or not _is_non_empty_file(artifacts[0]):
 		Global.popup_error(
 			tr("Share Export expected one finished file, but found %d.") % artifacts.size()
 		)
@@ -179,6 +180,15 @@ func _export_one(project: Project) -> bool:
 
 func _supports_single_share_artifact(project: Project) -> bool:
 	return Export.is_single_file_format(project) or Export.processed_images.size() == 1
+
+
+static func _is_non_empty_file(path: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return false
+	var length := file.get_length()
+	file.close()
+	return length > 0
 
 
 func _acquire_project(path: String) -> Dictionary:
@@ -194,17 +204,21 @@ func _acquire_project(path: String) -> Dictionary:
 
 
 func _release_preview() -> void:
-	_release_project(_preview_project, _preview_temporary)
+	_dispose_preview_project(_preview_project, _preview_temporary)
 	_preview_project = null
 	_preview_temporary = false
 	_clear_export_cache()
 
 
 func _release_project(project: Project, temporary: bool) -> void:
+	_dispose_preview_project(project, temporary)
+
+
+func _dispose_preview_project(project: Project, temporary: bool) -> void:
 	if project == null or not temporary:
 		return
 	var index := Global.projects.find(project)
-	if index >= 0 and index < Global.tabs.get_tab_count():
+	if is_instance_valid(Global.tabs) and index >= 0 and index < Global.tabs.get_tab_count():
 		Global.tabs.remove_tab(index)
 	project.remove()
 

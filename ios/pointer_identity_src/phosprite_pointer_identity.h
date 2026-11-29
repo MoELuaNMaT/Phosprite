@@ -22,9 +22,14 @@ private:
 	};
 
 	static constexpr int MAX_TOUCHES = 32;
+	static constexpr int QUEUE_CAPACITY = 8;
 	static PhospritePointerIdentity *singleton;
-	BeginInfo begin_info[MAX_TOUCHES];
-	bool has_begin_info[MAX_TOUCHES] = {};
+	BeginInfo queue[MAX_TOUCHES][QUEUE_CAPACITY] = {};
+	int head[MAX_TOUCHES] = {};
+	int tail[MAX_TOUCHES] = {};
+	int count[MAX_TOUCHES] = {};
+	bool canceled_touches[MAX_TOUCHES] = {};
+	bool all_touches_cleared = false;
 
 	static void _bind_methods();
 
@@ -33,8 +38,15 @@ public:
 
 	Dictionary consume_begin_info(int p_touch_id);
 	Dictionary peek_begin_info(int p_touch_id) const;
+	bool consume_canceled_touch(int p_touch_id);
+	bool is_touch_canceled(int p_touch_id) const;
+	bool consume_all_touches_cleared();
+	bool has_all_touches_cleared() const;
 	void clear_pending();
 	void enqueue_begin_info(int p_touch_id, int p_kind, float p_major_radius);
+	void mark_touch_ended(int p_touch_id);
+	void mark_touch_canceled(int p_touch_id);
+	void mark_all_touches_cleared();
 
 	PhospritePointerIdentity();
 	~PhospritePointerIdentity();

@@ -18,6 +18,31 @@ const XY_LINE := Vector2(-0.70710677, 0.70710677)
 const X_MINUS_Y_LINE := Vector2(0.70710677, 0.70710677)
 ## Obsolete ad-hoc crash probe: clean the old marker without interpreting it.
 const LEGACY_CURVE_ACTIVATION_TRACE_PATH := "user://curve_activation_phase.txt"
+const OUTSIDE_DOCUMENT_TOOL_NAMES: Array[StringName] = [
+	&"Crop",
+	&"CropTool",
+	&"Move",
+	&"Pan",
+	&"Zoom",
+	&"Gradient",
+	&"ShapeDrawer",
+	&"RectangleTool",
+	&"EllipseTool",
+	&"LineTool",
+	&"CurveTool",
+	&"IsometricBoxTool",
+]
+const OUTSIDE_DOCUMENT_TOOL_SCRIPTS: PackedStringArray = [
+	"/CropTool.gd",
+	"/Move.gd",
+	"/Pan.gd",
+	"/Zoom.gd",
+	"/Gradient.gd",
+	"/BaseShapeDrawer.gd",
+	"/LineTool.gd",
+	"/CurveTool.gd",
+	"/IsometricBoxTool.gd",
+]
 
 var active_multi_state_tools := 0:
 	set(value):
@@ -467,15 +492,15 @@ func _ready() -> void:
 	runtime_ready.emit()
 
 
-func is_runtime_ready() -> bool:
-	return _runtime_ready
-
-
 func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("swap_tools"):
 		swap_tools()
 	if event.is_action_released("swap_tools") and Global.reset_swap_on_shortcut_release:
 		swap_tools()
+
+
+func is_runtime_ready() -> bool:
+	return _runtime_ready
 
 
 ## Syncs the other tool using the config of tool located at [param from_idx].[br]
@@ -768,41 +793,6 @@ func has_selection_tool() -> bool:
 	return selection_tool_has_selection()
 
 
-func _get_closest_point_to_grid(pos: Vector2, distance: float, grid_pos: Vector2) -> Vector2:
-	# If the cursor is close to the start/origin of a grid cell, snap to that
-	var snap_distance := distance * Vector2.ONE
-	var closest_point := Vector2.INF
-	var rect := Rect2()
-	rect.position = pos - (snap_distance / 4.0)
-	rect.end = pos + (snap_distance / 4.0)
-	if rect.has_point(grid_pos):
-		closest_point = grid_pos
-		return closest_point
-	# If the cursor is far from the grid cell origin but still close to a grid line
-	# Look for a point close to a horizontal grid line
-	var grid_start_hor := Vector2(0, grid_pos.y)
-	var grid_end_hor := Vector2(Global.current_project.size.x, grid_pos.y)
-	var closest_point_hor := get_closest_point_to_segment(
-		pos, distance, grid_start_hor, grid_end_hor
-	)
-	# Look for a point close to a vertical grid line
-	var grid_start_ver := Vector2(grid_pos.x, 0)
-	var grid_end_ver := Vector2(grid_pos.x, Global.current_project.size.y)
-	var closest_point_ver := get_closest_point_to_segment(
-		pos, distance, grid_start_ver, grid_end_ver
-	)
-	# Snap to the closest point to the closest grid line
-	var horizontal_distance := (closest_point_hor - pos).length()
-	var vertical_distance := (closest_point_ver - pos).length()
-	if horizontal_distance < vertical_distance:
-		closest_point = closest_point_hor
-	elif horizontal_distance > vertical_distance:
-		closest_point = closest_point_ver
-	elif horizontal_distance == vertical_distance and closest_point_hor != Vector2.INF:
-		closest_point = grid_pos
-	return closest_point
-
-
 func get_closest_point_to_segment(
 	pos: Vector2, distance: float, s1: Vector2, s2: Vector2
 ) -> Vector2:
@@ -936,7 +926,20 @@ func tool_allows_outside_document(button: int) -> bool:
 	if not _slots.has(button):
 		return false
 	var slot: Slot = _slots[button]
-	return is_instance_valid(slot.tool_node) and slot.tool_node is BaseSelectionTool
+	if not is_instance_valid(slot.tool_node):
+		return false
+	if slot.tool_node is BaseSelectionTool:
+		return true
+	if StringName(slot.tool_node.name) in OUTSIDE_DOCUMENT_TOOL_NAMES:
+		return true
+	var script := slot.tool_node.get_script() as Script
+	while script != null:
+		var path := script.resource_path
+		for suffix in OUTSIDE_DOCUMENT_TOOL_SCRIPTS:
+			if path.ends_with(suffix):
+				return true
+		script = script.get_base_script()
+	return false
 
 
 func can_start_tool_at(position: Vector2i, button: int) -> bool:
@@ -1074,13 +1077,11 @@ func handle_draw(position: Vector2i, event: InputEvent) -> void:
 				if tool_allows_outside_document(active_button) or inside_document:
 					_active_last_document_position = draw_pos
 					_slots[active_button].tool_node.draw_move(draw_pos)
-				elif _active_last_document_position != Vector2i(Vector2.INF):
-					# Ordinary tools stop at the last valid document point as soon as
-					# the pointer leaves the image. Selection tools intentionally keep
-					# ownership so a drag may begin outside and cross into the document.
-					_slots[active_button].tool_node.draw_end(_active_last_document_position)
-					active_button = -1
-					_active_last_document_position = Vector2i(Vector2.INF)
+				else:
+					# Ordinary tools stop at the last valid document point while outside
+					# the image, retaining active_button ownership until physical release
+					# or cancellation so re-entering the document resumes the same stroke.
+					pass
 
 	var project := Global.current_project
 	var text := "[%s×%s]" % [project.size.x, project.size.y]
@@ -1098,6 +1099,76 @@ func check_alpha_lock(image: Image, position: Vector2i) -> bool:
 	return alpha_locked and is_zero_approx(image.get_pixelv(position).a)
 
 
+func get_alpha_dynamic(strength := 1.0) -> float:
+	if dynamics_alpha == Dynamics.PRESSURE:
+		strength *= lerpf(alpha_min, alpha_max, pen_pressure)
+	elif dynamics_alpha == Dynamics.VELOCITY:
+		strength *= lerpf(alpha_min, alpha_max, mouse_velocity)
+	return strength
+
+
+func change_layer_automatically(pos: Vector2i) -> void:
+	var project := Global.current_project
+	pos = project.tiles.get_canon_position(pos)
+	if pos.x < 0 or pos.y < 0:
+		return
+	var image := Image.new()
+	image.copy_from(project.get_current_cel().get_image())
+	if pos.x > image.get_width() - 1 or pos.y > image.get_height() - 1:
+		return
+
+	var curr_frame := project.frames[project.current_frame]
+	for layer in project.layers.size():
+		var layer_index := (project.layers.size() - 1) - layer
+		if project.layers[layer_index].is_visible_in_hierarchy():
+			image = curr_frame.cels[layer_index].get_image()
+			var color := image.get_pixelv(pos)
+			if not is_zero_approx(color.a):
+				# Change layer.
+				project.selected_cels.clear()
+				var frame_layer := [project.current_frame, layer_index]
+				if !project.selected_cels.has(frame_layer):
+					project.selected_cels.append(frame_layer)
+
+				project.change_cel(-1, layer_index)
+				break
+
+
+func _get_closest_point_to_grid(pos: Vector2, distance: float, grid_pos: Vector2) -> Vector2:
+	# If the cursor is close to the start/origin of a grid cell, snap to that
+	var snap_distance := distance * Vector2.ONE
+	var closest_point := Vector2.INF
+	var rect := Rect2()
+	rect.position = pos - (snap_distance / 4.0)
+	rect.end = pos + (snap_distance / 4.0)
+	if rect.has_point(grid_pos):
+		closest_point = grid_pos
+		return closest_point
+	# If the cursor is far from the grid cell origin but still close to a grid line
+	# Look for a point close to a horizontal grid line
+	var grid_start_hor := Vector2(0, grid_pos.y)
+	var grid_end_hor := Vector2(Global.current_project.size.x, grid_pos.y)
+	var closest_point_hor := get_closest_point_to_segment(
+		pos, distance, grid_start_hor, grid_end_hor
+	)
+	# Look for a point close to a vertical grid line
+	var grid_start_ver := Vector2(grid_pos.x, 0)
+	var grid_end_ver := Vector2(grid_pos.x, Global.current_project.size.y)
+	var closest_point_ver := get_closest_point_to_segment(
+		pos, distance, grid_start_ver, grid_end_ver
+	)
+	# Snap to the closest point to the closest grid line
+	var horizontal_distance := (closest_point_hor - pos).length()
+	var vertical_distance := (closest_point_ver - pos).length()
+	if horizontal_distance < vertical_distance:
+		closest_point = closest_point_hor
+	elif horizontal_distance > vertical_distance:
+		closest_point = closest_point_ver
+	elif horizontal_distance == vertical_distance and closest_point_hor != Vector2.INF:
+		closest_point = grid_pos
+	return closest_point
+
+
 func _prepare_stroke_start(position: Vector2i, draw_pos: Vector2i) -> void:
 	# Button/touch press events carry no pressure or velocity payload. Reset stale
 	# lift-off dynamics so single taps and stroke-start pixels never inherit
@@ -1107,14 +1178,6 @@ func _prepare_stroke_start(position: Vector2i, draw_pos: Vector2i) -> void:
 	mouse_velocity = 1.0
 	_last_position = position
 	_active_last_document_position = draw_pos
-
-
-func get_alpha_dynamic(strength := 1.0) -> float:
-	if dynamics_alpha == Dynamics.PRESSURE:
-		strength *= lerpf(alpha_min, alpha_max, pen_pressure)
-	elif dynamics_alpha == Dynamics.VELOCITY:
-		strength *= lerpf(alpha_min, alpha_max, mouse_velocity)
-	return strength
 
 
 func _cel_switched() -> void:
@@ -1157,30 +1220,3 @@ func _on_single_tool_mode_changed(mode: bool) -> void:
 		assign_tool(get_tool(MOUSE_BUTTON_LEFT).tool_node.name, MOUSE_BUTTON_RIGHT, true)
 	else:
 		update_tool_buttons()
-
-
-func change_layer_automatically(pos: Vector2i) -> void:
-	var project := Global.current_project
-	pos = project.tiles.get_canon_position(pos)
-	if pos.x < 0 or pos.y < 0:
-		return
-	var image := Image.new()
-	image.copy_from(project.get_current_cel().get_image())
-	if pos.x > image.get_width() - 1 or pos.y > image.get_height() - 1:
-		return
-
-	var curr_frame := project.frames[project.current_frame]
-	for layer in project.layers.size():
-		var layer_index := (project.layers.size() - 1) - layer
-		if project.layers[layer_index].is_visible_in_hierarchy():
-			image = curr_frame.cels[layer_index].get_image()
-			var color := image.get_pixelv(pos)
-			if not is_zero_approx(color.a):
-				# Change layer.
-				project.selected_cels.clear()
-				var frame_layer := [project.current_frame, layer_index]
-				if !project.selected_cels.has(frame_layer):
-					project.selected_cels.append(frame_layer)
-
-				project.change_cel(-1, layer_index)
-				break

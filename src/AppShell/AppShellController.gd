@@ -36,6 +36,7 @@ var pending_import_path := ""
 var pending_import_image: Image
 var pending_import_enter_editor := true
 var pending_new_project_purpose := NewProjectPurpose.NONE
+var _batch_has_committed_imports := false
 var _mode_tween: Tween
 var _editor_base_position := Vector2.ZERO
 var _gallery_base_position := Vector2.ZERO
@@ -176,6 +177,7 @@ func _on_gallery_project_renamed(old_path: String, new_path: String, new_name: S
 	var project := Global.projects[project_index]
 	project.save_path = new_path
 	project.file_name = new_name
+	project.export_profile.file_name = new_name
 	project.name = new_name
 	if project_index < Global.tabs.get_tab_count():
 		Global.tabs.set_tab_title(project_index, new_name)
@@ -247,10 +249,21 @@ func handoff_import_path(source_path: String, enter_editor := true) -> bool:
 			var success := _finish_managed_import(project, source_path, enter_editor)
 			import_flow_finished.emit(success)
 			return success
+		ProjectImportService.ImportKind.GIF:
+			return _handoff_document_import(source_path, enter_editor)
+		ProjectImportService.ImportKind.APNG:
+			return _handoff_document_import(source_path, enter_editor)
+		ProjectImportService.ImportKind.PSD:
+			return _handoff_document_import(source_path, enter_editor)
+		ProjectImportService.ImportKind.KRA:
+			return _handoff_document_import(source_path, enter_editor)
+		ProjectImportService.ImportKind.ORA:
+			return _handoff_document_import(source_path, enter_editor)
 		ProjectImportService.ImportKind.IMAGE:
 			var image := import_service.load_image(source_path)
 			if image == null:
 				_report_import_failure(source_path)
+				_refresh_gallery_after_partial_batch_if_needed()
 				import_flow_finished.emit(false)
 				return false
 			pending_import_path = source_path
@@ -258,6 +271,7 @@ func handoff_import_path(source_path: String, enter_editor := true) -> bool:
 			if not is_instance_valid(image_import_mode_dialog):
 				_report_import_failure(source_path)
 				_clear_pending_import()
+				_refresh_gallery_after_partial_batch_if_needed()
 				import_flow_finished.emit(false)
 				return false
 			Global.dialog_open(true)
@@ -267,6 +281,7 @@ func handoff_import_path(source_path: String, enter_editor := true) -> bool:
 			Global.popup_error(
 				tr("This file type is not supported by the Project Gallery import pipeline.")
 			)
+			_refresh_gallery_after_partial_batch_if_needed()
 			import_flow_finished.emit(false)
 			return false
 
@@ -400,6 +415,7 @@ func _on_image_reference_requested() -> void:
 func _on_image_mode_dismissed() -> void:
 	_clear_pending_import()
 	Global.dialog_open(false)
+	_refresh_gallery_after_partial_batch_if_needed()
 	import_flow_finished.emit(false)
 
 
@@ -428,24 +444,85 @@ func _on_new_project_canceled() -> void:
 	pending_new_project_purpose = NewProjectPurpose.NONE
 	Global.dialog_open(false)
 	if canceled_import:
+		_refresh_gallery_after_partial_batch_if_needed()
 		import_flow_finished.emit(false)
+
+
+func _handoff_document_import(source_path: String, enter_editor: bool) -> bool:
+	var project := import_service.import_document(source_path)
+	var success := _finish_managed_import(project, source_path, enter_editor)
+	import_flow_finished.emit(success)
+	return success
 
 
 func _finish_managed_import(project: Project, source_path: String, enter_editor := true) -> bool:
 	if project == null:
 		_report_import_failure(source_path)
+		_refresh_gallery_after_partial_batch_if_needed()
 		return false
 	var project_index := Global.projects.find(project)
 	if project_index < 0:
 		_report_import_failure(source_path)
+		_refresh_gallery_after_partial_batch_if_needed()
 		return false
 	if not enter_editor:
+		_release_intermediate_imported_project(project)
+		_batch_has_committed_imports = true
+		if mode == Mode.GALLERY and is_instance_valid(gallery_root):
+			gallery_root.refresh()
 		return true
 	if not _activate_managed_editor_project(project):
 		_report_import_failure(source_path)
+		_refresh_gallery_after_partial_batch_if_needed()
 		return false
+	_batch_has_committed_imports = false
 	show_editor()
 	return true
+
+
+func _release_intermediate_imported_project(project: Project) -> void:
+	if project == null:
+		return
+	var previous_current := Global.current_project
+	var previous_index := Global.current_project_index
+	var project_index := Global.projects.find(project)
+	if is_instance_valid(save_coordinator):
+		save_coordinator.forget_project(project, false)
+	if is_instance_valid(Global.tabs):
+		Global.tabs.set_block_signals(true)
+		if project_index >= 0 and project_index < Global.tabs.get_tab_count():
+			Global.tabs.remove_tab(project_index)
+		Global.tabs.set_block_signals(false)
+	project.remove()
+	if Global.projects.is_empty():
+		var replacement := ProjectFactoryScript.create_blank_project(
+			tr("untitled"), ProjectFactoryScript.DEFAULT_SIZE
+		)
+		Global.projects.append(replacement)
+		Global.current_project_index = 0
+	elif (
+		previous_current != null
+		and previous_current != project
+		and Global.projects.has(previous_current)
+	):
+		Global.current_project_index = Global.projects.find(previous_current)
+	else:
+		Global.current_project_index = clampi(previous_index, 0, Global.projects.size() - 1)
+	if (
+		is_instance_valid(Global.tabs)
+		and Global.current_project_index < Global.tabs.get_tab_count()
+	):
+		Global.tabs.set_block_signals(true)
+		Global.tabs.current_tab = Global.current_project_index
+		Global.tabs.set_block_signals(false)
+
+
+func _refresh_gallery_after_partial_batch_if_needed() -> void:
+	if not _batch_has_committed_imports:
+		return
+	_batch_has_committed_imports = false
+	if mode == Mode.GALLERY and is_instance_valid(gallery_root):
+		gallery_root.refresh()
 
 
 func _report_import_failure(source_path: String) -> void:
@@ -526,7 +603,7 @@ func _on_recovery_canceled() -> void:
 
 func _open_formal_project(path: String) -> bool:
 	EditorEntryTrace.record("02_before_deserialize")
-	var project := OpenSave.open_pxo_file(path)
+	var project := OpenSave.open_pxo_file(path, false, false)
 	EditorEntryTrace.record("03_after_deserialize")
 	if (
 		project == null
@@ -606,12 +683,18 @@ func _set_mode(next_mode: Mode, animate := true) -> void:
 
 	if is_instance_valid(editor_root):
 		editor_root.visible = mode == Mode.EDITOR
+		editor_root.process_mode = (
+			Node.PROCESS_MODE_INHERIT if mode == Mode.EDITOR else Node.PROCESS_MODE_DISABLED
+		)
 		editor_root.modulate = Color.WHITE
 		editor_root.position = _editor_base_position
 	if managed_mode and next_mode == Mode.EDITOR:
 		EditorEntryTrace.record("09_editor_visible")
 	if is_instance_valid(gallery_root):
 		gallery_root.visible = mode == Mode.GALLERY
+		gallery_root.process_mode = (
+			Node.PROCESS_MODE_INHERIT if mode == Mode.GALLERY else Node.PROCESS_MODE_DISABLED
+		)
 		gallery_root.modulate = Color.WHITE
 		gallery_root.position = _gallery_base_position
 		gallery_root.set_interaction_locked(&"mode_transition", animate)
@@ -635,6 +718,11 @@ func _set_mode(next_mode: Mode, animate := true) -> void:
 	if managed_mode and next_mode == Mode.EDITOR:
 		_editor_entry_generation += 1
 		_confirm_editor_stable_after_delay.call_deferred(_editor_entry_generation)
+
+
+func cancel_pending_entry_trace() -> void:
+	_editor_entry_generation += 1
+	EditorEntryTrace.clear_in_progress_on_background()
 
 
 func _confirm_editor_stable_after_delay(generation: int) -> void:

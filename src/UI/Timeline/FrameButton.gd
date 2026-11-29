@@ -8,9 +8,21 @@ const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
 var frame := 0
 
 @onready var popup_menu: PopupMenu = $PopupMenu
-@onready var frame_properties := Global.control.find_child("FrameProperties") as ConfirmationDialog
-@onready var tag_properties := Global.control.find_child("TagProperties") as ConfirmationDialog
-@onready var append_tag_dialog := Global.control.find_child("ImportTagDialog") as AcceptDialog
+@onready var frame_properties := (
+	Global.control.find_child("FrameProperties") as ConfirmationDialog
+	if is_instance_valid(Global.control)
+	else null
+)
+@onready var tag_properties := (
+	Global.control.find_child("TagProperties") as ConfirmationDialog
+	if is_instance_valid(Global.control)
+	else null
+)
+@onready var append_tag_dialog := (
+	Global.control.find_child("ImportTagDialog") as AcceptDialog
+	if is_instance_valid(Global.control)
+	else null
+)
 
 
 func _ready() -> void:
@@ -22,19 +34,40 @@ func _ready() -> void:
 		for item_id in [PROPERTIES, MOVE_LEFT, MOVE_RIGHT, NEW_TAG, IMPORT_TAG]:
 			popup_menu.set_item_hidden(item_id, true)
 		popup_menu.about_to_popup.connect(_sync_ios_new_tag_context)
-	Global.cel_switched.connect(func(): z_index = 1 if button_pressed else 0)
-	custom_minimum_size.x = Global.animation_timeline.cel_size
+	if not Global.cel_switched.is_connected(_on_cel_switched):
+		Global.cel_switched.connect(_on_cel_switched)
+	if is_instance_valid(Global.animation_timeline):
+		custom_minimum_size.x = Global.animation_timeline.cel_size
 	text = str(frame + 1)
 	if frame >= 99:
 		alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	pressed.connect(_button_pressed)
 	mouse_entered.connect(_update_tooltip)
-	Themes.theme_switched.connect(_refresh_stage4_visuals)
-	Global.pixel_ui_unit_changed.connect(_refresh_stage4_visuals)
+	if not Themes.theme_switched.is_connected(_refresh_stage4_visuals):
+		Themes.theme_switched.connect(_refresh_stage4_visuals)
+	if not Global.pixel_ui_unit_changed.is_connected(_refresh_stage4_visuals):
+		Global.pixel_ui_unit_changed.connect(_refresh_stage4_visuals)
 	_refresh_stage4_visuals()
 
 
+func _exit_tree() -> void:
+	if Global.cel_switched.is_connected(_on_cel_switched):
+		Global.cel_switched.disconnect(_on_cel_switched)
+	if Themes.theme_switched.is_connected(_refresh_stage4_visuals):
+		Themes.theme_switched.disconnect(_refresh_stage4_visuals)
+	if Global.pixel_ui_unit_changed.is_connected(_refresh_stage4_visuals):
+		Global.pixel_ui_unit_changed.disconnect(_refresh_stage4_visuals)
+
+
+func _on_cel_switched() -> void:
+	if not is_inside_tree():
+		return
+	z_index = 1 if button_pressed else 0
+
+
 func _refresh_stage4_visuals() -> void:
+	if not is_inside_tree():
+		return
 	Stage4.style_button(self, Stage4.active_mode())
 
 

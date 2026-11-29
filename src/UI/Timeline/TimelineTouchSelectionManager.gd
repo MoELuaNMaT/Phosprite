@@ -2,6 +2,7 @@ extends Node
 
 enum TouchTargetKind { NONE, CEL, FRAME }
 
+const TOUCH_MODAL_GUARD := preload("res://src/InputAdapter/TouchModalGuard.gd")
 const IOS_TOUCH_TAP_SLOP_PX := 12.0
 const IOS_TOUCH_CONTEXT_HOLD_MSEC := 650
 const IOS_FRAME_SWIPE_DISTANCE_PX := 28.0
@@ -134,10 +135,14 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 		return was_owned_gesture
 
 	if event.pressed:
+		if TOUCH_MODAL_GUARD.is_occluded_for_control(_timeline, event.position):
+			return false
 		var target_data := _find_touch_target(event.position)
 		if target_data.is_empty():
 			return false
 		var target := target_data.get("control") as Control
+		if TOUCH_MODAL_GUARD.is_occluded_for_control(target, event.position):
+			return false
 		_suppress_synthetic_mouse(target)
 		_touch_candidates[event.index] = {
 			"origin": event.position,

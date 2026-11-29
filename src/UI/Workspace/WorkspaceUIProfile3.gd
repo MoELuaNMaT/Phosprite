@@ -1945,7 +1945,7 @@ func _style_stage3_vslider(slider: VSlider, mode: StringName) -> void:
 		pack = _ui3_slider_cache[cache_key] as Dictionary
 	else:
 		var track := StyleBoxFlat.new()
-		track.bg_color = (Color("D8D0E4") if mode == Tokens.SUNNY else Color("3B3554"))
+		track.bg_color = Tokens.color(mode, &"well_surface")
 		track.border_color = Tokens.color(mode, &"border_subtle")
 		track.set_border_width_all(1)
 		track.set_corner_radius_all(3)
@@ -1960,10 +1960,12 @@ func _style_stage3_vslider(slider: VSlider, mode: StringName) -> void:
 
 		var grabber_img := Image.create(12, 10, false, Image.FORMAT_RGBA8)
 		var border_col := (
-			Tokens.color(mode, &"outline_ink") if mode == Tokens.SUNNY else Color("C8C2E6")
+			Tokens.color(mode, &"outline_ink")
+			if mode == Tokens.SUNNY
+			else Tokens.color(mode, &"text_primary")
 		)
-		var face_col := Color("FFFFFF") if mode == Tokens.SUNNY else Color("E6E2F5")
-		var lip_col := Color("C4BCE0") if mode == Tokens.SUNNY else Color("8A7FB5")
+		var face_col := Tokens.color(mode, &"elevated_surface")
+		var lip_col := Tokens.color(mode, &"topbar_shade")
 		for y in range(10):
 			for x in range(12):
 				var is_corner := (x == 0 or x == 11) and (y == 0 or y == 9)

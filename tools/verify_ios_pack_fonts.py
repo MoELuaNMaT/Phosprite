@@ -14,6 +14,7 @@ from pathlib import Path
 
 FONT_SIZES = {
     "Roboto-Regular.ttf-": 50_000,
+    "FusionPixel12pxProportional.ttf-": 1_000_000,
     "NotoSansCJKsc-Regular.otf-": 1_000_000,
 }
 

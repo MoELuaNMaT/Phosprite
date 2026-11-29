@@ -399,34 +399,19 @@ func test_single_tool_mode_keeps_legacy_dual_slot_assignment_contract() -> void:
 func test_curve_activation_has_persistent_phase_markers_and_validated_mode() -> void:
 	var tools_src := FileAccess.get_file_as_string(TOOLS_SOURCE)
 	var curve_src := FileAccess.get_file_as_string(CURVE_TOOL_SOURCE)
-	for phase in [
-		"instantiate_begin",
-		"instantiate_done",
-		"add_child_begin",
-		"add_child_done",
-		"ready_frame_survived",
-		"config_share_begin",
-		"config_share_done",
-	]:
-		check_has(
-			tools_src,
-			phase,
-			"Curve activation diagnostic must retain the %s checkpoint" % phase,
-		)
 	check_has(
 		tools_src,
-		'CURVE_ACTIVATION_DIAGNOSTIC_PATH := "user://curve_activation_phase.txt"',
-		"Curve activation phase must survive a native process crash",
+		"DirAccess.remove_absolute(LEGACY_CURVE_ACTIVATION_TRACE_PATH)",
+		"legacy Curve activation trace must be cleaned on iOS startup without false crash popups",
 	)
-	check_has(
-		tools_src,
-		'write_curve_activation_phase("complete")',
-		"a fully mirrored Curve activation must mark the diagnostic complete",
+	check_true(
+		not tools_src.contains("func write_curve_activation_phase"),
+		"Tools must not write racy shared Curve activation checkpoints across dual slots",
 	)
 	check_has(
 		curve_src,
 		"clampi(",
-		"persisted Curve mode must be range-validated before OptionButton.select",
+		"persisted Curve mode must be range-validated before selection",
 	)
 	check_has(
 		curve_src,

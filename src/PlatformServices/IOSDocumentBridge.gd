@@ -55,6 +55,9 @@ func enqueue_import_paths(paths: PackedStringArray) -> void:
 
 ## Reference imports stay in the editor and do not create a Gallery project.
 func request_reference_image_import(use_photos: bool) -> bool:
+	if _reference_import_project != null and not is_instance_valid(_reference_import_project):
+		_reference_import_source = ""
+		_reference_import_project = null
 	if (
 		not active
 		or native_bridge == null
@@ -73,6 +76,10 @@ func request_reference_image_import(use_photos: bool) -> bool:
 		_reference_import_source = "photos" if use_photos else "files"
 		_reference_import_project = Global.current_project
 	return started
+
+
+func is_reference_import_pending() -> bool:
+	return not _reference_import_source.is_empty()
 
 
 func _import_reference_paths(paths: PackedStringArray) -> void:
@@ -105,7 +112,8 @@ func _handle_native_event(event: Dictionary) -> void:
 		else:
 			enqueue_import_paths(paths)
 	elif event_type == "picker_finished":
-		if str(event.get("source", "")) == _reference_import_source:
+		var source := str(event.get("source", ""))
+		if source.is_empty() or source == _reference_import_source:
 			_reference_import_source = ""
 			_reference_import_project = null
 	elif event_type == "error":

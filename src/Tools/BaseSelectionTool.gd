@@ -48,8 +48,8 @@ func _ready() -> void:
 	set_spinbox_values()
 	refresh_options()
 	_sync_mode_buttons()
-	selection_node.transformation_confirmed.connect(func(): _transformation_status_changed = true)
-	selection_node.transformation_canceled.connect(func(): _transformation_status_changed = true)
+	selection_node.transformation_confirmed.connect(_on_transformation_ended)
+	selection_node.transformation_canceled.connect(_on_transformation_ended)
 	transformation_handles.preview_transform_changed.connect(set_confirm_buttons_visibility)
 	_create_selection_actions()
 	_selection_mode_picker = MODE_PICKER.new(
@@ -63,15 +63,35 @@ func _ready() -> void:
 	_apply_ios_compact_options()
 
 
+func _on_transformation_ended() -> void:
+	_transformation_status_changed = true
+	if is_instance_valid(selection_node):
+		selection_node._update_selection_context_menu()
+	set_confirm_buttons_visibility()
+
+
 func _apply_ios_compact_options() -> void:
 	if OS.get_name() != "iOS":
 		return
+	_apply_compact_selection_options()
+
+
+func _apply_compact_selection_options() -> void:
 	var visible_controls: Array[StringName] = [
 		&"ColorRect", &"ModeLabel", &"ModeButtons", &"SelectionActions"
 	]
 	if name == &"MagicWand":
 		visible_controls.append(&"ToleranceSliderOptionLabel")
 		visible_controls.append(&"ToleranceSlider")
+	elif name == &"ColorSelect":
+		visible_controls.append(&"ToleranceSliderOptionLabel")
+		visible_controls.append(&"ToleranceSlider")
+	elif name == &"PaintSelect":
+		visible_controls.append(&"DrawMode")
+		if get("_draw_mode") == null or int(get("_draw_mode")) == 0:
+			visible_controls.append(&"Brush")
+	elif name == &"PolygonSelect" and _ongoing_selection:
+		visible_controls.append(&"TouchCancelPolygon")
 	for child in get_children():
 		if child is Control:
 			(child as Control).visible = StringName(child.name) in visible_controls
@@ -270,10 +290,14 @@ func _refresh_selection_action_states() -> void:
 
 
 func set_confirm_buttons_visibility() -> void:
+	if is_instance_valid(selection_node):
+		selection_node._update_selection_context_menu()
 	await get_tree().process_frame
 	if not is_inside_tree():
 		return
 	set_spinbox_values()
+	if is_instance_valid(selection_node):
+		selection_node._update_selection_context_menu()
 	if OS.get_name() == "iOS":
 		_apply_ios_compact_options()
 		return
@@ -375,10 +399,12 @@ func draw_start(mouse_pos: Vector2i) -> void:
 					Rect2i(Vector2i.ZERO, project.selection_map.get_size()),
 					select_rect.position
 				)
+			Global.canvas.update_selected_cels_textures(project)
 			Global.canvas.queue_redraw()
 
 		else:
 			transformation_handles.begin_transform()
+		set_confirm_buttons_visibility()
 
 	else:  # No moving
 		Global.transform_content_confirmed.emit()

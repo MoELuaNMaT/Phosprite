@@ -75,6 +75,10 @@ func setup(
 	return true
 
 
+static func is_touch_canceled(event: InputEventScreenTouch) -> bool:
+	return event.canceled or (not event.pressed and event.position == Vector2(-1, -1))
+
+
 func _input(event: InputEvent) -> void:
 	# Workspace resize/drag is captured in _input before Control._gui_input.
 	# Ignore pointers on the floating numeric color panel, so slider drags
@@ -97,7 +101,7 @@ func _input(event: InputEvent) -> void:
 				return
 	if not _has_captured_interaction() and event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
-		if touch.pressed:
+		if touch.pressed and not is_touch_canceled(touch):
 			if touch.double_tap and not _timeline_touch_blocked:
 				if _try_reset_timeline_grip_at(touch.position):
 					return
@@ -138,7 +142,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
-		if not touch.pressed:
+		if not touch.pressed or is_touch_canceled(touch):
 			_handle_captured_screen_release(touch)
 
 
@@ -183,8 +187,12 @@ func _has_captured_interaction() -> bool:
 
 
 func _track_touch_and_cancel_unsafe_timeline(event: InputEventScreenTouch) -> bool:
-	if event.pressed and not event.canceled:
+	var touch_canceled := is_touch_canceled(event)
+	var all_touches_cleared := not event.pressed and event.position == Vector2(-1, -1)
+	if event.pressed and not touch_canceled:
 		_active_touch_indices[event.index] = true
+	elif all_touches_cleared:
+		_active_touch_indices.clear()
 	else:
 		_active_touch_indices.erase(event.index)
 	var timeline_touch_active := (
@@ -192,9 +200,10 @@ func _track_touch_and_cancel_unsafe_timeline(event: InputEventScreenTouch) -> bo
 		or _pending_touch_module_id == Builtins.TIMELINE_ID
 	)
 	var canceled_active_touch := (
-		event.canceled
+		touch_canceled
 		and (
-			(_resize_module_id == Builtins.TIMELINE_ID and _resize_touch_index == event.index)
+			(all_touches_cleared and timeline_touch_active)
+			or (_resize_module_id == Builtins.TIMELINE_ID and _resize_touch_index == event.index)
 			or (
 				_pending_touch_module_id == Builtins.TIMELINE_ID
 				and _pending_touch_index == event.index
@@ -204,7 +213,8 @@ func _track_touch_and_cancel_unsafe_timeline(event: InputEventScreenTouch) -> bo
 	if canceled_active_touch or (_active_touch_indices.size() > 1 and timeline_touch_active):
 		_cancel_timeline_touch_resize()
 		_timeline_touch_blocked = not _active_touch_indices.is_empty()
-		get_viewport().set_input_as_handled()
+		if get_viewport() != null:
+			get_viewport().set_input_as_handled()
 		return true
 	if _active_touch_indices.is_empty():
 		_timeline_touch_blocked = false
@@ -218,6 +228,48 @@ func _cancel_timeline_touch_resize() -> void:
 		if _resize_is_docked and dock_host != null:
 			dock_host.set_module_size(Builtins.TIMELINE_ID, _resize_start_size)
 		_clear_resize_state()
+
+
+func _cancel_captured_touch_interaction(event: InputEventScreenTouch) -> void:
+	var all_touches_cleared := not event.pressed and event.position == Vector2(-1, -1)
+	if (
+		_resize_module_id != &""
+		and _resize_touch_index >= 0
+		and (all_touches_cleared or _resize_touch_index == event.index)
+	):
+		if _resize_is_docked and dock_host != null:
+			dock_host.set_module_size(_resize_module_id, _resize_start_size)
+		elif surface != null and _resize_start_rect.has_area():
+			surface.set_floating_rect(_resize_module_id, _resize_start_rect)
+		_clear_resize_state()
+		if get_viewport() != null:
+			get_viewport().set_input_as_handled()
+		return
+	if (
+		_drag_module_id != &""
+		and _drag_touch_index >= 0
+		and (all_touches_cleared or _drag_touch_index == event.index)
+	):
+		if surface != null:
+			surface.cancel_module_drag()
+		var store := _drag_transient_store
+		_drag_transient_store = null
+		_drag_module_id = &""
+		_drag_touch_index = -1
+		if is_instance_valid(store):
+			store.end_transient_update()
+		if get_viewport() != null:
+			get_viewport().set_input_as_handled()
+		return
+	if (
+		_pending_touch_module_id != &""
+		and _pending_touch_index >= 0
+		and (all_touches_cleared or _pending_touch_index == event.index)
+	):
+		var was_timeline_resize_candidate := _pending_touch_module_id == Builtins.TIMELINE_ID
+		_clear_pending_touch()
+		if not was_timeline_resize_candidate and get_viewport() != null:
+			get_viewport().set_input_as_handled()
 
 
 static func touch_direct_drag_intent(delta: Vector2) -> bool:
@@ -498,6 +550,9 @@ func _handle_captured_screen_drag(event: InputEventScreenDrag) -> void:
 
 
 func _handle_captured_screen_release(event: InputEventScreenTouch) -> void:
+	if is_touch_canceled(event):
+		_cancel_captured_touch_interaction(event)
+		return
 	var pointer := _viewport_point_to_host(event.position)
 	if _resize_module_id != &"" and _resize_touch_index == event.index:
 		_update_resize(pointer)
@@ -574,7 +629,7 @@ func _handle_mouse_button(
 func _handle_screen_touch(
 	event: InputEventScreenTouch, module_id: StringName, module: WorkspaceModule
 ) -> void:
-	if not event.pressed:
+	if not event.pressed or is_touch_canceled(event):
 		return
 	var pointer := _module_point_to_host(module, event.position)
 	_raise_floating_module(module_id, module)

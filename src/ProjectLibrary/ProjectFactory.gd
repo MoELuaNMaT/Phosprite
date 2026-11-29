@@ -6,6 +6,8 @@ const TimelineProjectStateScript := preload("res://src/UI/Timeline/TimelineProje
 const StarterPalettesScript := preload("res://src/Palette/StarterPalettes.gd")
 
 const DEFAULT_SIZE := Vector2i(64, 64)
+const UNTITLED_PREFIX := "未命名_"
+const LEGACY_UNTITLED_PREFIX := "untitled_"
 const MAX_CANVAS_SIDE := 16384
 const MAX_CANVAS_PIXELS := 4096 * 4096
 const DEFAULT_PROJECT_PALETTE_PATHS: Array[String] = [
@@ -108,12 +110,19 @@ static func _project_has_palette_base_name(project: Project, base_name: String) 
 	return false
 
 
+static func is_generated_untitled_name(project_name: String) -> bool:
+	var trimmed := project_name.strip_edges()
+	if trimmed.begins_with(UNTITLED_PREFIX):
+		return true
+	return trimmed.to_lower().begins_with(LEGACY_UNTITLED_PREFIX)
+
+
 static func make_untitled_name(date_time := {}) -> String:
 	var value: Dictionary = date_time
 	if value.is_empty():
 		value = Time.get_datetime_dict_from_system()
 	return (
-		"未命名_%04d-%02d-%02d_%02d-%02d-%02d"
+		(UNTITLED_PREFIX + "%04d-%02d-%02d_%02d-%02d-%02d")
 		% [
 			int(value.get("year", 0)),
 			int(value.get("month", 0)),

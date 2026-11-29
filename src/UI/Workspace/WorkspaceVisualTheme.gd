@@ -162,7 +162,7 @@ func _rebuild_pixel_styles() -> void:
 	_pixel_header_styles[&"bottom_bar"] = PixelStyle.make_flat_panel_texture(
 		header_color, Color.TRANSPARENT, subtle_border, 1
 	)
-	var soft_shadow := Color("#C7C3DA") if pixel_mode == Tokens.SUNNY else Color("#0D0A1A")
+	var soft_shadow := Tokens.color(pixel_mode, &"pixel_shadow")
 	_pixel_module_styles[&"floating"] = PixelStyle.make_style(
 		Tokens.TIER_M, elevated_color, subtle_border, soft_shadow, true, 1
 	)

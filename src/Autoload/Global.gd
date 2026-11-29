@@ -152,6 +152,7 @@ const LAYOUT_DIR := "user://layouts"
 ## The path of the ditectory where users can load custom fonts.
 const FONTS_DIR_PATH := "user://fonts"
 const UI_FONT_STACK := preload("res://src/UI/DesignSystem/PhospriteUIFont.gd")
+const MOBILE_DEFAULT_MAX_UNDO_STEPS := 64
 
 ## It is path to the executable's base drectory.
 var root_directory := "."
@@ -214,7 +215,9 @@ var default_layouts: Array[DockableLayout] = [
 ]
 var layouts: Array[DockableLayout] = []
 var loaded_fonts: Array[Font] = [
-	ThemeDB.fallback_font, preload("res://assets/fonts/Roboto-Regular.ttf")
+	ThemeDB.fallback_font,
+	preload("res://assets/fonts/Roboto-Regular.ttf"),
+	preload("res://assets/fonts/FusionPixel12pxProportional.ttf"),
 ]
 
 # Canvas related stuff
@@ -287,6 +290,7 @@ var theme_font := loaded_fonts[1]:
 ## Found in Preferences. The index of the font used by the interface.
 var theme_font_index := 1:
 	set(value):
+		_has_explicit_user_font_choice = true
 		theme_font_index = value
 		if theme_font_index >= 0 and theme_font_index < loaded_fonts.size():
 			theme_font = loaded_fonts[theme_font_index]
@@ -571,7 +575,8 @@ var fps_limit := 0:
 		fps_limit = value
 		Engine.max_fps = fps_limit
 ## Found in Preferences. The maximum amount of undo steps projects can use. 0 means no limit.
-var max_undo_steps := 0:
+## Mobile / iPad builds cap default undo history to avoid Jetsam OOM on full-cel snapshots.
+var max_undo_steps := default_max_undo_steps_for_platform():
 	set(value):
 		if value == max_undo_steps:
 			return
@@ -581,10 +586,10 @@ var max_undo_steps := 0:
 ## Found in Preferences. Affects the per_pixel_transparency project setting.
 ## If [code]true[/code], it allows for the window to be transparent.
 ## This affects performance, so keep it [code]false[/code] if you don't need it.
-var update_continuously := OS.has_feature("mobile"):
+var update_continuously := false:
 	set(value):
 		update_continuously = value
-		OS.low_processor_usage_mode = false if OS.has_feature("mobile") else !value
+		OS.low_processor_usage_mode = !value
 var window_transparency := false:
 	set(value):
 		if value == window_transparency:
@@ -774,6 +779,7 @@ var patterns_popup: Popup = null
 var export_dialog: AcceptDialog = null
 ## An error dialog to show errors.
 var error_dialog: AcceptDialog = null
+var _has_explicit_user_font_choice := false
 
 
 ## Resolves every editor UI reference against [param scene_root].
@@ -944,6 +950,7 @@ func _ready() -> void:
 					update_grids(value)
 			else:
 				set(pref, value)
+	OS.low_processor_usage_mode = not update_continuously
 	# Font indexes are not stable across OS upgrades or across machines.
 	# Old iPad installs may have a stale index pointing to a symbol-only font.
 	# Prefer the persisted family name; default legacy iPad indexes to Roboto.
@@ -981,6 +988,35 @@ func bootstrap_first_project() -> void:
 	project_switched.emit()
 	if canvas != null:
 		canvas.color_index.enabled = show_pixel_indices  # Initialize color index preview
+
+
+static func default_max_undo_steps_for_platform(
+	is_mobile: bool = OS.has_feature("mobile"), os_name: String = OS.get_name()
+) -> int:
+	if is_mobile or os_name == "iOS":
+		return MOBILE_DEFAULT_MAX_UNDO_STEPS
+	return 0
+
+
+static func _get_auto_display_scale(
+	os_name: String = OS.get_name(),
+	max_scale: float = DisplayServer.screen_get_max_scale(),
+	dpi: int = DisplayServer.screen_get_dpi(),
+	screen_size: Vector2i = DisplayServer.screen_get_size()
+) -> float:
+	if os_name in ["macOS", "Android", "iOS"]:
+		if max_scale > 1.0:
+			return max_scale
+		if os_name == "iOS" and dpi >= 192:
+			return 2.0
+		return maxf(1.0, max_scale)
+
+	var smallest_dimension := mini(screen_size.x, screen_size.y)
+	if dpi >= 192 and smallest_dimension >= 1400:
+		return 2.0  # hiDPI display.
+	elif smallest_dimension >= 1700:
+		return 1.5  # Likely a hiDPI display, but we aren't certain due to the returned DPI.
+	return 1.0
 
 
 func is_linux_or_bsd() -> bool:
@@ -1495,7 +1531,7 @@ func _with_platform_font_fallback(value: Font) -> Font:
 	if OS.get_name() != "iOS":
 		return value
 	var selected := value if value != null else loaded_fonts[1]
-	return UI_FONT_STACK.prepare_ios_font(selected)
+	return UI_FONT_STACK.prepare_ios_font(selected, not _has_explicit_user_font_choice)
 
 
 func get_available_font_names() -> PackedStringArray:

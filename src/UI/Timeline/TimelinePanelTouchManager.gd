@@ -1,5 +1,6 @@
 extends Node
 
+const TOUCH_MODAL_GUARD := preload("res://src/InputAdapter/TouchModalGuard.gd")
 const IOS_TOUCH_TARGET_PX := 44.0
 const IOS_FPS_TARGET_WIDTH := 88.0
 const IOS_TOOLBAR_SEPARATION := 4
@@ -81,7 +82,10 @@ func _input(event: InputEvent) -> void:
 	# start a second resize transaction for the same physical gesture. Physical pointer
 	# devices keep their native mouse path (the project uses device != -1 for that case).
 	if event is InputEventMouse and event.device == -1:
-		if not _find_tag_resize_target(event.position).is_empty():
+		if (
+			not TOUCH_MODAL_GUARD.is_occluded_for_control(_timeline, event.position)
+			and not _find_tag_resize_target(event.position).is_empty()
+		):
 			get_viewport().set_input_as_handled()
 			return
 	if event is InputEventScreenTouch:
@@ -269,12 +273,16 @@ func _handle_tag_screen_touch(event: InputEventScreenTouch) -> bool:
 	if event.pressed:
 		if _tag_resize_touch >= 0:
 			return false
+		if TOUCH_MODAL_GUARD.is_occluded_for_control(_timeline, event.position):
+			return false
 		var target := _find_tag_resize_target(event.position)
 		if target.is_empty():
 			return false
 		var tag_ui := target.get("tag_ui") as Control
 		var side := int(target.get("side", 0))
 		if not is_instance_valid(tag_ui) or side == 0:
+			return false
+		if TOUCH_MODAL_GUARD.is_occluded_for_control(tag_ui, event.position):
 			return false
 		var source_tag = tag_ui.get("tag")
 		if source_tag is not AnimationTag:

@@ -4,6 +4,7 @@ enum SingleState { START, END, MIDDLE_A, MIDDLE_B, READY }
 enum Bezier { CHAINED, SINGLE }
 
 const MODE_PICKER := preload("res://src/UI/Nodes/ToolOptionModePicker.gd")
+const CANVAS_INPUT_ADAPTER := preload("res://src/InputAdapter/CanvasInputAdapter.gd")
 
 var _bezier_mode_picker
 var _curve := Curve2D.new()  ## The [Curve2D] responsible for the shape of the curve being drawn.
@@ -88,6 +89,14 @@ func update_config() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if (
+		event is InputEventMouse
+		and event.device == InputEvent.DEVICE_ID_EMULATION
+		and not event.has_meta(&"canvas_adapter_synthetic")
+		and Global.canvas != null
+		and Global.canvas.is_touch_adapter_enabled()
+	):
+		return
 	if _drawing:
 		if event is InputEventMouseMotion:
 			_last_mouse_position = Global.canvas.current_pixel.floor()
@@ -145,12 +154,20 @@ func draw_start(pos: Vector2i) -> void:
 	if !$DoubleClickTimer.is_stopped():
 		return
 	pos = snap_position(pos)
+	if (
+		_drawing
+		and _bezier_mode == Bezier.CHAINED
+		and _curve.point_count > 1
+		and _is_hovering_first_position(pos)
+	):
+		pos = Vector2i(_curve.get_point_position(0).floor())
 	super.draw_start(pos)
 	Global.transform_content_confirmed.emit()
 	update_mask()
 	if !_drawing:
 		for button in bezier_mode_buttons:
-			button.disabled = true
+			if is_instance_valid(button):
+				button.disabled = true
 		_drawing = true
 		_current_state = SingleState.START
 		Tools.active_multi_state_tools += 1
@@ -250,7 +267,8 @@ func draw_preview() -> void:
 
 func _draw_shape() -> void:
 	for button in bezier_mode_buttons:
-		button.disabled = false
+		if is_instance_valid(button):
+			button.disabled = false
 	var points := _bezier()
 	prepare_undo()
 	_prepare_tool()
@@ -279,12 +297,17 @@ func _draw_shape() -> void:
 func _clear() -> void:
 	_curve.clear_points()
 	_fill_inside_rect = Rect2i()
+	for button in bezier_mode_buttons:
+		if is_instance_valid(button):
+			button.disabled = false
 	if _drawing:
 		Tools.active_multi_state_tools -= 1
 		_drawing = false
-	Global.canvas.previews_sprite.texture = null
+	if is_instance_valid(Global.canvas) and is_instance_valid(Global.canvas.previews_sprite):
+		Global.canvas.previews_sprite.texture = null
 	_editing_out_control_point = false
-	Global.canvas.previews.queue_redraw()
+	if is_instance_valid(Global.canvas) and is_instance_valid(Global.canvas.previews):
+		Global.canvas.previews.queue_redraw()
 
 
 ## Get the [member _curve]'s baked points, and draw lines between them
@@ -320,7 +343,23 @@ func _fill_bitmap_with_points(points: Array[Vector2i], bitmap_size: Vector2i) ->
 
 
 func _is_hovering_first_position(pos: Vector2) -> bool:
-	return _curve.point_count > 0 and _curve.get_point_position(0) == pos
+	if _curve.point_count <= 0 or pos == Vector2.INF:
+		return false
+	if Vector2i(_curve.get_point_position(0).floor()) == Vector2i(pos.floor()):
+		return true
+	if _is_touch_curve_input() and is_instance_valid(Global.canvas):
+		var canvas_transform := Global.canvas.get_global_transform_with_canvas()
+		var first_screen := canvas_transform * _curve.get_point_position(0)
+		var pos_screen := canvas_transform * (Vector2(pos.floor()) + Vector2(0.5, 0.5))
+		return not CANVAS_INPUT_ADAPTER.long_press_motion_exceeds_slop(first_screen, pos_screen)
+	return false
+
+
+func _is_touch_curve_input() -> bool:
+	if not is_instance_valid(Global.canvas) or not Global.canvas.is_touch_adapter_enabled():
+		return false
+	var adapter = Global.canvas._input_adapter
+	return adapter != null and int(adapter._content_touch_id) != -1
 
 
 # Thanks to

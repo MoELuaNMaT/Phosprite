@@ -3,12 +3,31 @@ name: iOS build (unsigned)
 # 产出可在真机侧自行签名的未签名 IPA。
 on:
   push:
-    branches: [ master, main, phosprite-main, codex/implement-p3-project-gallery, codex/ios-touch-ui-artifacts, integration/phosprite-mainline, integration/upstream-1.2.2, feat/icon-only-topbar-preview-20261107, fix/workspace-titles-topbar-spacing-preview-captions-20261107, fix/tool-options-vertical-value-drag-20261108, fix/curve-tool-startup-diagnostic-race-20261108, feat/tap-toggle-collapsed-tool-families-20261108, fix/ios-build-identity-and-replacement-verification-20261109, feature/tool-options-icons-on-active-mainline-20261109, fix/ios-bundled-cjk-font-20261118, build/ui-pixel-unit-delivery-20261119, build/timeline-header-fontfix-20261119 ]
+    branches:
+      - master
+      - main
+      - phosprite-main
+      - 'feat/**'
+      - 'feature/**'
+      - 'fix/**'
+      - 'build/**'
+      - 'codex/**'
+      - 'integration/**'
+      - 'refactor/**'
+      - 'perf/**'
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
   pull_request:
-    branches: [ master, main, phosprite-main ]
+    branches:
+      - master
+      - main
+      - phosprite-main
+      - 'feat/**'
+      - 'feature/**'
+      - 'fix/**'
+      - 'build/**'
+      - 'integration/**'
   workflow_dispatch:
     inputs:
       runner:
@@ -106,31 +125,42 @@ jobs:
             exit 1
           fi
 
+      - name: Cache Godot iOS plugin SDK headers & ccache ⚡
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/phosprite-ios-plugin-sdk-${{ env.GODOT_VERSION }}
+            ~/.ccache
+          key: ios-plugin-sdk-${{ runner.os }}-godot-${{ env.GODOT_VERSION }}-v2
+          restore-keys: |
+            ios-plugin-sdk-${{ runner.os }}-godot-${{ env.GODOT_VERSION }}-
+
       # P1-B Pointer Identity 只补 Godot 4.7.2 尚未暴露给 GDScript 的 UITouch.type。
       - name: Build pinned Pointer Identity plugin ✏️
         shell: bash
         run: |
           set -euo pipefail
+          for ccache_bin in /opt/homebrew/opt/ccache/libexec /usr/local/opt/ccache/libexec; do
+            if test -d "${ccache_bin}"; then
+              export PATH="${ccache_bin}:${PATH}"
+            fi
+          done
+          export CCACHE_DIR="${HOME}/.ccache"
+
+          SDK_CACHE="${HOME}/.cache/phosprite-ios-plugin-sdk-${GODOT_VERSION}"
           BUILD_ROOT="${RUNNER_TEMP}/phosprite-pointer-identity"
           rm -rf "${BUILD_ROOT}"
-          git clone --depth 1 https://github.com/godot-sdk-integrations/godot-ios-plugins.git "${BUILD_ROOT}"
-          rm -rf "${BUILD_ROOT}/godot"
-          git clone --depth 1 --branch "${GODOT_VERSION}-stable" \
-            https://github.com/godotengine/godot.git "${BUILD_ROOT}/godot"
 
-          PLUGIN_DIR="${BUILD_ROOT}/plugins/phosprite_pointer_identity"
-          mkdir -p "${PLUGIN_DIR}"
-          cp ios/pointer_identity_src/phosprite_pointer_identity.h "${PLUGIN_DIR}/"
-          cp ios/pointer_identity_src/phosprite_pointer_identity.mm "${PLUGIN_DIR}/"
-          cp ios/pointer_identity_src/phosprite_pointer_identity_module.cpp "${PLUGIN_DIR}/"
+          if test -f "${SDK_CACHE}/godot/core/version_generated.gen.h" && test -f "${SDK_CACHE}/SConstruct"; then
+            echo "[PHOSPRITE-BUILD] Restored cached Godot ${GODOT_VERSION} iOS C++ headers"
+            cp -R "${SDK_CACHE}" "${BUILD_ROOT}"
+          else
+            git clone --depth 1 https://github.com/godot-sdk-integrations/godot-ios-plugins.git "${BUILD_ROOT}"
+            rm -rf "${BUILD_ROOT}/godot"
+            git clone --depth 1 --branch "${GODOT_VERSION}-stable" \
+              https://github.com/godotengine/godot.git "${BUILD_ROOT}/godot"
 
-          NATIVE_DOCS_DIR="${BUILD_ROOT}/plugins/phosprite_native_documents"
-          mkdir -p "${NATIVE_DOCS_DIR}"
-          cp ios/native_documents_src/phosprite_native_documents.h "${NATIVE_DOCS_DIR}/"
-          cp ios/native_documents_src/phosprite_native_documents.mm "${NATIVE_DOCS_DIR}/"
-          cp ios/native_documents_src/phosprite_native_documents_module.cpp "${NATIVE_DOCS_DIR}/"
-
-          python3 - <<'PY'
+            python3 - <<'PY'
           from pathlib import Path
           import os
 
@@ -143,19 +173,46 @@ jobs:
           path.write_text(text.replace(needle, replacement, 1), encoding="utf-8")
           PY
 
-          python3 -m venv "${BUILD_ROOT}/.venv"
-          source "${BUILD_ROOT}/.venv/bin/activate"
-          python -m pip install --quiet scons
-          cd "${BUILD_ROOT}"
-          chmod +x scripts/timeout
+            python3 -m venv "${BUILD_ROOT}/.venv"
+            source "${BUILD_ROOT}/.venv/bin/activate"
+            python -m pip install --quiet scons
+            chmod +x "${BUILD_ROOT}/scripts/timeout"
+            (
+              cd "${BUILD_ROOT}/godot"
+              ../scripts/timeout scons platform=ios target=template_debug
+            ) || true
+            test -f "${BUILD_ROOT}/godot/core/version_generated.gen.h"
+            test -f "${BUILD_ROOT}/godot/core/object/class_db.h"
 
-          # godot-ios-plugins 的旧 generate_headers.sh 仍写死 release_debug；
-          # Godot 4.7.2 已改为 editor/template_debug/template_release。
-          # 继续复用同一个 90 秒中断器，但直接使用 4.7.2 的 template_debug。
-          (
-            cd godot
-            ../scripts/timeout scons platform=ios target=template_debug
-          ) || true
+            rm -rf "${SDK_CACHE}"
+            mkdir -p "$(dirname "${SDK_CACHE}")"
+            rsync -a --exclude='.venv' --exclude='bin' --exclude='.git' "${BUILD_ROOT}/" "${SDK_CACHE}/"
+          fi
+
+          if ! test -x "${BUILD_ROOT}/.venv/bin/scons"; then
+            python3 -m venv "${BUILD_ROOT}/.venv"
+            source "${BUILD_ROOT}/.venv/bin/activate"
+            python -m pip install --quiet scons
+          else
+            source "${BUILD_ROOT}/.venv/bin/activate"
+          fi
+
+          PLUGIN_DIR="${BUILD_ROOT}/plugins/phosprite_pointer_identity"
+          rm -rf "${PLUGIN_DIR}"
+          mkdir -p "${PLUGIN_DIR}"
+          cp ios/pointer_identity_src/phosprite_pointer_identity.h "${PLUGIN_DIR}/"
+          cp ios/pointer_identity_src/phosprite_pointer_identity.mm "${PLUGIN_DIR}/"
+          cp ios/pointer_identity_src/phosprite_pointer_identity_module.cpp "${PLUGIN_DIR}/"
+
+          NATIVE_DOCS_DIR="${BUILD_ROOT}/plugins/phosprite_native_documents"
+          rm -rf "${NATIVE_DOCS_DIR}"
+          mkdir -p "${NATIVE_DOCS_DIR}"
+          cp ios/native_documents_src/phosprite_native_documents.h "${NATIVE_DOCS_DIR}/"
+          cp ios/native_documents_src/phosprite_native_documents.mm "${NATIVE_DOCS_DIR}/"
+          cp ios/native_documents_src/phosprite_native_documents_module.cpp "${NATIVE_DOCS_DIR}/"
+
+          cd "${BUILD_ROOT}"
+          rm -rf "${BUILD_ROOT}/bin"
           test -f godot/core/version_generated.gen.h
           test -f godot/core/object/class_db.h
 
@@ -365,7 +422,10 @@ jobs:
           test -d "${APP_PATH}"
           test -f "${APP_PATH}/Phosprite.pck"
           cp assets/fonts/NotoSansCJKsc-License.txt "${APP_PATH}/NotoSansCJKsc-License.txt"
+          cp assets/fonts/FusionPixel-License.txt "${APP_PATH}/FusionPixel-License.txt"
           test -s "${APP_PATH}/NotoSansCJKsc-License.txt"
+          test -s "${APP_PATH}/FusionPixel-License.txt"
+          test -f "assets/fonts/FusionPixel12pxProportional.ttf.import"
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "${APP_PATH}/Info.plist")
           IDENTIFIER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${APP_PATH}/Info.plist")
           test "${VERSION}" = "${PHOSPRITE_BUILD_VERSION}"
@@ -385,6 +445,7 @@ jobs:
               b"Translations/zh_TW.po",
               b"Translations/en_US.po",
               b"Roboto-Regular.ttf",
+              b"FusionPixel12pxProportional.ttf",
               b"NotoSansCJKsc-Regular.otf",
           ):
               if required not in data:
@@ -431,12 +492,16 @@ jobs:
           SIGN_APP="Payload/${EXPORT_NAME}.app"
           rm -rf "${SIGN_APP}/_CodeSignature"
 
-          # Sign embedded executable libraries before sealing the outer app.
+          # Sign embedded executable libraries and .framework bundles inside-out before sealing the outer app.
           if test -d "${SIGN_APP}/Frameworks"; then
             while IFS= read -r -d '' library; do
               codesign --force --sign - --timestamp=none "${library}"
               codesign --verify --strict --verbose=2 "${library}"
             done < <(find "${SIGN_APP}/Frameworks" -type f \( -name '*.dylib' -o -name '*.so' \) -print0)
+            while IFS= read -r -d '' framework_bundle; do
+              codesign --force --sign - --timestamp=none "${framework_bundle}"
+              codesign --verify --strict --verbose=2 "${framework_bundle}"
+            done < <(find "${SIGN_APP}/Frameworks" -maxdepth 1 -type d -name '*.framework' -print0)
           fi
           codesign --force --sign - --timestamp=none "${SIGN_APP}"
           codesign --verify --deep --strict --verbose=2 "${SIGN_APP}"

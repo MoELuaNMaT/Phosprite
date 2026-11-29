@@ -3,7 +3,7 @@ extends RefCounted
 
 enum ActionKind { SINGLE_TAP, LONG_PRESS }
 
-const LONG_PRESS_MSEC := 1000
+const LONG_PRESS_MSEC := 480
 var long_press_msec := LONG_PRESS_MSEC
 
 var _pressed_path := ""

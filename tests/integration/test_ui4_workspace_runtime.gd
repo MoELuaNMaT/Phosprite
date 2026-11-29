@@ -289,6 +289,9 @@ func test_ui4_preview_palette_split_handle_drags_from_live_height_without_dead_z
 
 
 func test_ui4_palette_color_split_handle_tracks_finger_position_one_to_one() -> void:
+	if Global.config_cache.has_section("ui4"):
+		Global.config_cache.erase_section("ui4")
+		Global.config_cache.save(Global.CONFIG_PATH)
 	var root := Control.new()
 	root.size = Vector2(1200.0, 800.0)
 	tree.root.add_child(root)
@@ -374,3 +377,6 @@ func test_ui4_palette_color_split_handle_tracks_finger_position_one_to_one() -> 
 	ui4.deactivate()
 	manager.destroy_all_modules()
 	root.queue_free()
+	if Global.config_cache.has_section("ui4"):
+		Global.config_cache.erase_section("ui4")
+		Global.config_cache.save(Global.CONFIG_PATH)

@@ -9,6 +9,8 @@ enum FileFormat { PNG, WEBP, JPEG, SVG, EXR, GIF, APNG, MP4, AVI, OGV, MKV, WEBM
 enum { VISIBLE_LAYERS, SELECTED_LAYERS }
 enum ExportFrames { ALL_FRAMES, SELECTED_FRAMES }
 
+const MAX_SPRITESHEET_DIMENSION := 16384
+
 ## This path is used to temporarily store png files that FFMPEG uses to convert them to video
 var temp_path := OS.get_temp_dir().path_join("pixelorama_tmp")
 
@@ -83,6 +85,7 @@ var file_exists_alert := "The following files already exist. Do you wish to over
 # Export progress variables
 var export_progress_fraction := 0.0
 var export_progress := 0.0
+var _animation_exporter_override: AImgIOBaseExporter = null
 @onready var gif_export_thread := Thread.new()
 
 
@@ -149,10 +152,10 @@ func remove_custom_file_format(id: int) -> void:
 			return
 
 
-func external_export(project := Global.current_project) -> void:
+func external_export(project := Global.current_project) -> bool:
 	cache_blended_frames(project)
 	process_data(project)
-	export_processed_images(true, Global.export_dialog, project)
+	return await export_processed_images(true, Global.export_dialog, project)
 
 
 func process_data(project := Global.current_project) -> void:
@@ -172,7 +175,7 @@ func cache_blended_frames(project := Global.current_project) -> void:
 	var frames := _calculate_frames(project)
 	for frame in frames:
 		var image := project.new_empty_image()
-		_blend_layers(image, frame)
+		_blend_layers(image, frame, Vector2i.ZERO, project)
 		blended_frames[frame] = image
 
 
@@ -196,11 +199,11 @@ func process_spritesheet(project := Global.current_project) -> void:
 	var spritesheet_rows := 1
 	# If rows mode selected calculate columns count and vice versa
 	if export_profile.orientation == Orientation.COLUMNS:
-		spritesheet_columns = frames_divided_by_spritesheet_lines()
+		spritesheet_columns = frames_divided_by_spritesheet_lines(project)
 		spritesheet_rows = export_profile.lines_count
 	elif export_profile.orientation == Orientation.ROWS:
 		spritesheet_columns = export_profile.lines_count
-		spritesheet_rows = frames_divided_by_spritesheet_lines()
+		spritesheet_rows = frames_divided_by_spritesheet_lines(project)
 	else:
 		spritesheet_rows = project.animation_tags.size() + 1
 		if spritesheet_rows == 1:
@@ -228,6 +231,28 @@ func process_spritesheet(project := Global.current_project) -> void:
 	var splitter_array: Array[BaseLayer] = []
 	if export_profile.split_layers:
 		splitter_array = _calculate_layers_to_export(project)
+	var stacked_height := height
+	if (
+		export_profile.split_layers
+		and not export_profile.sheet_layers_as_separate_files
+		and splitter_array.size() > 1
+	):
+		stacked_height = height * splitter_array.size()
+	if (
+		width <= 0
+		or height <= 0
+		or width > MAX_SPRITESHEET_DIMENSION
+		or height > MAX_SPRITESHEET_DIMENSION
+		or stacked_height > MAX_SPRITESHEET_DIMENSION
+	):
+		if is_instance_valid(Global.error_dialog):
+			Global.popup_error(
+				(
+					"Spritesheet dimensions (%d × %d px) exceed the maximum %d × %d px limit."
+					% [width, stacked_height, MAX_SPRITESHEET_DIMENSION, MAX_SPRITESHEET_DIMENSION]
+				)
+			)
+		return
 	var only_selected_cels := _export_only_selected_cels(project)
 	var sprite_sheets: Array[Image]  # Array of all apritesheets
 	var sprite_sheet_layer_indices: Array[int] = []
@@ -371,13 +396,8 @@ func process_animation(project := Global.current_project) -> void:
 					if image.get_used_rect().has_area():
 						image = image.get_region(image.get_used_rect())
 				CropMode.SELECTION:
-					if (
-						Global.current_project.has_selection
-						and Global.current_project.selection_map.get_used_rect().has_area()
-					):
-						image = image.get_region(
-							Global.current_project.selection_map.get_used_rect()
-						)
+					if project.has_selection and project.selection_map.get_used_rect().has_area():
+						image = image.get_region(project.selection_map.get_used_rect())
 			var duration := frame.get_duration_in_seconds(project.fps)
 			processed_images.append(ProcessedImage.new(image, project.frames.find(frame), duration))
 	# Add additional repeated animation (Doing it here instead of _calculate_frames() to save
@@ -468,6 +488,8 @@ func _is_cel_selected(project: Project, frame: Frame, layer_index: int) -> bool:
 func export_processed_images(
 	ignore_overwrites: bool, export_dialog: ConfirmationDialog, project := Global.current_project
 ) -> bool:
+	if processed_images.is_empty():
+		return false
 	# Stop export if directory path or file name are not valid
 	var export_profile := project.export_profile
 	var dir_exists := DirAccess.dir_exists_absolute(export_profile.directory_path)
@@ -476,13 +498,15 @@ func export_processed_images(
 		dir_exists = true
 		is_valid_filename = true
 	if not dir_exists:
-		if is_valid_filename:  # Directory path not valid, file name is valid
-			export_dialog.open_path_validation_alert_popup(0)
-		else:  # Both directory path and file name are invalid
-			export_dialog.open_path_validation_alert_popup()
+		if is_instance_valid(export_dialog):
+			if is_valid_filename:  # Directory path not valid, file name is valid
+				export_dialog.open_path_validation_alert_popup(0)
+			else:  # Both directory path and file name are invalid
+				export_dialog.open_path_validation_alert_popup()
 		return false
 	if not is_valid_filename:  # Directory path is valid, file name is invalid
-		export_dialog.open_path_validation_alert_popup(1)
+		if is_instance_valid(export_dialog):
+			export_dialog.open_path_validation_alert_popup(1)
 		return false
 
 	var multiple_files := false
@@ -532,6 +556,8 @@ func export_processed_images(
 			break
 
 	if not paths_of_existing_files.is_empty():  # If files already exist
+		if not is_instance_valid(export_dialog):
+			return false
 		# Ask user if they want to overwrite the files
 		export_dialog.open_file_exists_alert_popup(tr(file_exists_alert) % paths_of_existing_files)
 		# Stops the function until the user decides if they want to overwrite
@@ -539,6 +565,30 @@ func export_processed_images(
 		if stop_export:  # User decided to stop export
 			return false
 
+	if export_profile.current_tab == ExportTab.SPRITESHEET:
+		var scale_factor := export_profile.resize / 100.0
+		for processed_image in processed_images:
+			if processed_image.image == null:
+				return false
+			var scaled_w := maxi(1, roundi(processed_image.image.get_width() * scale_factor))
+			var scaled_h := maxi(1, roundi(processed_image.image.get_height() * scale_factor))
+			if scaled_w > MAX_SPRITESHEET_DIMENSION or scaled_h > MAX_SPRITESHEET_DIMENSION:
+				if is_instance_valid(Global.error_dialog):
+					(
+						Global
+						. popup_error(
+							(
+								"Spritesheet dimensions (%d × %d px) exceed the maximum %d × %d px limit."
+								% [
+									scaled_w,
+									scaled_h,
+									MAX_SPRITESHEET_DIMENSION,
+									MAX_SPRITESHEET_DIMENSION
+								]
+							)
+						)
+					)
+				return false
 	_scale_processed_images(export_profile.resize, export_profile.interpolation)
 	if export_profile.export_json:
 		var json := JSON.stringify(project.serialize())
@@ -571,7 +621,7 @@ func export_processed_images(
 				if error == OK:
 					result = gif_export_thread.wait_to_finish()
 			else:
-				result = custom_exporter.call("override_export", details)
+				result = await custom_exporter.call("override_export", details)
 			return result
 
 	if is_single_file_format(project):
@@ -594,23 +644,15 @@ func export_processed_images(
 					)
 					return false
 			else:
-				var exporter: AImgIOBaseExporter
-				if export_profile.file_format == FileFormat.APNG:
-					exporter = AImgIOAPNGExporter.new()
-				else:
-					exporter = GIFAnimationExporter.new()
+				var exporter := _create_animation_exporter(export_profile.file_format)
 				var details := {
 					"exporter": exporter,
 					"export_dialog": export_dialog,
 					"export_paths": export_paths,
 					"project": project
 				}
-				if not _multithreading_enabled():
-					export_animated(details)
-				else:
-					if gif_export_thread.is_started():
-						gif_export_thread.wait_to_finish()
-					gif_export_thread.start(export_animated.bind(details))
+				if not await export_animated(details):
+					return false
 	else:
 		for i in range(processed_images.size()):
 			if OS.has_feature("web"):
@@ -656,23 +698,30 @@ func export_processed_images(
 					)
 					return false
 
-	Global.notification_label("File(s) exported")
+	if is_instance_valid(Global.main_viewport):
+		Global.notification_label("File(s) exported")
 	# Store settings for quick export and when the dialog is opened again
 	var file_name_with_ext := (
 		project.export_profile.file_name + file_format_string(project.export_profile.file_format)
 	)
 	project.was_exported = true
-	if project.export_overwrite:
-		Global.top_menu_container.file_menu.set_item_text(
-			Global.FileMenu.EXPORT, tr("Overwrite") + " %s" % file_name_with_ext
-		)
-	else:
-		Global.top_menu_container.file_menu.set_item_text(
-			Global.FileMenu.EXPORT, tr("Export") + " %s" % file_name_with_ext
-		)
+	if (
+		not project.is_transient
+		and is_instance_valid(Global.top_menu_container)
+		and Global.top_menu_container.file_menu
+	):
+		if project.export_overwrite:
+			Global.top_menu_container.file_menu.set_item_text(
+				Global.FileMenu.EXPORT, tr("Overwrite") + " %s" % file_name_with_ext
+			)
+		else:
+			Global.top_menu_container.file_menu.set_item_text(
+				Global.FileMenu.EXPORT, tr("Export") + " %s" % file_name_with_ext
+			)
 	# NOTE: export_profile.directory_path is already updated through ExportDialog.gd
 	# we only need to update the current_dir here after the export
-	Global.config_cache.set_value("data", "current_dir", export_profile.directory_path)
+	if not project.is_transient:
+		Global.config_cache.set_value("data", "current_dir", export_profile.directory_path)
 	return true
 
 
@@ -784,7 +833,17 @@ func _clear_temp_folder() -> void:
 	DirAccess.remove_absolute(temp_path)
 
 
-func export_animated(args: Dictionary) -> void:
+func _create_animation_exporter(file_format: FileFormat) -> AImgIOBaseExporter:
+	if _animation_exporter_override != null:
+		return _animation_exporter_override
+	if file_format == FileFormat.APNG:
+		return AImgIOAPNGExporter.new()
+	return GIFAnimationExporter.new()
+
+
+func export_animated(args: Dictionary) -> bool:
+	if processed_images.is_empty():
+		return false
 	var project: Project = args["project"]
 	var exporter: AImgIOBaseExporter = args["exporter"]
 	# This is an ExportDialog (which refers back here).
@@ -794,8 +853,9 @@ func export_animated(args: Dictionary) -> void:
 	# One fraction per each frame, one fraction for write to disk
 	export_progress_fraction = 100.0 / processed_images.size()
 	export_progress = 0.0
-	export_dialog.set_export_progress_bar(export_progress)
-	export_dialog.toggle_export_progress_popup(true)
+	if is_instance_valid(export_dialog):
+		export_dialog.set_export_progress_bar(export_progress)
+		export_dialog.toggle_export_progress_popup(true)
 
 	# Transform into AImgIO form
 	var frames := []
@@ -806,7 +866,6 @@ func export_animated(args: Dictionary) -> void:
 		frames.push_back(frame)
 
 	# Export and save GIF/APNG
-
 	if OS.has_feature("web"):
 		var file_data := await exporter.export_animation(
 			frames, project.fps, self, "_increase_export_progress", [export_dialog]
@@ -814,20 +873,38 @@ func export_animated(args: Dictionary) -> void:
 		JavaScriptBridge.download_buffer(file_data, args["export_paths"][0], exporter.mime_type)
 	else:
 		# Open the file for export
-		var file := FileAccess.open(args["export_paths"][0], FileAccess.WRITE)
-		if FileAccess.get_open_error() == OK:
-			var buffer_data := await exporter.export_animation(
-				frames, project.fps, self, "_increase_export_progress", [export_dialog], file
-			)
-			# In order to save memory, some exporters (like GIF) auto saves the data to file as
-			# soon as it is processed (usually, frame by frame). If the exporter does not have this
-			# feature, then the buffer_data will not be empty and we have to save it manually after
-			# all frames are processed.
-			if not buffer_data.is_empty():
-				file.store_buffer(buffer_data)
-			file.close()
-	export_dialog.toggle_export_progress_popup(false)
-	Global.notification_label("File(s) exported")
+		var export_paths: PackedStringArray = args["export_paths"]
+		if export_paths.is_empty():
+			if is_instance_valid(export_dialog):
+				export_dialog.toggle_export_progress_popup(false)
+			return false
+		var file := FileAccess.open(export_paths[0], FileAccess.WRITE)
+		var open_error := FileAccess.get_open_error()
+		if not is_instance_valid(file) or open_error != OK:
+			if is_instance_valid(export_dialog):
+				export_dialog.toggle_export_progress_popup(false)
+			if is_instance_valid(Global.error_dialog):
+				Global.popup_error(
+					(
+						tr("File failed to save. Error code %s (%s)")
+						% [open_error, error_string(open_error)]
+					)
+				)
+			return false
+		var buffer_data := await exporter.export_animation(
+			frames, project.fps, self, "_increase_export_progress", [export_dialog], file
+		)
+		# In order to save memory, some exporters (like GIF) auto saves the data to file as
+		# soon as it is processed (usually, frame by frame). If the exporter does not have this
+		# feature, then the buffer_data will not be empty and we have to save it manually after
+		# all frames are processed.
+		if not buffer_data.is_empty():
+			file.store_buffer(buffer_data)
+		file.flush()
+		file.close()
+	if is_instance_valid(export_dialog):
+		export_dialog.toggle_export_progress_popup(false)
+	return true
 
 
 func image_to_svg(source_image: Image) -> String:
@@ -835,45 +912,63 @@ func image_to_svg(source_image: Image) -> String:
 	var width := source_image.get_width()
 	var height := source_image.get_height()
 	var xmlns := "http://www.w3.org/2000/svg"
-
-	var xml := (
-		"""<!--Exported from Pixelorama, developed by Orama Interactive.-->
+	var parts := PackedStringArray()
+	(
+		parts
+		. append(
+			(
+				"""<!--Exported from Pixelorama, developed by Orama Interactive.-->
 <svg version= '%s'
 	width='%s' height='%s'
 	xmlns='%s'>
 """
-		% [svg_version, width, height, xmlns]
+				% [svg_version, width, height, xmlns]
+			)
+		)
 	)
 
-	for x in source_image.get_width():
-		for y in source_image.get_height():
+	for x in width:
+		for y in height:
 			var color := source_image.get_pixel(x, y)
 			if is_zero_approx(color.a):
 				continue
 			var rect := Rect2(x, y, 1, 1)
-			xml += (
-				"<rect x='%s' y='%s' width='%s' height='%s' fill='#%s' />\n"
-				% [rect.position.x, rect.position.y, rect.size.x, rect.size.y, color.to_html(false)]
+			parts.append(
+				(
+					"<rect x='%s' y='%s' width='%s' height='%s' fill='#%s' />\n"
+					% [
+						rect.position.x,
+						rect.position.y,
+						rect.size.x,
+						rect.size.y,
+						color.to_html(false)
+					]
+				)
 			)
 
-	xml += "</svg>"
-	return xml
+	parts.append("</svg>")
+	return "".join(parts)
 
 
 func _increase_export_progress(export_dialog: Node) -> void:
 	export_progress += export_progress_fraction
-	export_dialog.set_export_progress_bar(export_progress)
+	if is_instance_valid(export_dialog):
+		export_dialog.set_export_progress_bar(export_progress)
 
 
 func _scale_processed_images(
 	resize_amount: int, interpolation := Image.INTERPOLATE_NEAREST
 ) -> void:
+	if resize_amount == 100:
+		return
 	var resize_f := resize_amount / 100.0
 	for processed_image in processed_images:
-		if is_equal_approx(resize_amount, 1.0):
-			continue
 		var image := processed_image.image
-		image.resize(image.get_size().x * resize_f, image.get_size().y * resize_f, interpolation)
+		image.resize(
+			maxi(1, roundi(image.get_size().x * resize_f)),
+			maxi(1, roundi(image.get_size().y * resize_f)),
+			interpolation
+		)
 
 
 ## Returns the format string (.png, .jpg etc...). For formats added through extensions, a unique id

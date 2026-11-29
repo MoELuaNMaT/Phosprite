@@ -14,6 +14,8 @@ enum ActionMenuId { RENAME = 1, DUPLICATE, DELETE, EXPORT, REVEAL }
 
 const StoragePolicy := preload("res://src/PlatformServices/StoragePolicy.gd")
 const ProjectLibraryScript := preload("res://src/ProjectLibrary/ProjectLibrary.gd")
+const ProjectFactoryScript := preload("res://src/ProjectLibrary/ProjectFactory.gd")
+const INERTIAL_SCROLL_STOP_VELOCITY := 180.0
 const GestureResolverScript := preload("res://src/UI/ProjectGallery/ProjectCardGestureResolver.gd")
 const CARD_SCENE := preload("res://src/UI/ProjectGallery/ProjectGalleryCard.tscn")
 const Tokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
@@ -62,6 +64,8 @@ var _selection_status_label: Label
 var _batch_duplicate_button: Button
 var _batch_export_button: Button
 var _batch_delete_button: Button
+var _last_observed_scroll_y := 0.0
+var _scroll_velocity_px_per_sec := 0.0
 
 @onready var background := $Background as ColorRect
 @onready var top_bar := $Shell/TopBar as PanelContainer
@@ -125,6 +129,8 @@ func _ready() -> void:
 		rename_dialog.confirmed.connect(_on_rename_confirmed)
 	if not rename_dialog.canceled.is_connected(_on_rename_canceled):
 		rename_dialog.canceled.connect(_on_rename_canceled)
+	if not rename_edit.text_submitted.is_connected(_on_rename_text_submitted):
+		rename_edit.text_submitted.connect(_on_rename_text_submitted)
 	if not delete_dialog.confirmed.is_connected(_on_delete_confirmed):
 		delete_dialog.confirmed.connect(_on_delete_confirmed)
 	if not delete_dialog.canceled.is_connected(_on_delete_canceled):
@@ -410,14 +416,58 @@ func _configure_build_identity() -> void:
 	print("[PHOSPRITE-BUILD] iOS build %s / commit %s" % [run_number, commit])
 
 
-func _process(_delta: float) -> void:
+static func should_consume_tap_to_stop_scroll(velocity_px_per_sec: float) -> bool:
+	return absf(velocity_px_per_sec) >= INERTIAL_SCROLL_STOP_VELOCITY
+
+
+func _process(delta: float) -> void:
 	if not visible:
+		_scroll_velocity_px_per_sec = 0.0
 		return
+	if is_instance_valid(scroll_container):
+		var current_y := float(scroll_container.scroll_vertical)
+		if delta > 0.0001:
+			_scroll_velocity_px_per_sec = (current_y - _last_observed_scroll_y) / delta
+		_last_observed_scroll_y = current_y
+	if is_instance_valid(rename_dialog) and rename_dialog.visible:
+		_adjust_dialog_for_virtual_keyboard(rename_dialog)
 	var expected_columns := columns_for_viewport_size(_current_orientation_size())
 	var layout_width := _current_layout_width()
 	if expected_columns != _current_columns or absf(layout_width - _last_layout_width) > 0.5:
 		_update_layout()
 	_consume_gesture_actions(_gesture_resolver.poll(Time.get_ticks_msec()))
+
+
+static func dialog_position_above_virtual_keyboard(
+	viewport_size: Vector2i, dialog_size: Vector2i, keyboard_height_px: int, content_scale := 1.0
+) -> Vector2i:
+	var scale := maxf(content_scale, 0.01)
+	var keyboard_logical := roundi(float(maxi(keyboard_height_px, 0)) / scale)
+	var usable_height := maxi(viewport_size.y - keyboard_logical, dialog_size.y)
+	var pos_x := maxi((viewport_size.x - dialog_size.x) / 2, 0)
+	var pos_y := maxi((usable_height - dialog_size.y) / 2, 12)
+	if keyboard_logical > 0:
+		var max_y := maxi(viewport_size.y - keyboard_logical - dialog_size.y - 12, 8)
+		pos_y = mini(pos_y, max_y)
+	return Vector2i(pos_x, pos_y)
+
+
+func _adjust_dialog_for_virtual_keyboard(dialog: Window) -> void:
+	if not is_instance_valid(dialog):
+		return
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		return
+	var keyboard_height := DisplayServer.virtual_keyboard_get_height()
+	if keyboard_height <= 0:
+		return
+	var vp_size := Vector2i(get_viewport_rect().size)
+	if vp_size.x <= 0 or vp_size.y <= 0:
+		return
+	var root_window := get_window()
+	var scale := root_window.content_scale_factor if is_instance_valid(root_window) else 1.0
+	dialog.position = dialog_position_above_virtual_keyboard(
+		vp_size, dialog.size, keyboard_height, scale
+	)
 
 
 static func columns_for_viewport_size(viewport_size: Vector2) -> int:
@@ -608,7 +658,7 @@ func _rebuild_cards() -> void:
 		grid.add_child(card)
 		card.bind(entry)
 		var display_name := entry.path.get_file().get_basename()
-		if display_name.to_lower().begins_with("untitled_"):
+		if ProjectFactoryScript.is_generated_untitled_name(display_name):
 			untitled_number += 1
 			display_name = "%s %d" % [tr("Untitled"), untitled_number]
 		card.set_display_title(display_name)
@@ -846,6 +896,10 @@ func _replace_selected_path(old_path: String, new_path: String) -> void:
 
 
 func _on_card_pointer_down(path: String, position: Vector2, timestamp_msec: int) -> void:
+	if should_consume_tap_to_stop_scroll(_scroll_velocity_px_per_sec):
+		_scroll_velocity_px_per_sec = 0.0
+		_gesture_resolver.pointer_cancel(path)
+		return
 	_consume_gesture_actions(_gesture_resolver.pointer_down(path, position, timestamp_msec))
 
 
@@ -902,9 +956,17 @@ func _begin_rename(path: String) -> void:
 	_rename_source_path = path
 	rename_edit.text = path.get_file().get_basename()
 	rename_edit.select_all()
+	var dialog_width := mini(420, maxi(int(get_viewport_rect().size.x) - 24, 260))
 	Global.dialog_open(true)
-	rename_dialog.popup_centered(Vector2i(420, 150))
+	rename_dialog.popup_centered(Vector2i(dialog_width, 150))
+	_adjust_dialog_for_virtual_keyboard(rename_dialog)
 	rename_edit.grab_focus()
+
+
+func _on_rename_text_submitted(_new_text: String) -> void:
+	if rename_dialog.visible:
+		rename_dialog.hide()
+	_on_rename_confirmed()
 
 
 func _on_rename_confirmed() -> void:

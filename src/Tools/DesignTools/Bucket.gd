@@ -223,14 +223,66 @@ func draw_end(pos: Vector2i) -> void:
 
 func cancel_tool() -> void:
 	super()
+	var has_tilemap_undo := false
 	for data in _undo_data:
-		if data is not Image:
+		if data is CelTileMap and _undo_data[data] is Dictionary:
+			has_tilemap_undo = true
+			break
+	if has_tilemap_undo:
+		var temp_undo_redo := UndoRedo.new()
+		temp_undo_redo.create_action("Cancel Tool")
+		for data in _undo_data:
+			if data is CelTileMap and _undo_data[data] is Dictionary:
+				(data as CelTileMap).deserialize_undo_data(_undo_data[data], temp_undo_redo, true)
+		temp_undo_redo.commit_action(false)
+		temp_undo_redo.undo()
+		temp_undo_redo.free()
+
+	for data in _undo_data:
+		if data is not Image or _undo_data[data] is not Dictionary:
 			continue
-		var image_data = _undo_data[data]["data"]
-		data.set_data(
-			data.get_width(), data.get_height(), data.has_mipmaps(), data.get_format(), image_data
-		)
-	Global.canvas.sprite_changed_this_frame = true
+		var entry: Dictionary = _undo_data[data]
+		if entry.has("data"):
+			var img_w := int(entry.get("width", data.get_width()))
+			var img_h := int(entry.get("height", data.get_height()))
+			var img_mipmaps := bool(entry.get("mipmaps", data.has_mipmaps()))
+			data.set_data(img_w, img_h, img_mipmaps, data.get_format(), entry["data"])
+		if data is ImageExtended and data.is_indexed and is_instance_valid(data.indices_image):
+			_restore_indexed_image_data(data, entry)
+
+	_undo_data.clear()
+	_sample_masks.clear()
+	if is_instance_valid(Global.canvas):
+		Global.canvas.sprite_changed_this_frame = true
+		if Global.current_project != null:
+			Global.canvas.update_selected_cels_textures()
+		Global.canvas.queue_redraw()
+
+
+func _restore_indexed_image_data(image_ext: ImageExtended, entry: Dictionary) -> void:
+	var idx_img := image_ext.indices_image
+	if entry.has("indices_data"):
+		var idx_payload = entry["indices_data"]
+		if idx_payload is Dictionary and idx_payload.has("data"):
+			var iw := int(idx_payload.get("width", idx_img.get_width()))
+			var ih := int(idx_payload.get("height", idx_img.get_height()))
+			var im := bool(idx_payload.get("mipmaps", idx_img.has_mipmaps()))
+			idx_img.set_data(iw, ih, im, idx_img.get_format(), idx_payload["data"])
+		elif idx_payload is PackedByteArray:
+			idx_img.set_data(
+				idx_img.get_width(),
+				idx_img.get_height(),
+				idx_img.has_mipmaps(),
+				idx_img.get_format(),
+				idx_payload
+			)
+	elif _undo_data.has(idx_img) and _undo_data[idx_img] is Dictionary:
+		var idx_entry: Dictionary = _undo_data[idx_img]
+		if idx_entry.has("data"):
+			var iw := int(idx_entry.get("width", idx_img.get_width()))
+			var ih := int(idx_entry.get("height", idx_img.get_height()))
+			var im := bool(idx_entry.get("mipmaps", idx_img.has_mipmaps()))
+			idx_img.set_data(iw, ih, im, idx_img.get_format(), idx_entry["data"])
 
 
 func draw_tile(cell_coords: Vector2i, index: int, tilemap_cel: CelTileMap) -> void:

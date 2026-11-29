@@ -260,16 +260,22 @@ func get_opacity(frame_index := -1) -> float:
 ## This method is not destructive as it does NOT change the data of the image,
 ## it just returns a copy.
 func display_effects(cel: BaseCel, image_override: Image = null) -> Image:
-	var image := ImageExtended.new()
+	var image: Image
 	if is_instance_valid(image_override):
 		if image_override is ImageExtended:
-			image.is_indexed = image_override.is_indexed
-		image.copy_from_custom(image_override)
+			# Preserve ImageExtended static return compatibility for GroupLayer.blend_children
+			# while keeping is_indexed = false so display compositing never runs GPU indexed shaders.
+			var ext_image := ImageExtended.new()
+			ext_image.is_indexed = false
+			ext_image.copy_from(image_override)
+			image = ext_image
+		else:
+			image = Image.new()
+			image.copy_from(image_override)
 	else:
 		var cel_image := cel.get_image()
-		if cel_image is ImageExtended:
-			image.is_indexed = cel_image.is_indexed
-		image.copy_from_custom(cel_image)
+		image = Image.new()
+		image.copy_from(cel_image)
 	if not effects_enabled:
 		_apply_project_auto_outline(image)
 		return image

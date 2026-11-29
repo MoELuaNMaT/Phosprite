@@ -27,7 +27,7 @@ func _ready() -> void:
 	_touch_cancel_button.custom_minimum_size = Vector2(0, 44)
 	_touch_cancel_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_touch_cancel_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_touch_cancel_button.visible = false
+	_touch_cancel_button.visible = _ongoing_selection
 	_touch_cancel_button.pressed.connect(cancel_tool)
 	add_child(_touch_cancel_button)
 	_configure_sidebar_button(_touch_cancel_button)
@@ -39,6 +39,14 @@ func _exit_tree() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if (
+		event is InputEventMouse
+		and event.device == InputEvent.DEVICE_ID_EMULATION
+		and not event.has_meta(&"canvas_adapter_synthetic")
+		and Global.canvas != null
+		and Global.canvas.is_touch_adapter_enabled()
+	):
+		return
 	if _move:
 		return
 	if event is InputEventMouseMotion:
@@ -66,8 +74,8 @@ func draw_start(pos: Vector2i) -> void:
 		_ongoing_selection = true
 		_draw_points.append(pos)
 		_last_position = pos
-	if _ongoing_selection and is_instance_valid(_touch_cancel_button):
-		_touch_cancel_button.visible = true
+	if is_instance_valid(_touch_cancel_button):
+		_touch_cancel_button.visible = _ongoing_selection
 
 
 func draw_move(pos: Vector2i) -> void:
@@ -171,14 +179,16 @@ func _clear() -> void:
 	if _ongoing_selection:
 		_ongoing_selection = false
 		Tools.active_multi_state_tools -= 1
-	Global.canvas.previews_sprite.texture = null
+	if is_instance_valid(Global.canvas) and is_instance_valid(Global.canvas.previews_sprite):
+		Global.canvas.previews_sprite.texture = null
 	_draw_points.clear()
 	_ready_to_apply = false
 	_touch_last_tap_msec = -1
 	_touch_last_tap_screen = Vector2.ZERO
 	if is_instance_valid(_touch_cancel_button):
 		_touch_cancel_button.visible = false
-	Global.canvas.previews.queue_redraw()
+	if is_instance_valid(Global.canvas) and is_instance_valid(Global.canvas.previews):
+		Global.canvas.previews.queue_redraw()
 
 
 func _is_ios_touch_close_to_first_point() -> bool:

@@ -6,12 +6,18 @@ signal pointer_up(layer_index: int, position: Vector2, timestamp_msec: int)
 signal pointer_cancel(layer_index: int)
 signal context_requested(layer_index: int, position: Vector2)
 signal swipe_selection(layer_index: int)
+signal reorder_started(layer_index: int, position: Vector2)
+signal reorder_updated(layer_index: int, position: Vector2)
+signal reorder_finished(layer_index: int, position: Vector2)
+signal reorder_cancelled(layer_index: int)
 
 const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
 const PixelDraw := preload("res://src/UI/DesignSystem/PhospriteDraw.gd")
 const DRAG_CANCEL_DISTANCE := 24.0
 const SWIPE_DOWN_DISTANCE := 28.0
 const SWIPE_DOWN_DIRECTION_RATIO := 1.35
+const REORDER_HOLD_MSEC := 450
+const REORDER_SLOP_PX := 12.0
 const SYNTHETIC_MOUSE_SUPPRESSION_MSEC := 500
 const SELECTED_OUTLINE_COLOR := Color(0.36, 0.72, 1.0, 0.98)
 const SYNTHETIC_MOUSE_SUPPRESSION_DISTANCE := 32.0
@@ -22,8 +28,10 @@ var _project: Project
 var _layer: BaseLayer
 var _cel: BaseCel
 var _pointer_active := false
+var _reordering := false
 var _selection_outline_visible := false
 var _pointer_origin := Vector2.ZERO
+var _pointer_pressed_msec := -1
 var _last_touch_msec := -1
 var _last_touch_position := Vector2.ZERO
 
@@ -32,6 +40,8 @@ var _last_touch_position := Vector2.ZERO
 
 
 func _ready() -> void:
+	if DisplayServer.is_touchscreen_available() or OS.get_name() == "iOS":
+		mouse_filter = Control.MOUSE_FILTER_PASS
 	# Selection is drawn from Project.selected_cels, never the transient Button
 	# pressed state. Otherwise pressing a selected card briefly hides its frame.
 	toggle_mode = false
@@ -43,10 +53,25 @@ func _ready() -> void:
 	_refresh_stage4_visuals()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+		_cancel_active_gestures()
+
+
 func _exit_tree() -> void:
+	_cancel_active_gestures()
 	_disconnect_bound_data()
 	if Global.cel_switched.is_connected(_sync_selected):
 		Global.cel_switched.disconnect(_sync_selected)
+
+
+func apply_touch_scroll_filter(touch_enabled: bool) -> void:
+	if touch_enabled:
+		mouse_filter = Control.MOUSE_FILTER_PASS
+
+
+static func should_pass_touch_scroll() -> bool:
+	return DisplayServer.is_touchscreen_available() or OS.get_name() == "iOS"
 
 
 func setup(project: Project, new_layer_index: int, new_frame_index: int) -> void:
@@ -81,6 +106,19 @@ func _disconnect_bound_data() -> void:
 	_layer = null
 	_cel = null
 	_pointer_active = false
+	_reordering = false
+	_pointer_pressed_msec = -1
+
+
+func _cancel_active_gestures() -> void:
+	if _pointer_active:
+		_pointer_active = false
+		_pointer_pressed_msec = -1
+		pointer_cancel.emit(layer_index)
+	if _reordering:
+		_reordering = false
+		_pointer_pressed_msec = -1
+		reorder_cancelled.emit(layer_index)
 
 
 func _draw() -> void:
@@ -108,15 +146,20 @@ func _on_gui_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
 		_remember_touch(touch.position)
+		if touch.canceled:
+			_cancel_active_gestures()
+			return
 		if touch.pressed:
 			_begin_pointer(touch.position)
 		else:
-			_finish_pointer(touch.position)
+			if _finish_pointer(touch.position):
+				accept_event()
 		return
 	if event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		_remember_touch(drag.position)
-		_maybe_cancel_pointer(drag.position)
+		if _maybe_cancel_pointer(drag.position):
+			accept_event()
 		return
 	if event is InputEventMouseButton:
 		var mouse_button := event as InputEventMouseButton
@@ -134,12 +177,14 @@ func _on_gui_input(event: InputEvent) -> void:
 		if mouse_button.pressed:
 			_begin_pointer(mouse_button.position)
 		else:
-			_finish_pointer(mouse_button.position)
+			if _finish_pointer(mouse_button.position):
+				accept_event()
 		return
 	if event is InputEventMouseMotion:
 		var mouse_motion := event as InputEventMouseMotion
 		if (mouse_motion.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
-			_maybe_cancel_pointer(mouse_motion.position)
+			if _maybe_cancel_pointer(mouse_motion.position):
+				accept_event()
 
 
 func _remember_touch(local_position: Vector2) -> void:
@@ -149,33 +194,61 @@ func _remember_touch(local_position: Vector2) -> void:
 
 func _begin_pointer(local_position: Vector2) -> void:
 	_pointer_active = true
+	_reordering = false
 	_pointer_origin = local_position
-	pointer_down.emit(layer_index, _to_global_position(local_position), Time.get_ticks_msec())
+	_pointer_pressed_msec = Time.get_ticks_msec()
+	pointer_down.emit(layer_index, _to_global_position(local_position), _pointer_pressed_msec)
 
 
-func _finish_pointer(local_position: Vector2) -> void:
+func _finish_pointer(local_position: Vector2) -> bool:
+	if _reordering:
+		_reordering = false
+		_pointer_pressed_msec = -1
+		reorder_finished.emit(layer_index, _to_global_position(local_position))
+		return true
 	if not _pointer_active:
-		return
+		return false
 	_pointer_active = false
+	_pointer_pressed_msec = -1
 	pointer_up.emit(layer_index, _to_global_position(local_position), Time.get_ticks_msec())
+	return false
 
 
-func _maybe_cancel_pointer(local_position: Vector2) -> void:
+func _maybe_cancel_pointer(local_position: Vector2) -> bool:
+	if _reordering:
+		reorder_updated.emit(layer_index, _to_global_position(local_position))
+		return true
 	if not _pointer_active:
-		return
+		return false
 	var delta := local_position - _pointer_origin
-	if _is_downward_selection_swipe(delta):
+	var held_msec := (
+		Time.get_ticks_msec() - _pointer_pressed_msec if _pointer_pressed_msec >= 0 else 0
+	)
+	if _is_downward_selection_swipe(delta) and held_msec < REORDER_HOLD_MSEC:
 		_pointer_active = false
+		_pointer_pressed_msec = -1
 		pointer_cancel.emit(layer_index)
 		swipe_selection.emit(layer_index)
-		return
+		return true
+	if (
+		held_msec >= REORDER_HOLD_MSEC
+		and local_position.distance_to(_pointer_origin) > REORDER_SLOP_PX
+		and absf(delta.x) >= absf(delta.y)
+	):
+		_pointer_active = false
+		_reordering = true
+		pointer_cancel.emit(layer_index)
+		reorder_started.emit(layer_index, _to_global_position(local_position))
+		return true
 	if local_position.distance_to(_pointer_origin) <= DRAG_CANCEL_DISTANCE:
-		return
+		return false
 	# Keep a downward stroke eligible for multi-select until it reaches 28pt.
 	if delta.y > 0.0 and delta.y >= absf(delta.x) * SWIPE_DOWN_DIRECTION_RATIO:
-		return
+		return false
 	_pointer_active = false
+	_pointer_pressed_msec = -1
 	pointer_cancel.emit(layer_index)
+	return false
 
 
 static func _is_downward_selection_swipe(delta: Vector2) -> bool:

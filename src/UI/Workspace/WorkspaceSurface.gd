@@ -57,6 +57,7 @@ var _floating_snap_policy_enabled := false
 var _fixed_dock_zones: Dictionary = {}
 var _floating_anchors: Dictionary = {}
 var _floating_exclusions: Dictionary = {}
+var _suspended_floating_modules: Dictionary = {}
 
 
 func setup(module_manager: WorkspaceModuleManager, existing_dock_host: WorkspaceDockHost) -> bool:
@@ -66,6 +67,8 @@ func setup(module_manager: WorkspaceModuleManager, existing_dock_host: Workspace
 		return false
 	manager = module_manager
 	dock_host = existing_dock_host
+	if not dock_host.resized.is_connected(refresh_floating_bounds):
+		dock_host.resized.connect(refresh_floating_bounds)
 	_ensure_layers()
 	return true
 
@@ -90,21 +93,27 @@ func set_floating_exclusion_rect(key: StringName, rect: Rect2) -> void:
 		_floating_exclusions[key] = rect
 	else:
 		_floating_exclusions.erase(key)
-	if not rect.has_area() or not _is_ready():
+	if not _is_ready():
+		return
+	if not rect.has_area():
+		_restore_suspended_floating_modules()
 		return
 	# Repair existing/saved positions on UI3 activation. Other profiles are
 	# unaffected because their reservation is removed on deactivation.
+	_restore_suspended_floating_modules()
 	for module_id in _floating_rects.keys():
 		if get_module_placement(module_id) != Placement.FLOATING:
+			continue
+		if _suspended_floating_modules.has(module_id):
 			continue
 		var current := get_floating_rect(module_id)
 		if not current.has_area():
 			continue
-		var resolved := _constrain_floating_rect(module_id, current, false)
+		var resolved := _fits_floating_bounds(module_id, current)
 		if not resolved.has_area():
-			# A very small viewport cannot hold both minimum-size windows.
-			# Hide the conflicting floating module rather than cover the fixed strip.
-			park_module(module_id)
+			# A very small Split View viewport cannot hold both minimum-size windows.
+			# Temporarily suspend the floating module without persisting "none".
+			_suspend_floating_module(module_id, current)
 			continue
 		if resolved == current:
 			continue
@@ -143,19 +152,81 @@ func get_floating_bounds() -> Rect2:
 	return bounds
 
 
+func is_module_suspended(module_id: StringName) -> bool:
+	return _suspended_floating_modules.has(module_id)
+
+
+func _fits_floating_bounds(module_id: StringName, requested_rect: Rect2) -> Rect2:
+	if not requested_rect.has_area():
+		return Rect2()
+	var bounds := get_floating_bounds()
+	if not bounds.has_area():
+		return Rect2()
+	var definition := manager.get_definition(module_id) if manager != null else null
+	if (
+		definition != null
+		and (bounds.size.x < definition.minimum_size.x or bounds.size.y < definition.minimum_size.y)
+	):
+		return Rect2()
+	return _constrain_floating_rect(module_id, requested_rect, false)
+
+
+func _suspend_floating_module(module_id: StringName, fallback_rect: Rect2) -> void:
+	var module := manager.get_instance(module_id) if manager != null else null
+	var remembered := _last_floating_rects.get(module_id, fallback_rect) as Rect2
+	if not remembered.has_area():
+		remembered = fallback_rect
+	if not _suspended_floating_modules.has(module_id):
+		_suspended_floating_modules[module_id] = {
+			"rect": remembered,
+			"anchors": int(_floating_anchors.get(module_id, FloatingSnapEdge.NONE)),
+		}
+	_placements[module_id] = Placement.FLOATING
+	_floating_rects[module_id] = remembered
+	_last_floating_rects[module_id] = remembered
+	if module != null:
+		module.visible = false
+
+
+func _restore_suspended_floating_modules() -> void:
+	for module_id: StringName in _suspended_floating_modules.keys():
+		if get_module_placement(module_id) != Placement.FLOATING:
+			_suspended_floating_modules.erase(module_id)
+			continue
+		var saved := _suspended_floating_modules[module_id] as Dictionary
+		var remembered := saved.get("rect", get_floating_rect(module_id)) as Rect2
+		_floating_anchors[module_id] = int(saved.get("anchors", FloatingSnapEdge.NONE))
+		var anchored := _apply_saved_anchor(module_id, remembered)
+		var resolved := _fits_floating_bounds(module_id, anchored)
+		if not resolved.has_area():
+			continue
+		_suspended_floating_modules.erase(module_id)
+		var module := manager.get_instance(module_id)
+		if module != null:
+			module.visible = true
+		_apply_floating_rect(module_id, resolved)
+		_floating_rects[module_id] = resolved
+		_last_floating_rects[module_id] = remembered
+		_floating_anchors[module_id] = _detect_snap_edges(resolved)
+		module_floated.emit(module_id, resolved)
+
+
 func refresh_floating_bounds() -> void:
 	if not _is_ready():
 		return
+	_restore_suspended_floating_modules()
 	for module_id in _floating_rects.keys():
 		if get_module_placement(module_id) != Placement.FLOATING:
+			continue
+		if _suspended_floating_modules.has(module_id):
 			continue
 		var current := get_floating_rect(module_id)
 		if not current.has_area():
 			continue
 		var anchored := _apply_saved_anchor(module_id, current)
-		var rect := _constrain_floating_rect(module_id, anchored, false)
+		var rect := _fits_floating_bounds(module_id, anchored)
 		if not rect.has_area():
-			park_module(module_id)
+			_suspend_floating_module(module_id, current)
 			continue
 		if rect == current:
 			continue
@@ -170,6 +241,8 @@ func park_module(module_id: StringName) -> bool:
 	var module := manager.get_instance(module_id)
 	if module == null:
 		return false
+	_suspended_floating_modules.erase(module_id)
+	module.visible = true
 	var placement := get_module_placement(module_id)
 	if placement == Placement.COLLAPSED:
 		if is_peeking(module_id) and not end_peek(module_id):
@@ -248,7 +321,12 @@ func dock_module(
 	var previous_rect := get_floating_rect(module_id)
 	if previous_placement == Placement.FLOATING and previous_rect.has_area():
 		_last_floating_rects[module_id] = previous_rect
+	_suspended_floating_modules.erase(module_id)
 	var module := manager.get_instance(module_id)
+	if module != null:
+		module.visible = true
+		if module.is_content_collapsed():
+			module.set_content_collapsed(false)
 	if module != null and module.get_parent() == _floating_layer:
 		if not manager.unmount_module(module_id):
 			return false
@@ -284,6 +362,10 @@ func float_module(module_id: StringName, requested_rect: Rect2, context: Diction
 	var module := manager.create_module(module_id, context)
 	if module == null:
 		return false
+	_suspended_floating_modules.erase(module_id)
+	module.visible = true
+	if module.is_content_collapsed():
+		module.set_content_collapsed(false)
 	var old_dock := _capture_dock_state(module_id)
 	var current_zone := dock_host.layout.get_module_zone(module_id)
 	if current_zone != WorkspaceDockLayout.DockZone.NONE:
@@ -603,6 +685,10 @@ func clear_module_placement(module_id: StringName) -> bool:
 		return false
 	if _drag_module_id == module_id:
 		cancel_module_drag()
+	_suspended_floating_modules.erase(module_id)
+	var existing_module := manager.get_instance(module_id)
+	if existing_module != null:
+		existing_module.visible = true
 	var placement := get_module_placement(module_id)
 	if placement == Placement.NONE:
 		_placements.erase(module_id)

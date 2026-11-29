@@ -28,8 +28,8 @@ func test_p3_g_native_bridge_contract_and_security_scope() -> void:
 	)
 	check_has(
 		native_src,
-		"configuration.selectionLimit = 0",
-		"P3-G Photos picker must allow native multi-selection",
+		"configuration.selectionLimit = 16",
+		"P3-G Photos picker must allow bounded multi-selection without risking Jetsam OOM",
 	)
 	check_has(
 		native_src,
@@ -62,12 +62,22 @@ func test_p3_g_native_bridge_contract_and_security_scope() -> void:
 	check_has(
 		native_src,
 		"scene:openURLContexts:",
-		"warm scene Open In must be captured on iOS 14+",
+		"warm scene Open In must be captured on iOS 16+",
 	)
 	check_has(
 		native_src,
 		"scene:willConnectToSession:options:",
 		"cold-launch document URLs must be captured before Godot startup finishes",
+	)
+	check_has(
+		native_src,
+		"UISceneWillConnectNotification",
+		"SwiftUI WindowGroup scene delegate must be hooked on scene connection",
+	)
+	check_has(
+		native_src,
+		"method_exchangeImplementations",
+		"existing delegate Open-In selectors must be swizzled rather than silently skipped",
 	)
 	check_has(
 		native_src,
@@ -146,8 +156,8 @@ func test_p3_g_ios_document_types_and_files_visibility_contract() -> void:
 	)
 	check_has(
 		presets,
-		'application/min_ios_version="14.0"',
-		"P3-G native APIs are locked to the existing iOS 14 minimum",
+		'application/min_ios_version="16.0"',
+		"iOS export preset must align to the iOS 16.0 plugin deployment target",
 	)
 
 

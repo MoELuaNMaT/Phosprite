@@ -216,16 +216,105 @@ func _on_overflow_pressed() -> void:
 	if not overflow_button.visible:
 		return
 	var content_size := overflow_content.get_combined_minimum_size()
+	var panel_min := overflow_panel.get_contents_minimum_size()
 	var popup_width := clampf(
-		content_size.x + 12.0, OVERFLOW_POPUP_MIN_WIDTH, OVERFLOW_POPUP_MAX_WIDTH
+		maxf(panel_min.x, content_size.x + 12.0), OVERFLOW_POPUP_MIN_WIDTH, OVERFLOW_POPUP_MAX_WIDTH
 	)
-	var popup_height := maxf(44.0, content_size.y + 12.0)
-	overflow_panel.size = Vector2i(ceili(popup_width), ceili(popup_height))
-	var popup_position := (
-		overflow_button.global_position
-		+ Vector2(overflow_button.size.x - popup_width, overflow_button.size.y)
+	var popup_height := maxf(44.0, maxf(panel_min.y, content_size.y + 12.0))
+	var desired_size := Vector2i(ceili(popup_width), ceili(popup_height))
+	var safe_bounds := resolve_control_safe_bounds(self)
+	var clamped_rect := clamp_anchored_popup_rect(
+		overflow_button.get_global_rect(), desired_size, safe_bounds, true
 	)
-	overflow_panel.popup_on_parent(Rect2i(Vector2i(popup_position.round()), overflow_panel.size))
+	overflow_panel.popup_on_parent(clamped_rect)
+	overflow_panel.position = clamped_rect.position
+	overflow_panel.size = clamped_rect.size
+
+
+static func resolve_control_safe_bounds(control: Control) -> Rect2:
+	var viewport_rect := (
+		control.get_viewport_rect()
+		if is_instance_valid(control) and control.is_inside_tree()
+		else Rect2(0.0, 0.0, 1024.0, 768.0)
+	)
+	if DisplayServer.get_name() == "headless":
+		return viewport_rect
+	var raw_safe := DisplayServer.get_display_safe_area()
+	if raw_safe.size.x <= 0 or raw_safe.size.y <= 0:
+		return viewport_rect
+	var win := control.get_window() if is_instance_valid(control) else null
+	var scale_factor := maxf(0.01, win.content_scale_factor) if is_instance_valid(win) else 1.0
+	var is_mobile := OS.has_feature("mobile") or OS.get_name() == "iOS"
+	var is_fullscreen := (
+		is_instance_valid(win)
+		and (win.mode == Window.MODE_FULLSCREEN or win.mode == Window.MODE_EXCLUSIVE_FULLSCREEN)
+	)
+	if not is_mobile and not is_fullscreen:
+		return viewport_rect
+	var safe_rect := Rect2(
+		Vector2(raw_safe.position) / scale_factor,
+		Vector2(raw_safe.size) / scale_factor,
+	)
+	var clipped := viewport_rect.intersection(safe_rect)
+	if clipped.size.x >= 64.0 and clipped.size.y >= 64.0:
+		return clipped
+	return viewport_rect
+
+
+static func clamp_anchored_popup_rect(
+	anchor_rect: Rect2, popup_size: Vector2i, safe_bounds: Rect2, align_right := true
+) -> Rect2i:
+	var margin := 8.0 if (safe_bounds.size.x > 32.0 and safe_bounds.size.y > 32.0) else 0.0
+	var usable := safe_bounds.grow(-margin)
+	var w := clampi(maxi(1, popup_size.x), 1, maxi(1, floori(usable.size.x)))
+	var h := clampi(maxi(1, popup_size.y), 1, maxi(1, floori(usable.size.y)))
+	var raw_x := anchor_rect.end.x - float(w) if align_right else anchor_rect.position.x
+	var clamped_x := clampf(
+		raw_x, usable.position.x, maxf(usable.position.x, usable.end.x - float(w))
+	)
+	var below_y := anchor_rect.end.y
+	var above_y := anchor_rect.position.y - float(h)
+	var clamped_y := below_y
+	if below_y + float(h) <= usable.end.y:
+		clamped_y = maxf(usable.position.y, below_y)
+	elif above_y >= usable.position.y:
+		clamped_y = above_y
+	else:
+		var room_above := anchor_rect.position.y - usable.position.y
+		var room_below := usable.end.y - anchor_rect.end.y
+		var preferred_y := above_y if room_above > room_below else below_y
+		clamped_y = clampf(
+			preferred_y, usable.position.y, maxf(usable.position.y, usable.end.y - float(h))
+		)
+	return Rect2i(Vector2i(roundi(clamped_x), roundi(clamped_y)), Vector2i(w, h))
+
+
+static func compute_timeline_settings_rect(
+	host: Control, fallback_anchor: Control, settings_popup: Popup
+) -> Rect2i:
+	var anchor := fallback_anchor
+	if is_instance_valid(anchor) and anchor.get_parent() != null:
+		var settings_btn := (
+			anchor.get_parent().get_node_or_null("TimelineSettingsButton") as Control
+		)
+		if is_instance_valid(settings_btn):
+			anchor = settings_btn
+	var content := (
+		settings_popup.get_child(0) as Control if settings_popup.get_child_count() > 0 else null
+	)
+	var min_sz := (
+		content.get_combined_minimum_size() if is_instance_valid(content) else Vector2.ZERO
+	)
+	var desired := Vector2i(
+		maxi(settings_popup.size.x, ceili(min_sz.x)),
+		maxi(settings_popup.size.y, ceili(min_sz.y)),
+	)
+	var anchor_rect := (
+		anchor.get_global_rect()
+		if is_instance_valid(anchor)
+		else Rect2(host.global_position, Vector2.ONE)
+	)
+	return clamp_anchored_popup_rect(anchor_rect, desired, resolve_control_safe_bounds(host), true)
 
 
 func _on_project_switched() -> void:

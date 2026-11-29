@@ -11,6 +11,9 @@ enum FingerPolicy { UNRESTRICTED, FINGER_NAVIGATION_ONLY, PENCIL_PRIORITY }
 
 const COLOR_SAMPLING := preload("res://src/Tools/UtilityTools/ColorSampling.gd")
 const LONG_PRESS_COLOR_INDICATOR := preload("res://src/UI/Canvas/LongPressColorIndicator.gd")
+const TOUCH_TRANSFORM_HANDLE_ROUTER := preload(
+	"res://src/InputAdapter/TouchTransformHandleRouter.gd"
+)
 const POINTER_IDENTITY_SINGLETON := &"PhospritePointerIdentity"
 const CANVAS_TOUCH_BLOCKER_GROUP := &"CanvasTouchBlockers"
 const PREFERENCE_SECTION := "preferences"
@@ -24,7 +27,27 @@ const FINGER_LONG_PRESS_CANCEL_SECONDS := 0.2
 const LONG_PRESS_INDICATOR_CANVAS_LAYER := 100
 const TWO_FINGER_TAP_MAX_MS := 450
 const TWO_FINGER_TAP_SLOP_PX := 24.0
+const THREE_FINGER_TAP_MAX_MS := 450
+const THREE_FINGER_TAP_SLOP_PX := 24.0
+const NAVIGATION_TAP_BREAKOUT_PX := 8.0
 const PENCIL_COOLDOWN_MSEC := 500
+const IMMEDIATE_FINGER_TOOLS: Array[StringName] = [
+	&"ColorPicker",
+	&"Pan",
+	&"Zoom",
+	&"Move",
+	&"Crop",
+	&"CropTool",
+	&"Eraser",
+	&"RectSelect",
+	&"EllipseSelect",
+	&"PolygonSelect",
+	&"Lasso",
+	&"MagicWand",
+	&"ColorSelect",
+	&"PaintSelect",
+	&"3DShapeEdit",
+]
 
 # P1-C2 uses small acquisition-only dead zones. Once a degree of freedom activates,
 # navigation is direct from the fixed pair baseline: no inertia, no smoothing tween
@@ -36,6 +59,7 @@ static var _touch_color_sampler_requested := false
 static var _shared_pencil_touch_id := -1
 static var _shared_last_pencil_msec := -1
 static var _shared_touch_meta: Dictionary = {}
+static var _shared_pointer_identity_bridge_override: Object
 
 var _touches: Dictionary = {}
 var _content_touch_id := -1
@@ -51,10 +75,19 @@ var _navigation_anchor_canvas := Vector2.ZERO
 var _navigation_camera_baseline_valid := false
 var _navigation_pan_active := false
 var _navigation_pinch_active := false
+var _navigation_soft_tap_breakout := false
 var _two_finger_tap_ids := PackedInt32Array()
 var _two_finger_tap_released_ids := PackedInt32Array()
 var _two_finger_tap_started_ms := 0
 var _two_finger_tap_valid := false
+var _three_finger_tap_ids := PackedInt32Array()
+var _three_finger_tap_released_ids := PackedInt32Array()
+var _three_finger_tap_started_ms := 0
+var _three_finger_tap_valid := false
+var _chord_max_direct_touches := 0
+var _chord_navigation_moved := false
+var _chord_had_active_content := false
+var _clock_override_ms := -1
 # Kept as pair-begin snapshots for P1-C1 compatibility/debugging. C2 never accumulates from them.
 var _last_navigation_centroid := Vector2.ZERO
 var _last_navigation_distance := 0.0
@@ -62,6 +95,7 @@ var _finger_policy := DEFAULT_FINGER_POLICY
 var _initialized := false
 var _long_press_indicator_layer: CanvasLayer
 var _long_press_indicator: Node2D
+var _pointer_identity_bridge_override: Object
 
 
 static func request_touch_color_sample() -> void:
@@ -81,116 +115,26 @@ static func is_in_pencil_cooldown(now_msec: int, cooldown_msec: int = PENCIL_COO
 
 
 static func peek_touch_pointer_info(touch_id: int) -> Dictionary:
+	var bridge: Object = null
+	if is_instance_valid(_shared_pointer_identity_bridge_override):
+		bridge = _shared_pointer_identity_bridge_override
+	elif Engine.has_singleton(POINTER_IDENTITY_SINGLETON):
+		bridge = Engine.get_singleton(POINTER_IDENTITY_SINGLETON)
+	if bridge != null and bridge.has_method(&"peek_begin_info"):
+		var result: Variant = bridge.call(&"peek_begin_info", touch_id)
+		if result is Dictionary and not (result as Dictionary).is_empty():
+			var live_info := (result as Dictionary).duplicate()
+			_shared_touch_meta[touch_id] = live_info.duplicate()
+			if int(live_info.get("kind", PointerKind.UNKNOWN)) == PointerKind.PENCIL:
+				_shared_pencil_touch_id = touch_id
+				_shared_last_pencil_msec = Time.get_ticks_msec()
+			elif _shared_pencil_touch_id == touch_id:
+				_shared_pencil_touch_id = -1
+				_shared_last_pencil_msec = Time.get_ticks_msec()
+			return live_info
 	if _shared_touch_meta.has(touch_id):
 		return (_shared_touch_meta[touch_id] as Dictionary).duplicate()
-	if Engine.has_singleton(POINTER_IDENTITY_SINGLETON):
-		var bridge := Engine.get_singleton(POINTER_IDENTITY_SINGLETON)
-		if bridge.has_method(&"peek_begin_info"):
-			var result: Variant = bridge.call(&"peek_begin_info", touch_id)
-			if result is Dictionary:
-				return result as Dictionary
 	return {}
-
-
-func initialize() -> void:
-	if _initialized:
-		return
-	_initialized = true
-	_finger_policy = int(
-		Global.config_cache.get_value(PREFERENCE_SECTION, FINGER_POLICY_KEY, DEFAULT_FINGER_POLICY)
-	)
-	if _finger_policy < FingerPolicy.UNRESTRICTED or _finger_policy > FingerPolicy.PENCIL_PRIORITY:
-		_finger_policy = DEFAULT_FINGER_POLICY
-
-
-func is_enabled() -> bool:
-	return OS.get_name() == "iOS"
-
-
-func handle_event(canvas: Node2D, event: InputEvent) -> bool:
-	if not is_enabled():
-		return false
-	if not _initialized:
-		initialize()
-
-	if event is InputEventScreenTouch:
-		_handle_touch(canvas, event as InputEventScreenTouch)
-		return true
-	if event is InputEventScreenDrag:
-		_handle_drag(canvas, event as InputEventScreenDrag)
-		return true
-	if event is InputEventGesture:
-		# iPad navigation is derived from raw ScreenTouch/ScreenDrag. Do not let an
-		# additional gesture event cancel an active tool, double-navigate or move the cursor.
-		return true
-	if event is InputEventMouseButton or event is InputEventMouseMotion:
-		# Godot marks touch-generated mouse events with DEVICE_ID_EMULATION (-1).
-		# Filter them only on the Canvas path; GUI Controls keep the global setting.
-		return _is_emulated_touch_mouse(event)
-	return false
-
-
-func install_preferences_ui(scene_root: Node) -> void:
-	if not is_enabled() or not is_instance_valid(scene_root):
-		return
-	var preferences_dialog := scene_root.find_child("PreferencesDialog", true, false)
-	if not is_instance_valid(preferences_dialog):
-		return
-	var options := preferences_dialog.find_child("ToolOptions", true, false) as GridContainer
-	if not is_instance_valid(options):
-		return
-	_install_finger_policy_preference(options)
-
-
-func _install_finger_policy_preference(options: GridContainer) -> void:
-	if options.has_node("FingerPolicyLabel"):
-		return
-
-	var label := Label.new()
-	label.name = "FingerPolicyLabel"
-	label.text = "Finger input mode"
-	label.tooltip_text = "Controls whether direct touch can edit the canvas when using iPad."
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-
-	# Preferences uses a three-column grid after it inserts restore buttons. This spacer keeps
-	# the input preference aligned while persisting through the same config cache as other prefs.
-	var spacer := Control.new()
-	spacer.name = "FingerPolicySpacer"
-
-	var option := OptionButton.new()
-	option.name = "FingerPolicyOptionButton"
-	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	option.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	option.tooltip_text = (
-		"Unrestricted allows direct touch editing. Navigation only reserves fingers for canvas "
-		+ "navigation. Pencil priority allows finger editing while Pencil is idle. While Pencil "
-		+ "owns the canvas, direct touches are ignored until they are released."
-	)
-	option.add_item("Unrestricted", FingerPolicy.UNRESTRICTED)
-	option.add_item("Finger navigation only", FingerPolicy.FINGER_NAVIGATION_ONLY)
-	option.add_item("Pencil priority", FingerPolicy.PENCIL_PRIORITY)
-	option.select(option.get_item_index(_finger_policy))
-	option.item_selected.connect(_on_finger_policy_selected.bind(option))
-
-	options.add_child(label)
-	options.add_child(spacer)
-	options.add_child(option)
-
-
-func reset(canvas: Node2D) -> void:
-	if _content_touch_id != -1:
-		_cancel_active_tool()
-	_content_touch_id = -1
-	_pencil_touch_id = -1
-	_touch_color_sampler_requested = false
-	_touches.clear()
-	_clear_navigation()
-	_clear_two_finger_tap_candidate()
-	_clear_pointer_identity_pending()
-	_dismiss_long_press_indicator()
-	if is_instance_valid(canvas):
-		canvas.set_adapter_tool_preview_active(false)
-		canvas.queue_redraw()
 
 
 static func direct_content_allowed(policy: int, pencil_active: bool) -> bool:
@@ -218,9 +162,9 @@ static func direct_content_navigation_takeover_allowed(
 
 
 static func should_defer_finger_content_for_long_press(primary_tool_name: StringName) -> bool:
-	# A selected Color Picker must remain a normal immediate Tap/Drag tool. Other Primary
-	# tools defer only the first direct-touch stroke until tap/drag/long-press is disambiguated.
-	return primary_tool_name != &"ColorPicker"
+	# Non-coloring interaction tools (Color Picker, Pan/Zoom/Move/Crop, Eraser and Selection tools)
+	# begin immediately; painting, fill, gradient, shape and text tools defer for long-press pick.
+	return primary_tool_name not in IMMEDIATE_FINGER_TOOLS
 
 
 static func long_press_motion_exceeds_slop(origin: Vector2, current: Vector2) -> bool:
@@ -233,6 +177,26 @@ static func two_finger_tap_motion_within_slop(origin: Vector2, current: Vector2)
 
 static func two_finger_tap_within_duration(started_ms: int, ended_ms: int) -> bool:
 	return ended_ms >= started_ms and ended_ms - started_ms <= TWO_FINGER_TAP_MAX_MS
+
+
+static func three_finger_tap_motion_within_slop(origin: Vector2, current: Vector2) -> bool:
+	return origin.distance_to(current) <= THREE_FINGER_TAP_SLOP_PX
+
+
+static func three_finger_tap_within_duration(started_ms: int, ended_ms: int) -> bool:
+	return ended_ms >= started_ms and ended_ms - started_ms <= THREE_FINGER_TAP_MAX_MS
+
+
+static func navigation_tap_breakout_exceeded(
+	baseline_centroid: Vector2,
+	current_centroid: Vector2,
+	baseline_distance: float,
+	current_distance: float
+) -> bool:
+	return (
+		baseline_centroid.distance_to(current_centroid) >= NAVIGATION_TAP_BREAKOUT_PX
+		or absf(current_distance - baseline_distance) >= NAVIGATION_TAP_BREAKOUT_PX
+	)
 
 
 static func navigation_pair_geometry(
@@ -306,7 +270,129 @@ static func viewport_position_inside_size(
 	return Rect2(Vector2.ZERO, viewport_size).has_point(viewport_position)
 
 
-func _viewport_position_inside_main_viewport(viewport_position: Vector2) -> bool:
+static func screen_position_inside_rect(screen_position: Vector2, viewport_rect: Rect2) -> bool:
+	return viewport_rect.has_point(screen_position)
+
+
+func initialize() -> void:
+	if _initialized:
+		return
+	_initialized = true
+	_finger_policy = int(
+		Global.config_cache.get_value(PREFERENCE_SECTION, FINGER_POLICY_KEY, DEFAULT_FINGER_POLICY)
+	)
+	if _finger_policy < FingerPolicy.UNRESTRICTED or _finger_policy > FingerPolicy.PENCIL_PRIORITY:
+		_finger_policy = DEFAULT_FINGER_POLICY
+
+
+func is_enabled() -> bool:
+	return OS.get_name() == "iOS"
+
+
+func handle_event(canvas: Node2D, event: InputEvent) -> bool:
+	if not is_enabled():
+		return false
+	if not _initialized:
+		initialize()
+
+	if event is InputEventScreenTouch:
+		_handle_touch(canvas, event as InputEventScreenTouch)
+		return true
+	if event is InputEventScreenDrag:
+		_handle_drag(canvas, event as InputEventScreenDrag)
+		return true
+	if event is InputEventGesture:
+		# iPad navigation is derived from raw ScreenTouch/ScreenDrag. Do not let an
+		# additional gesture event cancel an active tool, double-navigate or move the cursor.
+		return true
+	if event is InputEventMouseButton or event is InputEventMouseMotion:
+		# Godot marks touch-generated mouse events with DEVICE_ID_EMULATION (-1).
+		# Filter them only on the Canvas path; GUI Controls keep the global setting.
+		return _is_emulated_touch_mouse(event)
+	return false
+
+
+func install_preferences_ui(scene_root: Node) -> void:
+	if not is_enabled() or not is_instance_valid(scene_root):
+		return
+	var preferences_dialog := scene_root.find_child("PreferencesDialog", true, false)
+	if not is_instance_valid(preferences_dialog):
+		return
+	var options := preferences_dialog.find_child("ToolOptions", true, false) as GridContainer
+	if not is_instance_valid(options):
+		return
+	_install_finger_policy_preference(options)
+
+
+func reset(canvas: Node2D) -> void:
+	if _content_touch_id != -1:
+		_cancel_active_tool()
+		_refresh_canceled_canvas(canvas)
+	_content_touch_id = -1
+	_pencil_touch_id = -1
+	if _shared_pencil_touch_id != -1:
+		_shared_last_pencil_msec = _now_ms()
+	_shared_pencil_touch_id = -1
+	_shared_touch_meta.clear()
+	_touch_color_sampler_requested = false
+	_touches.clear()
+	_reset_chord_state()
+	_clear_navigation()
+	_clear_two_finger_tap_candidate()
+	_clear_three_finger_tap_candidate()
+	_clear_pointer_identity_pending()
+	_dismiss_long_press_indicator()
+	if is_instance_valid(canvas):
+		canvas.set_adapter_tool_preview_active(false)
+		canvas.queue_redraw()
+
+
+func _now_ms() -> int:
+	return _clock_override_ms if _clock_override_ms >= 0 else Time.get_ticks_msec()
+
+
+func _reset_chord_state() -> void:
+	_chord_max_direct_touches = 0
+	_chord_navigation_moved = false
+	_chord_had_active_content = false
+
+
+func _install_finger_policy_preference(options: GridContainer) -> void:
+	if options.has_node("FingerPolicyLabel"):
+		return
+
+	var label := Label.new()
+	label.name = "FingerPolicyLabel"
+	label.text = "Finger input mode"
+	label.tooltip_text = "Controls whether direct touch can edit the canvas when using iPad."
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	# Preferences uses a three-column grid after it inserts restore buttons. This spacer keeps
+	# the input preference aligned while persisting through the same config cache as other prefs.
+	var spacer := Control.new()
+	spacer.name = "FingerPolicySpacer"
+
+	var option := OptionButton.new()
+	option.name = "FingerPolicyOptionButton"
+	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	option.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	option.tooltip_text = (
+		"Unrestricted allows direct touch editing. Navigation only reserves fingers for canvas "
+		+ "navigation. Pencil priority allows finger editing while Pencil is idle. While Pencil "
+		+ "owns the canvas, direct touches are ignored until they are released."
+	)
+	option.add_item("Unrestricted", FingerPolicy.UNRESTRICTED)
+	option.add_item("Finger navigation only", FingerPolicy.FINGER_NAVIGATION_ONLY)
+	option.add_item("Pencil priority", FingerPolicy.PENCIL_PRIORITY)
+	option.select(option.get_item_index(_finger_policy))
+	option.item_selected.connect(_on_finger_policy_selected.bind(option))
+
+	options.add_child(label)
+	options.add_child(spacer)
+	options.add_child(option)
+
+
+func _screen_position_inside_main_viewport(viewport_position: Vector2) -> bool:
 	if not is_instance_valid(Global.main_viewport):
 		return false
 	if not Global.main_viewport.is_visible_in_tree():
@@ -329,14 +415,72 @@ func _viewport_position_inside_main_viewport(viewport_position: Vector2) -> bool
 	return viewport_position_inside_size(viewport_position, Global.main_viewport.size)
 
 
+func _hits_active_transform_handle(canvas: Node2D, viewport_position: Vector2) -> bool:
+	return TOUCH_TRANSFORM_HANDLE_ROUTER.hits_transform_handle(canvas, viewport_position)
+
+
+func _has_active_transform_handle(canvas: Node2D) -> bool:
+	if not is_instance_valid(canvas) or not is_instance_valid(canvas.selection):
+		return false
+	var handles = canvas.selection.transformation_handles
+	return is_instance_valid(handles) and is_instance_valid(handles.active_handle)
+
+
+func _viewport_position_inside_document(canvas: Node2D, viewport_position: Vector2) -> bool:
+	if Global.current_project == null:
+		return true
+	var canvas_position := (
+		canvas.get_global_transform_with_canvas().affine_inverse() * viewport_position
+	)
+	return Tools.is_position_inside_document(Vector2i(canvas_position.floor()))
+
+
 func _viewport_position_can_start_primary_tool(canvas: Node2D, viewport_position: Vector2) -> bool:
+	if _hits_active_transform_handle(canvas, viewport_position):
+		return true
 	var canvas_position := (
 		canvas.get_global_transform_with_canvas().affine_inverse() * viewport_position
 	)
 	return Tools.can_start_tool_at(Vector2i(canvas_position.floor()), MOUSE_BUTTON_LEFT)
 
 
+func _viewport_position_allows_active_tool_motion(
+	canvas: Node2D, viewport_position: Vector2
+) -> bool:
+	var active_slot := Tools.active_button if Tools.active_button != -1 else MOUSE_BUTTON_LEFT
+	if Tools.tool_allows_outside_document(active_slot):
+		return true
+	return _viewport_position_inside_document(canvas, viewport_position)
+
+
+func _is_touch_canceled(event: InputEventScreenTouch) -> bool:
+	if event.pressed and not event.canceled:
+		return false
+	var native_canceled := _consume_native_canceled_touch(event.index)
+	return (
+		event.canceled
+		or (not event.pressed and event.position == Vector2(-1, -1))
+		or native_canceled
+	)
+
+
+func _release_shared_pointer_meta(touch_id: int) -> void:
+	_shared_touch_meta.erase(touch_id)
+	if _shared_pencil_touch_id == touch_id:
+		_shared_pencil_touch_id = -1
+		_shared_last_pencil_msec = _now_ms()
+
+
 func _handle_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
+	if not event.pressed:
+		# Always purge shared pointer metadata before checking _touches so UI contacts
+		# that started outside the Main Canvas viewport never leak _shared_pencil_touch_id.
+		_release_shared_pointer_meta(event.index)
+	if _is_touch_canceled(event):
+		_release_shared_pointer_meta(event.index)
+		var all_cleared := _consume_native_all_touches_cleared()
+		_cancel_touch(canvas, event.index, all_cleared)
+		return
 	if event.pressed:
 		_begin_touch(canvas, event)
 	else:
@@ -355,8 +499,10 @@ func _begin_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 		and canvas.selection.is_selection_menu_point(event.position)
 	):
 		return
-	if not _viewport_position_inside_main_viewport(event.position):
+	if not _screen_position_inside_main_viewport(event.position):
 		return
+	if _touches.is_empty():
+		_reset_chord_state()
 	var kind := int(info.get("kind", PointerKind.UNKNOWN))
 	if kind == PointerKind.UNKNOWN:
 		# The production iOS build supplies formal UITouch.type identity. Keeping
@@ -369,12 +515,13 @@ func _begin_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 		"previous_position": event.position,
 		"suppressed": false,
 		"content_pending": false,
+		"content_started": false,
 		"long_press_pick": false,
 		"direct_color_pick": false,
 		"color_pick_mode": COLOR_SAMPLING.TOP_COLOR,
 		"one_shot_color_pick": false,
 		"content_origin": event.position,
-		"touch_started_ms": Time.get_ticks_msec(),
+		"touch_started_ms": _now_ms(),
 		"generation": _touch_generation,
 	}
 	_touches[event.index] = state
@@ -385,6 +532,8 @@ func _begin_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 		canvas.set_adapter_tool_preview_active(false)
 
 	if kind == PointerKind.PENCIL:
+		_clear_two_finger_tap_candidate()
+		_clear_three_finger_tap_candidate()
 		if not _viewport_position_can_start_primary_tool(canvas, event.position):
 			return
 		_begin_pencil_ownership(canvas, event.index)
@@ -400,10 +549,15 @@ func _begin_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 		_touches[event.index] = state
 		return
 
+	_chord_max_direct_touches = maxi(_chord_max_direct_touches, _eligible_direct_touch_ids().size())
+	if _chord_max_direct_touches > 3:
+		_clear_three_finger_tap_candidate()
+
 	# Once a navigation pair owns the canvas, additional fingers stay unowned. They may
 	# become a replacement member only after one of the active pair members is released.
 	if _navigation_ids.size() == 2:
 		_two_finger_tap_valid = false
+		_try_begin_three_finger_tap_candidate()
 		return
 
 	if _content_touch_id != -1:
@@ -418,13 +572,18 @@ func _begin_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 	# navigation instead of letting that second contact unexpectedly start a stroke.
 	if _eligible_direct_touch_ids().size() >= 2:
 		_try_begin_navigation()
+		if _eligible_direct_touch_ids().size() == 3:
+			_two_finger_tap_valid = false
+			_try_begin_three_finger_tap_candidate()
 		return
 
 	if direct_content_allowed(_finger_policy, false):
 		if not _viewport_position_can_start_primary_tool(canvas, event.position):
 			_try_begin_navigation()
 			return
-		if _touch_color_sampler_requested:
+		if _hits_active_transform_handle(canvas, event.position):
+			_start_content(canvas, event.index, event.position)
+		elif _touch_color_sampler_requested:
 			_start_direct_color_pick(
 				canvas, event.index, event.position, COLOR_SAMPLING.TOP_COLOR, true
 			)
@@ -440,24 +599,94 @@ func _begin_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 		_try_begin_navigation()
 
 
+func _release_shared_touch_tracking(touch_id: int) -> void:
+	_release_shared_pointer_meta(touch_id)
+	if _pencil_touch_id == touch_id:
+		_pencil_touch_id = -1
+
+
+func _refresh_canceled_canvas(canvas: Node2D) -> void:
+	if is_instance_valid(Global.canvas):
+		if Global.current_project != null:
+			Global.canvas.update_selected_cels_textures()
+		Global.canvas.queue_redraw()
+	if is_instance_valid(canvas) and canvas != Global.canvas:
+		if Global.current_project != null and canvas.has_method(&"update_selected_cels_textures"):
+			canvas.call(&"update_selected_cels_textures")
+		canvas.queue_redraw()
+
+
+func _cancel_single_touch(canvas: Node2D, touch_id: int) -> void:
+	if touch_id in _two_finger_tap_ids:
+		_clear_two_finger_tap_candidate()
+	if touch_id in _three_finger_tap_ids:
+		_clear_three_finger_tap_candidate()
+	var state: Dictionary = _touches.get(touch_id, {})
+	if _content_touch_id == touch_id:
+		if bool(state.get("content_pending", false)):
+			# Silently discard pending palm/finger touch without synthesizing a tap stroke.
+			_cancel_long_press_indicator()
+			_dismiss_long_press_indicator()
+		elif bool(state.get("direct_color_pick", false)):
+			if bool(state.get("one_shot_color_pick", false)):
+				_touch_color_sampler_requested = false
+		elif bool(state.get("long_press_pick", false)):
+			_dismiss_long_press_indicator()
+		else:
+			_cancel_active_tool(canvas)
+			_dismiss_long_press_indicator()
+			_refresh_canceled_canvas(canvas)
+		Tools.pen_inverted = false
+		_content_touch_id = -1
+		if is_instance_valid(canvas):
+			canvas.set_adapter_tool_preview_active(false)
+
+	_release_shared_touch_tracking(touch_id)
+	_touches.erase(touch_id)
+	if _touches.is_empty():
+		_reset_chord_state()
+	if touch_id in _navigation_ids:
+		_rebase_navigation()
+
+
+func _cancel_touch(canvas: Node2D, touch_id: int, clear_all_touches: bool) -> void:
+	_cancel_single_touch(canvas, touch_id)
+	if not clear_all_touches:
+		return
+	var remaining_ids := _touches.keys()
+	for remaining_id_variant in remaining_ids:
+		_cancel_single_touch(canvas, int(remaining_id_variant))
+	_touches.clear()
+	_reset_chord_state()
+	_shared_touch_meta.clear()
+	if _pencil_touch_id != -1:
+		_pencil_touch_id = -1
+	if _shared_pencil_touch_id != -1:
+		_shared_pencil_touch_id = -1
+		_shared_last_pencil_msec = _now_ms()
+	_clear_navigation()
+	_clear_two_finger_tap_candidate()
+	_clear_three_finger_tap_candidate()
+	_clear_pointer_identity_pending()
+
+
 func _end_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 	var state: Dictionary = _touches.get(event.index, {})
 	if state.is_empty():
+		_release_shared_touch_tracking(event.index)
 		return
 
 	_finish_two_finger_tap_release(event.index, event.position)
+	_finish_three_finger_tap_release(event.index, event.position)
 	if _content_touch_id == event.index:
 		_end_content(canvas, event.index, event.position)
-	_shared_touch_meta.erase(event.index)
-	if _pencil_touch_id == event.index:
-		_pencil_touch_id = -1
-	if _shared_pencil_touch_id == event.index:
-		_shared_pencil_touch_id = -1
-		_shared_last_pencil_msec = Time.get_ticks_msec()
+	_release_shared_touch_tracking(event.index)
 
 	_touches.erase(event.index)
 	if event.index in _navigation_ids:
 		_rebase_navigation()
+	if _touches.is_empty():
+		_reset_chord_state()
 
 
 func _handle_drag(canvas: Node2D, event: InputEventScreenDrag) -> void:
@@ -473,6 +702,10 @@ func _handle_drag(canvas: Node2D, event: InputEventScreenDrag) -> void:
 	# Pressure and tilt are payload for a verified Pencil stroke, never identity heuristics.
 	if bool(state["suppressed"]):
 		return
+	if _three_finger_tap_valid and event.index in _three_finger_tap_ids:
+		var trio_origin := Vector2(state.get("content_origin", event.position))
+		if not three_finger_tap_motion_within_slop(trio_origin, event.position):
+			_three_finger_tap_valid = false
 	if _content_touch_id == event.index:
 		if bool(state.get("direct_color_pick", false)):
 			_sample_active_color(canvas, event.position, int(state["color_pick_mode"]))
@@ -488,11 +721,11 @@ func _handle_drag(canvas: Node2D, event: InputEventScreenDrag) -> void:
 				_touches[event.index] = state
 				_cancel_long_press_indicator()
 				_start_content(canvas, event.index, origin)
-				_dispatch_motion(canvas, event, int(state["kind"]))
+				_process_active_touch_drag(canvas, event, int(state["kind"]))
 			else:
 				_update_long_press_indicator_pending(canvas, event.position)
 			return
-		_dispatch_motion(canvas, event, int(state["kind"]))
+		_process_active_touch_drag(canvas, event, int(state["kind"]))
 		return
 	if _pencil_touch_id != -1:
 		return
@@ -506,14 +739,16 @@ func _handle_drag(canvas: Node2D, event: InputEventScreenDrag) -> void:
 func _begin_pencil_ownership(canvas: Node2D, touch_id: int) -> void:
 	_pencil_touch_id = touch_id
 	_shared_pencil_touch_id = touch_id
-	_shared_last_pencil_msec = Time.get_ticks_msec()
+	_shared_last_pencil_msec = _now_ms()
 	_clear_two_finger_tap_candidate()
+	_clear_three_finger_tap_candidate()
 
 	# A finger content stroke is never retroactively converted to navigation. Pencil
 	# explicitly preempts it; cancel through the existing Tool boundary, then owns content.
 	if _content_touch_id != -1 and _content_touch_id != touch_id:
-		_cancel_active_tool()
+		_cancel_active_tool(canvas)
 		_cancel_long_press_indicator()
+		_dismiss_long_press_indicator()
 		_content_touch_id = -1
 
 	# Pencil takes exclusive canvas ownership. Existing direct touches are suppressed
@@ -537,6 +772,7 @@ func _start_pending_content(canvas: Node2D, touch_id: int, screen_position: Vect
 		return
 	var state: Dictionary = _touches[touch_id]
 	state["content_pending"] = true
+	state["content_started"] = false
 	state["long_press_pick"] = false
 	state["direct_color_pick"] = false
 	state["content_origin"] = screen_position
@@ -554,7 +790,8 @@ func _try_begin_long_press_indicator(canvas: Node2D, touch_id: int, generation: 
 	if not _is_pending_long_press_valid(canvas, touch_id, generation):
 		return
 	var state: Dictionary = _touches[touch_id]
-	_begin_long_press_indicator(canvas, Vector2(state["position"]))
+	var screen_position := Vector2(state["position"])
+	_begin_long_press_indicator(canvas, screen_position)
 
 
 func _try_begin_long_press(canvas: Node2D, touch_id: int, generation: int) -> void:
@@ -565,8 +802,9 @@ func _try_begin_long_press(canvas: Node2D, touch_id: int, generation: int) -> vo
 	state["long_press_pick"] = true
 	_touches[touch_id] = state
 	canvas.set_adapter_tool_preview_active(false)
-	_sample_active_color(canvas, Vector2(state["position"]), COLOR_SAMPLING.TOP_COLOR)
-	_activate_long_press_indicator(Vector2(state["position"]))
+	var current := Vector2(state["position"])
+	_sample_active_color(canvas, current, COLOR_SAMPLING.TOP_COLOR)
+	_activate_long_press_indicator(current)
 
 
 func _is_pending_long_press_valid(canvas: Node2D, touch_id: int, generation: int) -> bool:
@@ -584,6 +822,8 @@ func _is_pending_long_press_valid(canvas: Node2D, touch_id: int, generation: int
 	):
 		return false
 	var origin := Vector2(state["content_origin"])
+	if not _viewport_position_inside_document(canvas, origin):
+		return false
 	var current := Vector2(state["position"])
 	return not long_press_motion_exceeds_slop(origin, current)
 
@@ -600,6 +840,7 @@ func _start_direct_color_pick(
 		return
 	var state: Dictionary = _touches[touch_id]
 	state["content_pending"] = false
+	state["content_started"] = false
 	state["long_press_pick"] = false
 	state["direct_color_pick"] = true
 	state["color_pick_mode"] = mode
@@ -619,11 +860,12 @@ func _start_content(canvas: Node2D, touch_id: int, screen_position: Vector2) -> 
 	if _touches.has(touch_id):
 		var state: Dictionary = _touches[touch_id]
 		state["content_pending"] = false
+		state["content_started"] = true
 		state["long_press_pick"] = false
 		state["direct_color_pick"] = false
 		_touches[touch_id] = state
 	if Tools.active_button != -1:
-		_cancel_active_tool()
+		_cancel_active_tool(canvas)
 	_dispatch_content_press(canvas, screen_position)
 
 
@@ -693,15 +935,28 @@ func _dispatch_motion(canvas: Node2D, drag: InputEventScreenDrag, kind: int) -> 
 	canvas.handle_adapter_tool_event(drag.position, event)
 
 
+func _process_active_touch_drag(canvas: Node2D, drag: InputEventScreenDrag, kind: int) -> void:
+	if _content_touch_id != drag.index:
+		return
+	# Never synthesize a premature tool release when an active finger/Pencil stroke crosses
+	# outside the document boundary. Keep _content_touch_id ownership alive so sliding back
+	# inside resumes the stroke, a second finger can still cancel it, and only physical lift
+	# dispatches the final release event.
+	if (
+		_has_active_transform_handle(canvas)
+		or _viewport_position_allows_active_tool_motion(canvas, drag.position)
+	):
+		_dispatch_motion(canvas, drag, kind)
+
+
 func _sample_active_color(canvas: Node2D, viewport_position: Vector2, mode: int) -> void:
 	var canvas_position := (
 		canvas.get_global_transform_with_canvas().affine_inverse() * viewport_position
 	)
 	if not Tools.is_position_inside_document(Vector2i(canvas_position.floor())):
 		return
-	COLOR_SAMPLING.pick_color(
-		Vector2i(canvas_position.floor()), _active_color_target_button(), mode
-	)
+	var target_button := _active_color_target_button()
+	COLOR_SAMPLING.pick_color(Vector2i(canvas_position.floor()), target_button, mode)
 
 
 func _active_color_target_button() -> int:
@@ -820,17 +1075,41 @@ func _try_promote_direct_content_to_navigation(canvas: Node2D) -> bool:
 	):
 		return false
 
-	if bool(content_state.get("direct_color_pick", false)):
+	var was_pending := bool(content_state.get("content_pending", false))
+	var was_long_press_picking := bool(content_state.get("long_press_pick", false))
+	var was_direct_color_pick := bool(content_state.get("direct_color_pick", false))
+	var had_active_stroke := (
+		bool(content_state.get("content_started", false))
+		or Tools.active_button != -1
+		or _has_active_transform_handle(canvas)
+	)
+	var suppress_tap_shortcuts := (
+		had_active_stroke or was_long_press_picking or was_direct_color_pick
+	)
+	if suppress_tap_shortcuts:
+		_chord_had_active_content = true
+
+	if was_direct_color_pick:
 		if bool(content_state.get("one_shot_color_pick", false)):
 			_touch_color_sampler_requested = false
-	else:
+	elif was_long_press_picking:
+		_dismiss_long_press_indicator()
+	elif not was_pending or had_active_stroke:
 		_cancel_active_tool()
+		_cancel_active_tool(canvas)
+		_refresh_canceled_canvas(canvas)
 	_cancel_long_press_indicator()
 	_content_touch_id = -1
 	if is_instance_valid(canvas):
 		canvas.set_adapter_tool_preview_active(false)
 		canvas.queue_redraw()
 	_begin_navigation_pair(PackedInt32Array([direct_ids[0], direct_ids[1]]))
+	if suppress_tap_shortcuts:
+		_two_finger_tap_valid = false
+		_clear_three_finger_tap_candidate()
+	if direct_ids.size() == 3:
+		_two_finger_tap_valid = false
+		_try_begin_three_finger_tap_candidate()
 	return true
 
 
@@ -870,6 +1149,13 @@ func _begin_navigation_pair(pair_ids: PackedInt32Array) -> void:
 func _begin_two_finger_tap_candidate(pair_ids: PackedInt32Array) -> void:
 	_clear_two_finger_tap_candidate()
 	if pair_ids.size() != 2:
+		return
+	if (
+		_chord_max_direct_touches > 2
+		or _chord_navigation_moved
+		or _chord_had_active_content
+		or _three_finger_tap_valid
+	):
 		return
 	var first_state: Dictionary = _touches.get(pair_ids[0], {})
 	var second_state: Dictionary = _touches.get(pair_ids[1], {})
@@ -912,7 +1198,7 @@ func _two_finger_tap_pair_within_slop() -> bool:
 func _finish_two_finger_tap_release(touch_id: int, release_position: Vector2) -> void:
 	if not _two_finger_tap_valid or touch_id not in _two_finger_tap_ids:
 		return
-	var now_ms := Time.get_ticks_msec()
+	var now_ms := _now_ms()
 	if not two_finger_tap_within_duration(_two_finger_tap_started_ms, now_ms):
 		_two_finger_tap_valid = false
 		return
@@ -938,6 +1224,94 @@ func _clear_two_finger_tap_candidate() -> void:
 	_two_finger_tap_valid = false
 
 
+func _try_begin_three_finger_tap_candidate() -> void:
+	if (
+		_pencil_touch_id != -1
+		or _chord_max_direct_touches != 3
+		or _chord_navigation_moved
+		or _chord_had_active_content
+		or _navigation_pan_active
+		or _navigation_pinch_active
+	):
+		_clear_three_finger_tap_candidate()
+		return
+	var direct_ids := _eligible_direct_touch_ids()
+	if direct_ids.size() != 3:
+		_clear_three_finger_tap_candidate()
+		return
+	var started_ms := -1
+	var latest_ms := -1
+	for touch_id: int in direct_ids:
+		var state: Dictionary = _touches.get(touch_id, {})
+		if state.is_empty():
+			_clear_three_finger_tap_candidate()
+			return
+		var touch_ms := int(state.get("touch_started_ms", -1))
+		if touch_ms < 0:
+			_clear_three_finger_tap_candidate()
+			return
+		var position := Vector2(state.get("position", Vector2.ZERO))
+		var origin := Vector2(state.get("content_origin", position))
+		if not three_finger_tap_motion_within_slop(origin, position):
+			_clear_three_finger_tap_candidate()
+			return
+		started_ms = touch_ms if started_ms < 0 else mini(started_ms, touch_ms)
+		latest_ms = touch_ms if latest_ms < 0 else maxi(latest_ms, touch_ms)
+	if not three_finger_tap_within_duration(started_ms, latest_ms):
+		_clear_three_finger_tap_candidate()
+		return
+	_three_finger_tap_ids = PackedInt32Array([direct_ids[0], direct_ids[1], direct_ids[2]])
+	_three_finger_tap_released_ids.clear()
+	_three_finger_tap_started_ms = started_ms
+	_three_finger_tap_valid = true
+
+
+func _three_finger_tap_trio_within_slop() -> bool:
+	if not _three_finger_tap_valid or _three_finger_tap_ids.size() != 3:
+		return false
+	for touch_id: int in _three_finger_tap_ids:
+		var state: Dictionary = _touches.get(touch_id, {})
+		if state.is_empty():
+			continue
+		var position := Vector2(state.get("position", Vector2.ZERO))
+		var origin := Vector2(state.get("content_origin", position))
+		if not three_finger_tap_motion_within_slop(origin, position):
+			return false
+	return true
+
+
+func _finish_three_finger_tap_release(touch_id: int, release_position: Vector2) -> void:
+	if not _three_finger_tap_valid or touch_id not in _three_finger_tap_ids:
+		return
+	if _chord_max_direct_touches != 3 or _chord_navigation_moved or _chord_had_active_content:
+		_clear_three_finger_tap_candidate()
+		return
+	var now_ms := _now_ms()
+	if not three_finger_tap_within_duration(_three_finger_tap_started_ms, now_ms):
+		_clear_three_finger_tap_candidate()
+		return
+	var state: Dictionary = _touches.get(touch_id, {})
+	var origin := Vector2(state.get("content_origin", release_position))
+	if not three_finger_tap_motion_within_slop(origin, release_position):
+		_clear_three_finger_tap_candidate()
+		return
+	if touch_id not in _three_finger_tap_released_ids:
+		_three_finger_tap_released_ids.append(touch_id)
+	if _three_finger_tap_released_ids.size() < 3:
+		return
+	var should_redo := _three_finger_tap_valid
+	_clear_three_finger_tap_candidate()
+	if should_redo and Global.current_project != null:
+		Global.current_project.commit_redo()
+
+
+func _clear_three_finger_tap_candidate() -> void:
+	_three_finger_tap_ids.clear()
+	_three_finger_tap_released_ids.clear()
+	_three_finger_tap_started_ms = 0
+	_three_finger_tap_valid = false
+
+
 func _set_navigation_geometry_baseline(geometry: Dictionary) -> void:
 	_navigation_baseline_centroid = geometry["centroid"]
 	_navigation_baseline_distance = geometry["distance"]
@@ -945,6 +1319,7 @@ func _set_navigation_geometry_baseline(geometry: Dictionary) -> void:
 	_last_navigation_distance = _navigation_baseline_distance
 	_navigation_pan_active = false
 	_navigation_pinch_active = false
+	_navigation_soft_tap_breakout = false
 
 
 func _capture_navigation_camera_baseline() -> bool:
@@ -1000,34 +1375,62 @@ func _update_navigation() -> void:
 
 	var centroid: Vector2 = geometry["centroid"]
 	var distance: float = geometry["distance"]
-	if _two_finger_tap_valid:
-		var now_ms := Time.get_ticks_msec()
-		if (
-			two_finger_tap_within_duration(_two_finger_tap_started_ms, now_ms)
-			and _two_finger_tap_pair_within_slop()
-		):
+	if _two_finger_tap_valid or _three_finger_tap_valid:
+		var now_ms := _now_ms()
+		var breakout := navigation_tap_breakout_exceeded(
+			_navigation_baseline_centroid, centroid, _navigation_baseline_distance, distance
+		)
+		var tap_still_holding := false
+		if _two_finger_tap_valid:
+			tap_still_holding = (
+				two_finger_tap_within_duration(_two_finger_tap_started_ms, now_ms)
+				and _two_finger_tap_pair_within_slop()
+				and not breakout
+			)
+		elif _three_finger_tap_valid:
+			tap_still_holding = (
+				three_finger_tap_within_duration(_three_finger_tap_started_ms, now_ms)
+				and _three_finger_tap_trio_within_slop()
+				and not breakout
+			)
+		if tap_still_holding:
 			return
 		_two_finger_tap_valid = false
-		# Rebase navigation to the current pair/camera when a two-finger tap candidate
-		# graduates into pan/pinch so the canvas starts smoothly without a slop jump.
-		_set_navigation_geometry_baseline(geometry)
-		_capture_navigation_camera_baseline()
-		return
+		_three_finger_tap_valid = false
+		_chord_navigation_moved = true
+		if breakout:
+			# Preserve the initial touch-down pair baseline so sequential per-finger
+			# ScreenDrag events never corrupt baseline distance into a phantom pinch,
+			# while subtracting NAVIGATION_TAP_BREAKOUT_PX smoothly with zero jump.
+			_navigation_soft_tap_breakout = true
+		else:
+			_set_navigation_geometry_baseline(geometry)
+			_capture_navigation_camera_baseline()
+
+	var nav_centroid := centroid
+	var nav_distance := distance
+	if _navigation_soft_tap_breakout:
+		var soft := _soft_tap_breakout_geometry(centroid, distance)
+		nav_centroid = soft["centroid"]
+		nav_distance = soft["distance"]
+
 	if not _navigation_pan_active:
 		_navigation_pan_active = navigation_pan_exceeds_dead_zone(
-			_navigation_baseline_centroid, centroid
+			_navigation_baseline_centroid, nav_centroid
 		)
 	if not _navigation_pinch_active:
 		_navigation_pinch_active = navigation_pinch_exceeds_dead_zone(
-			_navigation_baseline_distance, distance
+			_navigation_baseline_distance, nav_distance
 		)
+	if _navigation_pan_active or _navigation_pinch_active:
+		_chord_navigation_moved = true
 
 	var effective_centroid := _navigation_baseline_centroid
 	if _navigation_pan_active:
-		effective_centroid = centroid
+		effective_centroid = nav_centroid
 	var scale_ratio := 1.0
 	if _navigation_pinch_active:
-		scale_ratio = navigation_scale_ratio(_navigation_baseline_distance, distance)
+		scale_ratio = navigation_scale_ratio(_navigation_baseline_distance, nav_distance)
 
 	var target_zoom := navigation_zoom_from_ratio(
 		_navigation_baseline_zoom,
@@ -1058,6 +1461,28 @@ func _navigation_geometry() -> Dictionary:
 	return navigation_pair_geometry(points[0], points[1])
 
 
+func _soft_tap_breakout_geometry(current_centroid: Vector2, current_distance: float) -> Dictionary:
+	var centroid_delta := current_centroid - _navigation_baseline_centroid
+	var centroid_len := centroid_delta.length()
+	var adjusted_centroid := _navigation_baseline_centroid
+	if centroid_len > NAVIGATION_TAP_BREAKOUT_PX:
+		adjusted_centroid = (
+			_navigation_baseline_centroid
+			+ centroid_delta * ((centroid_len - NAVIGATION_TAP_BREAKOUT_PX) / centroid_len)
+		)
+	var distance_diff := current_distance - _navigation_baseline_distance
+	var adjusted_distance := _navigation_baseline_distance
+	if absf(distance_diff) > NAVIGATION_TAP_BREAKOUT_PX:
+		adjusted_distance = (
+			_navigation_baseline_distance
+			+ signf(distance_diff) * (absf(distance_diff) - NAVIGATION_TAP_BREAKOUT_PX)
+		)
+	return {
+		"centroid": adjusted_centroid,
+		"distance": maxf(adjusted_distance, TWO_FINGER_EPSILON),
+	}
+
+
 func _navigation_points() -> Array[Vector2]:
 	var first: Dictionary = _touches[_navigation_ids[0]]
 	var second: Dictionary = _touches[_navigation_ids[1]]
@@ -1084,14 +1509,23 @@ func _clear_navigation() -> void:
 	_navigation_camera_baseline_valid = false
 	_navigation_pan_active = false
 	_navigation_pinch_active = false
+	_navigation_soft_tap_breakout = false
 	_last_navigation_centroid = Vector2.ZERO
 	_last_navigation_distance = 0.0
 
 
+func _get_pointer_identity_bridge() -> Object:
+	if is_instance_valid(_pointer_identity_bridge_override):
+		return _pointer_identity_bridge_override
+	if Engine.has_singleton(POINTER_IDENTITY_SINGLETON):
+		return Engine.get_singleton(POINTER_IDENTITY_SINGLETON)
+	return null
+
+
 func _consume_pointer_info(touch_id: int) -> Dictionary:
-	if not Engine.has_singleton(POINTER_IDENTITY_SINGLETON):
+	var bridge := _get_pointer_identity_bridge()
+	if bridge == null or not bridge.has_method(&"consume_begin_info"):
 		return {}
-	var bridge := Engine.get_singleton(POINTER_IDENTITY_SINGLETON)
 	var result: Variant = bridge.call("consume_begin_info", touch_id)
 	if result is Dictionary:
 		var dict := result as Dictionary
@@ -1099,18 +1533,41 @@ func _consume_pointer_info(touch_id: int) -> Dictionary:
 			_shared_touch_meta[touch_id] = dict.duplicate()
 			if int(dict.get("kind", PointerKind.UNKNOWN)) == PointerKind.PENCIL:
 				_shared_pencil_touch_id = touch_id
-				_shared_last_pencil_msec = Time.get_ticks_msec()
+				_shared_last_pencil_msec = _now_ms()
+			elif _shared_pencil_touch_id == touch_id:
+				_shared_pencil_touch_id = -1
+				_shared_last_pencil_msec = _now_ms()
 		return dict
 	return {}
 
 
+func _consume_native_canceled_touch(touch_id: int) -> bool:
+	var bridge := _get_pointer_identity_bridge()
+	if bridge == null or not bridge.has_method(&"consume_canceled_touch"):
+		return false
+	return bool(bridge.call(&"consume_canceled_touch", touch_id))
+
+
+func _consume_native_all_touches_cleared() -> bool:
+	var bridge := _get_pointer_identity_bridge()
+	if bridge == null or not bridge.has_method(&"consume_all_touches_cleared"):
+		return false
+	return bool(bridge.call(&"consume_all_touches_cleared"))
+
+
 func _clear_pointer_identity_pending() -> void:
-	if not Engine.has_singleton(POINTER_IDENTITY_SINGLETON):
+	var bridge := _get_pointer_identity_bridge()
+	if bridge == null or not bridge.has_method(&"clear_pending"):
 		return
-	Engine.get_singleton(POINTER_IDENTITY_SINGLETON).call("clear_pending")
+	bridge.call("clear_pending")
 
 
-func _cancel_active_tool() -> void:
+func _cancel_active_tool(canvas: Node2D = null) -> void:
+	var target_canvas := canvas if is_instance_valid(canvas) else Global.canvas
+	if is_instance_valid(target_canvas) and is_instance_valid(target_canvas.selection):
+		var handles = target_canvas.selection.transformation_handles
+		if is_instance_valid(handles) and is_instance_valid(handles.active_handle):
+			handles.active_handle = null
 	var button := Tools.active_button
 	if button == -1:
 		return

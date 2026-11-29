@@ -384,8 +384,8 @@ func test_native_bridge_only_supplies_pointer_identity() -> void:
 	)
 	check_has(
 		header,
-		"bool has_begin_info[MAX_TOUCHES]",
-		"each touch id must keep only its latest begin identity instead of a stale queue"
+		"BeginInfo queue[MAX_TOUCHES][QUEUE_CAPACITY]",
+		"each touch id must keep a bounded ring FIFO queue for ordered begin identities"
 	)
 	check_true(
 		native.find("bridge->enqueue_begin_info") < native.find("original_touches_began(p_self"),

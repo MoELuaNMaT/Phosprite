@@ -84,7 +84,7 @@ func handle_canvas_item_shader(
 	)
 
 	var ci_rid := RenderingServer.canvas_item_create()
-	RenderingServer.viewport_set_canvas_transform(vp, canvas, Transform3D())
+	RenderingServer.viewport_set_canvas_transform(vp, canvas, Transform2D())
 	RenderingServer.canvas_item_set_parent(ci_rid, canvas)
 	var texture := RenderingServer.texture_2d_create(img)
 	RenderingServer.canvas_item_add_texture_rect(ci_rid, Rect2(Vector2.ZERO, size), texture)

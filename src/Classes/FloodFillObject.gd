@@ -19,9 +19,9 @@ class Segment:
 	var left_position := -5
 	var right_position := -5
 	var y := 0
-	var next := 0
+	var next := -1
 
-	func _init(_y: int, _next: int) -> void:
+	func _init(_y: int, _next := -1) -> void:
 		y = _y
 		next = _next
 
@@ -31,6 +31,15 @@ class Segment:
 func flood_fill(
 	pos: Vector2i, source_image: Image, target_image: Image, project: Project, callable: Callable
 ) -> void:
+	if (
+		source_image == null
+		or source_image.is_empty()
+		or pos.x < 0
+		or pos.y < 0
+		or pos.x >= source_image.get_width()
+		or pos.y >= source_image.get_height()
+	):
+		return
 	var color := source_image.get_pixelv(pos)
 	# init flood data structures
 	_allegro_flood_segments = []
@@ -44,15 +53,24 @@ func flood_fill(
 func _compute_segments_for_image(
 	pos: Vector2i, project: Project, image: Image, src_color: Color
 ) -> void:
-	# initially allocate at least 1 segment per line of image
-	var y_range := PackedInt32Array([0, image.get_height()])
-	_area_end_idx = image.get_height() - 1
+	if image == null or image.is_empty():
+		return
+	# Initially allocate at least 1 segment per active scanline using local indices 0..N-1.
 	_area_start_idx = 0
+	_area_end_idx = image.get_height() - 1
 	if selection_matters and project.has_selection:
 		var selection_rect := project.selection_map.get_selection_rect(project)
-		_area_start_idx = selection_rect.position.y
-		_area_end_idx = selection_rect.end.y - 1
-		y_range = [selection_rect.position.y, selection_rect.end.y]
+		_area_start_idx = maxi(0, selection_rect.position.y)
+		_area_end_idx = mini(image.get_height() - 1, selection_rect.end.y - 1)
+	if (
+		_area_start_idx > _area_end_idx
+		or pos.x < 0
+		or pos.x >= image.get_width()
+		or pos.y < _area_start_idx
+		or pos.y > _area_end_idx
+	):
+		return
+	var y_range := PackedInt32Array([_area_start_idx, _area_end_idx + 1])
 	for j in range(y_range[0], y_range[1]):
 		_add_new_segment(j)
 	# start flood algorithm
@@ -78,9 +96,9 @@ func _compute_segments_for_image(
 					done = false
 
 
-# Add a new segment to the array
+# Add a new segment to the array with -1 sentinel terminating the per-row linked list.
 func _add_new_segment(y := 0) -> void:
-	_allegro_flood_segments.append(Segment.new(y, _area_start_idx))
+	_allegro_flood_segments.append(Segment.new(y, -1))
 
 
 # fill an horizontal segment around the specified position, and adds it to the
@@ -91,43 +109,53 @@ func _flood_line_around_point(
 ) -> int:
 	# this method is called by `_flood_fill` after the required data structures
 	# have been initialized
+	if pos.x < 0 or pos.x >= image.get_width() or pos.y < _area_start_idx or pos.y > _area_end_idx:
+		return pos.x + 1
+	if selection_matters and project.has_selection and not project.can_pixel_get_drawn(pos):
+		return pos.x + 1
 	if not DrawingAlgos.similar_colors(image.get_pixelv(pos), src_color, tolerance):
 		return pos.x + 1
 	var west := pos
 	var east := pos
+	var img_width := image.get_width()
 	if selection_matters and project.has_selection:
 		while (
-			project.can_pixel_get_drawn(west)
+			west.x >= 0
+			&& project.can_pixel_get_drawn(west)
 			&& DrawingAlgos.similar_colors(image.get_pixelv(west), src_color, tolerance)
 		):
 			west += Vector2i.LEFT
 		while (
-			project.can_pixel_get_drawn(east)
+			east.x < img_width
+			&& project.can_pixel_get_drawn(east)
 			&& DrawingAlgos.similar_colors(image.get_pixelv(east), src_color, tolerance)
 		):
 			east += Vector2i.RIGHT
 	else:
+		var max_x := mini(project.size.x, img_width)
 		while (
 			west.x >= 0 && DrawingAlgos.similar_colors(image.get_pixelv(west), src_color, tolerance)
 		):
 			west += Vector2i.LEFT
 		while (
-			east.x < project.size.x
+			east.x < max_x
 			&& DrawingAlgos.similar_colors(image.get_pixelv(east), src_color, tolerance)
 		):
 			east += Vector2i.RIGHT
 
-	# Make a note of the stuff we processed
+	# Make a note of the stuff we processed using local buffer indices 0..size-1.
 	var c := pos.y - _area_start_idx
+	if c < 0 or c >= _allegro_flood_segments.size():
+		return east.x + 1
 	var segment := _allegro_flood_segments[c]
 	# we may have already processed some segments on this y coordinate
 	if segment.flooding:
-		while segment.next > _area_start_idx:
-			c = segment.next - _area_start_idx  # index of next segment in this line of image
+		while segment.next >= 0:
+			c = segment.next  # local index of next segment in this line of image
 			segment = _allegro_flood_segments[c]
 		# found last current segment on this line
 		c = _allegro_flood_segments.size()
-		segment.next = c - _area_start_idx
+		segment.next = c
 		_add_new_segment(pos.y)
 		segment = _allegro_flood_segments[c]
 	# set the values for the current segment
@@ -135,7 +163,7 @@ func _flood_line_around_point(
 	segment.left_position = west.x + 1
 	segment.right_position = east.x - 1
 	segment.y = pos.y
-	segment.next = _area_start_idx
+	segment.next = -1
 	# Should we process segments above or below this one?
 	# when there is a selected area, the pixels above and below the one we started creating this
 	# segment from may be outside it. It's easier to assume we should be checking for segments
@@ -157,17 +185,25 @@ func _flood_line_around_point(
 func _check_flooded_segment(
 	y: int, left: int, right: int, project: Project, image: Image, src_color: Color
 ) -> bool:
+	if y < _area_start_idx or y > _area_end_idx:
+		return false
+	var row_head := y - _area_start_idx
+	if row_head < 0 or row_head >= _allegro_flood_segments.size():
+		return false
 	var ret := false
-	var c := 0
 	while left <= right:
-		c = y
+		var c := row_head
 		while true:
 			var segment := _allegro_flood_segments[c]
-			if left >= segment.left_position and left <= segment.right_position:
+			if (
+				segment.flooding
+				and left >= segment.left_position
+				and left <= segment.right_position
+			):
 				left = segment.right_position + 2
 				break
-			c = segment.next - _area_start_idx
-			if c == 0:  # couldn't find a valid segment, so we draw a new one
+			c = segment.next
+			if c < 0:  # couldn't find a valid segment, so we draw a new one
 				left = _flood_line_around_point(Vector2i(left, y), project, image, src_color)
 				ret = true
 				break

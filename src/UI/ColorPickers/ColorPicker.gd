@@ -2,6 +2,7 @@ extends Container
 
 signal color_options_toggled(expanded: bool)
 
+const TOUCH_MODAL_GUARD := preload("res://src/InputAdapter/TouchModalGuard.gd")
 const TOUCH_TOOLTIP_META := &"phosprite_touch_tooltip"
 const TOUCH_MOUSE_FILTER_META := &"phosprite_touch_mouse_filter"
 const TOUCH_TAP_SLOP_PX := 12.0
@@ -37,6 +38,7 @@ var _screen_sampler_button: BaseButton
 var _touch_color_ui_mode := false
 var _touch_color_candidates: Dictionary = {}
 var _ios_screen_sampler_armed := false
+var _bound_viewport: Viewport
 
 # The numeric popup edits the selected foreground/background tool slot LIVE.
 # Its CanvasLayer is outside the Palette and Color VBox layout.
@@ -72,6 +74,12 @@ var color_switch := $ScrollContainer/VerticalContainer/ColorButtons/ColorSwitch 
 
 
 func _ready() -> void:
+	_bound_viewport = get_viewport()
+	if (
+		is_instance_valid(_bound_viewport)
+		and not _bound_viewport.size_changed.is_connected(_on_viewport_size_changed)
+	):
+		_bound_viewport.size_changed.connect(_on_viewport_size_changed)
 	Tools.options_reset.connect(reset_options)
 	Tools.color_changed.connect(update_color)
 	if not Themes.theme_switched.is_connected(_refresh_warm_cartridge_chrome):
@@ -88,6 +96,8 @@ func _ready() -> void:
 	)
 	# Make changes to the UI of the color picker by modifying its internal children
 	await get_tree().process_frame
+	if not is_inside_tree():
+		return
 	# The MarginContainer that contains all of the color picker nodes.
 	var picker_margin_container := color_picker.get_child(0, true) as MarginContainer
 	picker_margin_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -164,12 +174,34 @@ func is_color_options_expanded() -> bool:
 
 
 func _exit_tree() -> void:
+	if (
+		is_instance_valid(_bound_viewport)
+		and _bound_viewport.size_changed.is_connected(_on_viewport_size_changed)
+	):
+		_bound_viewport.size_changed.disconnect(_on_viewport_size_changed)
+	_bound_viewport = null
+	var was_open := _color_options_open
+	_color_options_open = false
 	# The popup is independent of the picker layout and has no uncommitted color.
 	if is_instance_valid(_color_options_layer):
-		_color_options_layer.free()
+		_color_options_layer.visible = false
+		_color_options_layer.queue_free()
 	_color_options_layer = null
 	_color_options_popup = null
 	_color_options_picker = null
+	if is_instance_valid(expand_button):
+		expand_button.set_pressed_no_signal(false)
+	if was_open:
+		color_options_toggled.emit(false)
+
+
+func _on_viewport_size_changed() -> void:
+	if (
+		_color_options_open
+		and is_instance_valid(_color_options_popup)
+		and _color_options_popup.visible
+	):
+		_position_color_options_popup()
 
 
 func _install_color_settings_button() -> void:
@@ -361,6 +393,9 @@ func _finalize_color_options_popup() -> void:
 	await get_tree().process_frame
 	if not _color_options_open or not is_instance_valid(_color_options_popup):
 		return
+	if not is_visible_in_tree():
+		_close_color_options_popup()
+		return
 	if not _configure_staged_color_options_picker():
 		push_error("Color options editor could not hide the native palette controls")
 		return
@@ -371,46 +406,68 @@ func _finalize_color_options_popup() -> void:
 	_color_options_popup.show()
 
 
+func _get_popup_safe_bounds() -> Rect2:
+	var viewport_rect := get_viewport_rect()
+	if DisplayServer.get_name() == "headless":
+		return viewport_rect
+	var raw_safe := DisplayServer.get_display_safe_area()
+	if raw_safe.size.x <= 0 or raw_safe.size.y <= 0:
+		return viewport_rect
+	var win := get_window()
+	var scale_factor := maxf(0.01, win.content_scale_factor) if is_instance_valid(win) else 1.0
+	var is_mobile := OS.has_feature("mobile") or OS.get_name() == "iOS"
+	var is_fullscreen := (
+		is_instance_valid(win)
+		and (win.mode == Window.MODE_FULLSCREEN or win.mode == Window.MODE_EXCLUSIVE_FULLSCREEN)
+	)
+	if not is_mobile and not is_fullscreen:
+		return viewport_rect
+	var safe_rect := Rect2(
+		Vector2(raw_safe.position) / scale_factor,
+		Vector2(raw_safe.size) / scale_factor,
+	)
+	var clipped := viewport_rect.intersection(safe_rect)
+	if clipped.size.x >= 64.0 and clipped.size.y >= 64.0:
+		return clipped
+	return viewport_rect
+
+
 func _position_color_options_popup() -> void:
 	if not is_instance_valid(_color_options_popup):
 		return
-	var viewport_size := get_viewport_rect().size
+	var bounds := _get_popup_safe_bounds()
 	var button_rect := expand_button.get_global_rect()
 	var natural_size := _color_options_popup.get_combined_minimum_size()
 	var gap := 6.0
 	# Keep every RGB/HSV/RAW slider in the panel; on a small viewport scale
 	# the whole floating panel uniformly instead of adding scrolling/clipping.
-	var width_scale := maxf(1.0, viewport_size.x - gap * 2.0) / maxf(1.0, natural_size.x)
-	var height_scale := maxf(1.0, viewport_size.y - gap * 2.0) / maxf(1.0, natural_size.y)
+	var width_scale := maxf(1.0, bounds.size.x - gap * 2.0) / maxf(1.0, natural_size.x)
+	var height_scale := maxf(1.0, bounds.size.y - gap * 2.0) / maxf(1.0, natural_size.y)
 	var ui_scale := minf(1.0, minf(width_scale, height_scale))
 	_color_options_popup.scale = Vector2(ui_scale, ui_scale)
 	var visible_size := natural_size * ui_scale
+	var min_x := bounds.position.x + gap
+	var max_x := maxf(min_x, bounds.end.x - visible_size.x - gap)
+	var min_y := bounds.position.y + gap
+	var max_y := maxf(min_y, bounds.end.y - visible_size.y - gap)
 	# Prefer below the gear, then above. Only shift sideways when neither
 	# vertical placement has room, so the toggle stays reachable.
 	var popup_y := button_rect.end.y + gap
 	var panel_rect := get_global_rect()
-	var popup_x := clampf(
-		panel_rect.position.x, gap, maxf(gap, viewport_size.x - visible_size.x - gap)
-	)
-	if popup_y + visible_size.y + gap > viewport_size.y:
+	var popup_x := clampf(panel_rect.position.x, min_x, max_x)
+	if popup_y + visible_size.y + gap > bounds.end.y:
 		var above_y := button_rect.position.y - visible_size.y - gap
-		if above_y >= gap:
+		if above_y >= min_y:
 			popup_y = above_y
 		else:
 			var right_of_panel := panel_rect.end.x + gap
-			if right_of_panel + visible_size.x + gap <= viewport_size.x:
+			if right_of_panel + visible_size.x + gap <= bounds.end.x:
 				popup_x = right_of_panel
-			elif panel_rect.position.x >= visible_size.x + gap * 2.0:
+			elif panel_rect.position.x - visible_size.x - gap >= min_x:
 				popup_x = panel_rect.position.x - visible_size.x - gap
 			else:
-				popup_x = clampf(
-					button_rect.end.x + gap, gap, maxf(gap, viewport_size.x - visible_size.x - gap)
-				)
-			popup_y = clampf(
-				button_rect.position.y - visible_size.y * 0.5,
-				gap,
-				maxf(gap, viewport_size.y - visible_size.y - gap)
-			)
+				popup_x = clampf(button_rect.end.x + gap, min_x, max_x)
+			popup_y = clampf(button_rect.position.y - visible_size.y * 0.5, min_y, max_y)
 	_color_options_popup.position = Vector2(popup_x, popup_y)
 	_color_options_popup.size = natural_size
 	_color_options_popup.clip_contents = false
@@ -437,16 +494,72 @@ func _close_color_options_popup() -> void:
 	_color_options_layer = null
 	_color_options_popup = null
 	_color_options_picker = null
-	expand_button.set_pressed_no_signal(false)
+	if is_instance_valid(expand_button):
+		expand_button.set_pressed_no_signal(false)
 	color_options_toggled.emit(false)
+
+
+func _should_dismiss_color_options_on_event(event: InputEvent) -> bool:
+	if (
+		not _color_options_open
+		or not is_instance_valid(_color_options_popup)
+		or not _color_options_popup.visible
+	):
+		return false
+	var has_press := false
+	var press_pos := Vector2.ZERO
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed and not touch.canceled:
+			has_press = true
+			press_pos = touch.position
+	elif event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			has_press = true
+			press_pos = mb.position
+	if not has_press:
+		return false
+	if _is_point_inside_color_options_or_toggle(press_pos):
+		return false
+	return true
+
+
+func _is_point_inside_color_options_or_toggle(screen_pos: Vector2) -> bool:
+	if is_instance_valid(_color_options_popup) and _color_options_popup.visible:
+		if _color_options_popup.get_global_rect().has_point(screen_pos):
+			return true
+		var local_pos := (
+			_color_options_popup.get_global_transform_with_canvas().affine_inverse() * screen_pos
+		)
+		if Rect2(Vector2.ZERO, _color_options_popup.size).has_point(local_pos):
+			return true
+	if (
+		is_instance_valid(expand_button)
+		and expand_button.is_visible_in_tree()
+		and expand_button.get_global_rect().has_point(screen_pos)
+	):
+		return true
+	if is_instance_valid(_color_options_layer):
+		for child in _color_options_layer.find_children("*", "Window", true, false):
+			var subwin := child as Window
+			if subwin != null and subwin.visible:
+				if Rect2(Vector2(subwin.position), Vector2(subwin.size)).has_point(screen_pos):
+					return true
+	return false
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED and is_instance_valid(left_color_rect):
 		_average(left_color_rect.color, right_color_rect.color)
+	elif what == NOTIFICATION_VISIBILITY_CHANGED:
+		if _color_options_open and is_inside_tree() and not is_visible_in_tree():
+			_close_color_options_popup()
 
 
 func _input(event: InputEvent) -> void:
+	if _should_dismiss_color_options_on_event(event):
+		_close_color_options_popup()
 	if OS.get_name() == "iOS":
 		if event is InputEventScreenTouch:
 			_handle_color_control_touch(event as InputEventScreenTouch)
@@ -489,7 +602,11 @@ func _install_ios_screen_sampler() -> void:
 
 
 func _handle_color_control_touch(event: InputEventScreenTouch) -> bool:
+	if event.canceled:
+		return _touch_color_candidates.erase(event.index)
 	if event.pressed:
+		if TOUCH_MODAL_GUARD.is_occluded_for_control(self, event.position):
+			return false
 		var action := _color_control_action_at(event.position)
 		if action.is_empty():
 			return false

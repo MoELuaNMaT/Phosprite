@@ -95,6 +95,10 @@ func _exit_tree() -> void:
 		camera.zoom_changed.disconnect(_sync_preview_zoom_header)
 
 
+static func is_touch_canceled(event: InputEventScreenTouch) -> bool:
+	return event.canceled or (not event.pressed and event.position == Vector2(-1, -1))
+
+
 func _input(event: InputEvent) -> void:
 	if OS.get_name() != "iOS" or not is_visible_in_tree():
 		return
@@ -124,6 +128,21 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _handle_preview_touch(event: InputEventScreenTouch) -> void:
+	if is_touch_canceled(event):
+		if not event.pressed and event.position == Vector2(-1, -1):
+			if _preview_touches.is_empty():
+				return
+			_preview_touches.clear()
+			_rebase_preview_navigation()
+		else:
+			if not _preview_touches.has(event.index):
+				return
+			_preview_touches.erase(event.index)
+			if event.index in _navigation_ids:
+				_rebase_preview_navigation()
+		if get_viewport() != null:
+			get_viewport().set_input_as_handled()
+		return
 	if event.pressed:
 		if not preview_viewport_container.get_global_rect().has_point(event.position):
 			return
@@ -135,7 +154,8 @@ func _handle_preview_touch(event: InputEventScreenTouch) -> void:
 		_preview_touches.erase(event.index)
 		if event.index in _navigation_ids:
 			_rebase_preview_navigation()
-	get_viewport().set_input_as_handled()
+	if get_viewport() != null:
+		get_viewport().set_input_as_handled()
 
 
 func _handle_preview_drag(event: InputEventScreenDrag) -> void:

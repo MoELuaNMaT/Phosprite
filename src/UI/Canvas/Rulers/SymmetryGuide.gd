@@ -15,10 +15,28 @@ func _ready() -> void:
 	set_color(Global.guide_color)
 
 
-func _input(_event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
+	if (
+		event is InputEventMouse
+		and event.device == InputEvent.DEVICE_ID_EMULATION
+		and not event.has_meta(&"canvas_adapter_synthetic")
+		and Global.canvas != null
+		and Global.canvas.is_touch_adapter_enabled()
+	):
+		return
+	if (
+		(
+			event is InputEventScreenTouch
+			or event is InputEventScreenDrag
+			or event is InputEventGesture
+		)
+		and Global.canvas != null
+		and Global.canvas.is_touch_adapter_enabled()
+	):
+		return
 	if !visible:
 		return
-	super._input(_event)
+	super._input(event)
 	if type == Types.HORIZONTAL:
 		project.y_symmetry_point = points[0].y * 2 - 1
 		set_point_position(0, Vector2(points[0].x, clampf(points[0].y, 0, project.size.y)))

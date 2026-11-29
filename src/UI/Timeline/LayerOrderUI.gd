@@ -52,6 +52,7 @@ static func restore(timeline: AnimationTimeline, project: Project, rows: Diction
 		timeline.layer_vbox.move_child(pair[0], visual_index)
 		timeline.cel_vbox.move_child(pair[1], visual_index)
 	for model_index in count:
+		project.layers[model_index].index = model_index
 		var layer_row: LayerButton = rows[project.layers[model_index]][0]
 		layer_row.layer_index = model_index
 		layer_row.refresh_ancestor_color_sources()

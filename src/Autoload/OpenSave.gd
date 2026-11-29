@@ -301,38 +301,62 @@ func handle_loading_video(file: String) -> bool:
 func open_pxo_file(
 	path: String, is_backup := false, replace_empty := true, transient := false
 ) -> Project:
-	var empty_project := Global.current_project.is_empty() and replace_empty and not transient
+	var empty_project := (
+		is_instance_valid(Global.current_project)
+		and Global.current_project.is_empty()
+		and replace_empty
+		and not transient
+	)
 	var new_project: Project
 	var zip_reader := ZIPReader.new()
 	var err := zip_reader.open(path)
 	if err == FAILED:
 		# Most likely uses the old pxo format, load that
-		new_project = open_v0_pxo_file(path, empty_project)
+		new_project = open_v0_pxo_file(path, empty_project, transient)
 		if not is_instance_valid(new_project):
 			return null
 	elif err != OK:
-		Global.popup_error(tr("File failed to open. Error code %s (%s)") % [err, error_string(err)])
+		if is_instance_valid(Global.error_dialog):
+			Global.popup_error(
+				tr("File failed to open. Error code %s (%s)") % [err, error_string(err)]
+			)
 		return null
 	else:  # Parse the ZIP file
+		var created_tab_index := -1
 		if empty_project:
 			new_project = Global.current_project
-			new_project.frames = []
-			new_project.layers = []
-			new_project.animation_tags.clear()
-			new_project.name = path.uri_decode().get_file().get_basename()
+			_reset_reused_empty_project(new_project, path.uri_decode().get_file().get_basename())
 		else:
-			new_project = Project.new([], path.uri_decode().get_file().get_basename())
+			var tabs_before := Global.tabs.get_tab_count() if is_instance_valid(Global.tabs) else 0
+			new_project = Project.new(
+				[], path.uri_decode().get_file().get_basename(), Vector2i(64, 64), transient
+			)
+			if (
+				not transient
+				and is_instance_valid(Global.tabs)
+				and Global.tabs.get_tab_count() > tabs_before
+			):
+				created_tab_index = Global.tabs.get_tab_count() - 1
+		if not zip_reader.file_exists("data.json"):
+			zip_reader.close()
+			if not empty_project:
+				_discard_uncommitted_project(new_project, created_tab_index)
+			return null
 		var data_json := zip_reader.read_file("data.json").get_string_from_utf8()
 		var test_json_conv := JSON.new()
 		var error := test_json_conv.parse(data_json)
 		if error != OK:
 			print("Error, corrupt pxo file. Error code %s (%s)" % [error, error_string(error)])
 			zip_reader.close()
+			if not empty_project:
+				_discard_uncommitted_project(new_project, created_tab_index)
 			return null
 		var result = test_json_conv.get_data()
 		if typeof(result) != TYPE_DICTIONARY:
 			print("Error, json parsed result is: %s" % typeof(result))
 			zip_reader.close()
+			if not empty_project:
+				_discard_uncommitted_project(new_project, created_tab_index)
 			return null
 
 		new_project.deserialize(result, zip_reader)
@@ -346,9 +370,14 @@ func open_pxo_file(
 					b_width, b_height, false, Image.FORMAT_RGBA8, image_data
 				)
 				new_project.brushes.append(image)
-				Brushes.add_project_brush(image)
+				if not transient and is_instance_valid(Global.brushes_popup):
+					Brushes.add_project_brush(image)
 				brush_index += 1
-		if result.has("reference_images"):
+		if (
+			result.has("reference_images")
+			and not transient
+			and new_project.reference_images.size() >= result.reference_images.size()
+		):
 			var ref_index := 0
 			for ref_image_data: Dictionary in result.reference_images:
 				var width: int = ref_image_data.get("width", 64)
@@ -394,22 +423,25 @@ func open_pxo_file(
 	if new_project.export_directory_path.is_empty():
 		new_project.export_directory_path = path.get_base_dir()
 
+	new_project.is_transient = transient
 	if empty_project:
 		Global.project_switched.emit()
 		new_project.change_project()
 		Global.cel_switched.emit()
 	else:
-		Global.projects.append(new_project)
+		if not transient:
+			Global.projects.append(new_project)
 		if not transient:
 			Global.tabs.current_tab = Global.tabs.get_tab_count() - 1
 
 	if is_backup:
-		new_project.backup_path = path
+		if not transient:
+			new_project.backup_path = path
 	else:
-		# Loading a backup should not change window title and save path.
-		new_project.save_path = path
+		# Loading a backup or transient export preview should not bind save_path or window title.
 		new_project.was_exported = false
 		if not transient:
+			new_project.save_path = path
 			get_window().title = (
 				new_project.name + " - " + Global.PRODUCT_NAME + " " + Global.current_version
 			)
@@ -427,7 +459,7 @@ func open_pxo_file(
 	return new_project
 
 
-func open_v0_pxo_file(path: String, empty_project: bool) -> Project:
+func open_v0_pxo_file(path: String, empty_project: bool, transient := false) -> Project:
 	var file := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
 	if FileAccess.get_open_error() == ERR_FILE_UNRECOGNIZED:
 		# If the file is not compressed open it raw (pre-v0.7)
@@ -454,12 +486,11 @@ func open_v0_pxo_file(path: String, empty_project: bool) -> Project:
 	var new_project: Project
 	if empty_project:
 		new_project = Global.current_project
-		new_project.frames = []
-		new_project.layers = []
-		new_project.animation_tags.clear()
-		new_project.name = path.uri_decode().get_file().get_basename()
+		_reset_reused_empty_project(new_project, path.uri_decode().get_file().get_basename())
 	else:
-		new_project = Project.new([], path.uri_decode().get_file().get_basename())
+		new_project = Project.new(
+			[], path.uri_decode().get_file().get_basename(), Vector2i(64, 64), transient
+		)
 	new_project.deserialize(result, null, file)
 	if result.has("brushes"):
 		for brush in result.brushes:
@@ -470,7 +501,8 @@ func open_v0_pxo_file(path: String, empty_project: bool) -> Project:
 				b_width, b_height, false, Image.FORMAT_RGBA8, buffer
 			)
 			new_project.brushes.append(image)
-			Brushes.add_project_brush(image)
+			if not transient and is_instance_valid(Global.brushes_popup):
+				Brushes.add_project_brush(image)
 
 	if result.has("tile_mask") and result.has("has_mask"):
 		if result.has_mask:
@@ -501,11 +533,15 @@ func save_pxo_file(
 		project.name = path.uri_decode().get_file().trim_suffix(".pxo")
 	var serialized_data := project.serialize()
 	if not serialized_data:
-		Global.popup_error(tr("File failed to save. Converting project data to dictionary failed."))
+		if not quiet and is_instance_valid(Global.error_dialog):
+			Global.popup_error(
+				tr("File failed to save. Converting project data to dictionary failed.")
+			)
 		return false
 	var to_save := JSON.stringify(serialized_data)
 	if not to_save:
-		Global.popup_error(tr("File failed to save. Converting dictionary to JSON failed."))
+		if not quiet and is_instance_valid(Global.error_dialog):
+			Global.popup_error(tr("File failed to save. Converting dictionary to JSON failed."))
 		return false
 
 	# Check if a file with the same name exists. If it does, rename the new file temporarily.
@@ -513,16 +549,24 @@ func save_pxo_file(
 	# NOTE: This cannot work in the case of Android, because SAF only allows a file
 	# to be saved if it has the exact same path as the one the user defined.
 	var temp_path := path
-	if FileAccess.file_exists(path) and not OS.get_name() == "Android":
+	if not path.is_empty() and FileAccess.file_exists(path) and not OS.get_name() == "Android":
 		temp_path = path + "1"
+	if temp_path.is_empty():
+		if not quiet and is_instance_valid(Global.error_dialog):
+			Global.popup_error(
+				(
+					tr("File failed to save. Error code %s (%s)")
+					% [ERR_FILE_BAD_PATH, error_string(ERR_FILE_BAD_PATH)]
+				)
+			)
+		return false
 	var zip_packer := ZIPPacker.new()
 	var err := zip_packer.open(temp_path)
 	if err != OK:
-		Global.popup_error(tr("File failed to save. Error code %s (%s)") % [err, error_string(err)])
-		if temp_path.is_valid_filename():
-			return false
-		if zip_packer:  # this would be null if we attempt to save filenames such as "//\\||.pxo"
-			zip_packer.close()
+		if not quiet and is_instance_valid(Global.error_dialog):
+			Global.popup_error(
+				tr("File failed to save. Error code %s (%s)") % [err, error_string(err)]
+			)
 		return false
 	zip_packer.start_file("data.json")
 	zip_packer.write_file(to_save.to_utf8_buffer())
@@ -544,15 +588,15 @@ func save_pxo_file(
 	# File managers can later use this as a thumbnail for pxo files.
 	var preview := project.new_empty_image()
 	DrawingAlgos.blend_layers(preview, current_frame, Vector2i.ZERO, project)
-	var new_width := preview.get_width()
-	var new_height := preview.get_height()
+	var new_width := maxi(1, preview.get_width())
+	var new_height := maxi(1, preview.get_height())
 	var aspect_ratio := float(new_width) / float(new_height)
 	if new_width > new_height:
 		new_width = 256
-		new_height = new_width / aspect_ratio
+		new_height = maxi(1, roundi(float(new_width) / aspect_ratio))
 	else:
 		new_height = 256
-		new_width = new_height * aspect_ratio
+		new_width = maxi(1, roundi(float(new_height) * aspect_ratio))
 	var scaled_preview := Image.new()
 	scaled_preview.copy_from(preview)
 	scaled_preview.resize(new_width, new_height, Image.INTERPOLATE_NEAREST)
@@ -636,11 +680,16 @@ func save_pxo_file(
 			zip_packer.write_file(layer.audio.data)
 			zip_packer.close_file()
 		elif layer.audio is AudioStreamWAV:
-			var tmp_wav := FileAccess.create_temp(FileAccess.READ, "tmp", "wav")
-			layer.audio.save_to_wav(tmp_wav.get_path())
-			zip_packer.start_file(audio_path)
-			zip_packer.write_file(tmp_wav.get_buffer(tmp_wav.get_length()))
-			zip_packer.close_file()
+			var tmp_wav_path := OS.get_temp_dir().path_join(
+				"phosprite_audio_%d_%d.wav" % [Time.get_ticks_usec(), i]
+			)
+			if layer.audio.save_to_wav(tmp_wav_path) == OK and FileAccess.file_exists(tmp_wav_path):
+				var wav_bytes := FileAccess.get_file_as_bytes(tmp_wav_path)
+				zip_packer.start_file(audio_path)
+				zip_packer.write_file(wav_bytes)
+				zip_packer.close_file()
+			if FileAccess.file_exists(tmp_wav_path):
+				DirAccess.remove_absolute(tmp_wav_path)
 	zip_packer.close()
 
 	if temp_path != path:
@@ -1174,8 +1223,36 @@ func open_font_file(path: String) -> FontFile:
 	return font_file
 
 
+func _reset_reused_empty_project(project: Project, next_name: String) -> void:
+	project.frames = []
+	project.layers = []
+	project.animation_tags.clear()
+	project.palettes.clear()
+	project.project_current_palette_name = ""
+	project.brushes.clear()
+	project.tilesets.clear()
+	for meta_key in project.get_meta_list():
+		project.remove_meta(meta_key)
+	project.name = next_name
+
+
+func _discard_uncommitted_project(project: Project, created_tab_index: int) -> void:
+	if (
+		created_tab_index >= 0
+		and is_instance_valid(Global.tabs)
+		and created_tab_index < Global.tabs.get_tab_count()
+	):
+		Global.tabs.set_block_signals(true)
+		Global.tabs.remove_tab(created_tab_index)
+		Global.tabs.set_block_signals(false)
+	if is_instance_valid(project):
+		project.remove()
+
+
 func open_gif_file(path: String) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return false
 	var importer := GifImporter.new(file)
 	var result = importer.import()
 	file.close()
@@ -1204,25 +1281,35 @@ func open_gif_file(path: String) -> bool:
 	new_project.save_path = path.get_basename() + ".pxo"
 	new_project.file_name = new_project.name
 	Global.projects.append(new_project)
-	Global.tabs.current_tab = Global.tabs.get_tab_count() - 1
+	if is_instance_valid(Global.tabs):
+		Global.tabs.current_tab = Global.tabs.get_tab_count() - 1
 	return true
 
 
 # Based on https://www.openraster.org/
-func open_ora_file(path: String) -> void:
+func open_ora_file(path: String) -> bool:
 	var zip_reader := ZIPReader.new()
 	var err := zip_reader.open(path)
 	if err != OK:
 		print("Error opening ora file: ", error_string(err))
-		return
+		return false
+	if not zip_reader.file_exists("stack.xml"):
+		zip_reader.close()
+		return false
 	var data_xml := zip_reader.read_file("stack.xml")
 	var parser := XMLParser.new()
 	err = parser.open_buffer(data_xml)
 	if err != OK:
 		print("Error parsing XML from ora file: ", error_string(err))
 		zip_reader.close()
-		return
+		return false
+	var tabs_before := Global.tabs.get_tab_count() if is_instance_valid(Global.tabs) else 0
 	var new_project := Project.new([Frame.new()], path.uri_decode().get_file().get_basename())
+	var created_tab_index := (
+		Global.tabs.get_tab_count() - 1
+		if is_instance_valid(Global.tabs) and Global.tabs.get_tab_count() > tabs_before
+		else -1
+	)
 	new_project.clear_attribution_data()
 	var selected_layer: BaseLayer
 	var stacks_found := 0
@@ -1313,13 +1400,18 @@ func open_ora_file(path: String) -> void:
 			if node_name == "stack":
 				current_stack.pop_back()
 	zip_reader.close()
+	if new_project.layers.is_empty():
+		_discard_uncommitted_project(new_project, created_tab_index)
+		return false
 	new_project.order_layers()
 	new_project.selected_cels.clear()
-	new_project.change_cel(0, new_project.layers.find(selected_layer))
+	new_project.change_cel(0, maxi(0, new_project.layers.find(selected_layer)))
 	new_project.save_path = path.get_basename() + ".pxo"
 	new_project.file_name = new_project.name
 	Global.projects.append(new_project)
-	Global.tabs.current_tab = Global.tabs.get_tab_count() - 1
+	if is_instance_valid(Global.tabs):
+		Global.tabs.current_tab = Global.tabs.get_tab_count() - 1
+	return true
 
 
 func open_piskel_file(path: String) -> void:
@@ -1405,6 +1497,8 @@ func _on_Autosave_timeout() -> void:
 		return
 	for i in Global.projects.size():
 		var project := Global.projects[i]
+		if project == null or project.is_transient:
+			continue
 		var p_name: String = project.file_name
 		if project.backup_path.is_empty():
 			project.backup_path = (current_session_backup.path_join(
@@ -1417,6 +1511,8 @@ func _on_Autosave_timeout() -> void:
 
 func save_project_to_recent_list(path: String) -> void:
 	var top_menu_container := Global.top_menu_container
+	if not is_instance_valid(top_menu_container):
+		return
 	if path.get_file().substr(0, 7) == "backup-" or path == "":
 		return
 

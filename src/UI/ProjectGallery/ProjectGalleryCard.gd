@@ -20,6 +20,7 @@ var selected := false
 var multiselect_active := false
 var interaction_enabled := true
 var _pointer_active := false
+var _active_touch_index := -1
 var _pointer_origin := Vector2.ZERO
 var _last_touch_msec := -1
 var _last_touch_position := Vector2.ZERO
@@ -247,9 +248,13 @@ func set_thumbnail(image: Image) -> void:
 	thumbnail_loaded = true
 	if image == null or image.is_empty():
 		thumbnail_rect.texture = null
+		if entry != null:
+			entry.thumbnail = null
 		_set_thumbnail_status(tr("Preview unavailable"), true)
 		return
 	thumbnail_rect.texture = ImageTexture.create_from_image(image)
+	if entry != null:
+		entry.thumbnail = null
 	thumbnail_status.visible = false
 
 
@@ -257,6 +262,7 @@ func set_interaction_enabled(value: bool) -> void:
 	interaction_enabled = value
 	if not value:
 		_pointer_active = false
+		_active_touch_index = -1
 
 
 func prepare_reflow(old_rect: Rect2) -> void:
@@ -290,6 +296,7 @@ func reset_visual_transform() -> void:
 
 func clear_transient_press_state() -> void:
 	_pointer_active = false
+	_active_touch_index = -1
 	release_focus()
 
 
@@ -318,14 +325,28 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
-		_remember_touch(touch.position)
 		if touch.pressed:
+			if _active_touch_index != -1 and _active_touch_index != touch.index:
+				return
+			_active_touch_index = touch.index
+			_remember_touch(touch.position)
 			_begin_pointer(touch.position)
 		else:
+			if _active_touch_index != touch.index:
+				return
+			_active_touch_index = -1
+			if touch.canceled or touch.position == Vector2(-1.0, -1.0):
+				if _pointer_active:
+					_pointer_active = false
+					pointer_cancel.emit(entry.path)
+				return
+			_remember_touch(touch.position)
 			_finish_pointer(touch.position)
 		return
 	if event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
+		if _active_touch_index != drag.index:
+			return
 		_remember_touch(drag.position)
 		_maybe_cancel_pointer(drag.position)
 		return

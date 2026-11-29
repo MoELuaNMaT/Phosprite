@@ -145,12 +145,12 @@ func test_p3_b_source_contract_keeps_timing_and_stage_boundaries() -> void:
 	)
 	check_has(
 		coordinator_src,
-		"RecoveryStore.install_staging(project.project_uuid)",
+		"RecoveryStore.install_staging(project.project_uuid",
 		"managed save must install a validated recovery candidate before commit",
 	)
 	check_has(
 		coordinator_src,
-		"RecoveryStore.commit_to_project(project.project_uuid, target_path)",
+		"RecoveryStore.commit_to_project(project.project_uuid, target_path",
 		"managed save must atomically promote recovery into the formal PXO",
 	)
 	check_has(

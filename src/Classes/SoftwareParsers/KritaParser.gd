@@ -281,26 +281,28 @@ static func read_krita_image(image_data: PackedByteArray) -> Image:
 	var max_left := 0
 	var max_top := 0
 	var tile_infos := []
-	# First pass: get info for each tile.
+	# First pass: get info for each tile without slicing on non-delimiter bytes.
+	var total_bytes := image_data.size()
 	for tile in number_of_tiles:
 		var left := -1
 		var top := -1
 		var compressed_size := -1
-		var n_of_bytes := range(byte_offset, image_data.size())
-		for i in n_of_bytes:
+		var i := byte_offset
+		while i < total_bytes:
 			var byte := image_data[i]
-			var slice := image_data.slice(byte_offset, i)
-			var text := slice.get_string_from_ascii()
 			if byte == 44:  # Comma
+				var token := image_data.slice(byte_offset, i).get_string_from_ascii()
 				if left == -1:
-					left = int(text.replace(",", ""))
+					left = int(token)
 				elif top == -1:
-					top = int(text.replace(",", ""))
+					top = int(token)
 				byte_offset = i + 1
 			elif byte == 10:  # Line break
-				compressed_size = int(text.replace("LZF,", ""))
+				var tail := image_data.slice(byte_offset, i).get_string_from_ascii()
+				compressed_size = int(tail.replace("LZF,", ""))
 				byte_offset = i + 1
 				break
+			i += 1
 		tile_infos.append(
 			{"left": left, "top": top, "offset": byte_offset, "size": compressed_size}
 		)
@@ -335,13 +337,16 @@ static func read_krita_image(image_data: PackedByteArray) -> Image:
 		@warning_ignore("integer_division")
 		var n_of_pixels := decompressed_data.size() / 4
 		var final_data := PackedByteArray()
+		final_data.resize(n_of_pixels * 4)
+		var g_offset := n_of_pixels
+		var r_offset := n_of_pixels * 2
+		var a_offset := n_of_pixels * 3
 		for i in n_of_pixels:
-			var blue := decompressed_data[i]
-			var green := decompressed_data[i + n_of_pixels]
-			var red := decompressed_data[i + n_of_pixels * 2]
-			var alpha := decompressed_data[i + n_of_pixels * 3]
-			var final_pixel := PackedByteArray([red, green, blue, alpha])
-			final_data.append_array(final_pixel)
+			var dst := i * 4
+			final_data[dst] = decompressed_data[r_offset + i]
+			final_data[dst + 1] = decompressed_data[g_offset + i]
+			final_data[dst + 2] = decompressed_data[i]
+			final_data[dst + 3] = decompressed_data[a_offset + i]
 		var tile := Image.create_from_data(
 			tile_width, tile_height, false, Image.FORMAT_RGBA8, final_data
 		)

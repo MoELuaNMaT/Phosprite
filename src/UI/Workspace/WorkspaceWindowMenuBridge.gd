@@ -230,7 +230,7 @@ func _on_layouts_submenu_id_pressed(id: int) -> void:
 	if id == 0:
 		if migration.reset_default_layout():
 			_selected_preset = ""
-			_sync_content_visibility()
+			_reconcile_layout_with_active_profile(false)
 			_sync_layout_selection()
 			_rebuild_panels_menu()
 		return
@@ -239,7 +239,7 @@ func _on_layouts_submenu_id_pressed(id: int) -> void:
 	var preset_name := str(_preset_ids[id])
 	if store.load_preset(preset_name):
 		_selected_preset = preset_name
-		_sync_content_visibility()
+		_reconcile_layout_with_active_profile(true)
 		_sync_layout_selection()
 		_rebuild_panels_menu()
 
@@ -270,25 +270,57 @@ func _on_delete_layout_confirmed() -> void:
 
 func _reset_selected_layout() -> void:
 	var reset := false
+	var loaded_named_preset := false
 	if not _has_named_preset():
 		reset = migration.reset_default_layout()
 		if reset:
 			_selected_preset = ""
 	else:
 		reset = store.load_preset(_selected_preset)
+		loaded_named_preset = reset
 	if reset:
-		_sync_content_visibility()
+		_reconcile_layout_with_active_profile(loaded_named_preset)
 		_sync_layout_selection()
 		_rebuild_panels_menu()
 
 
+func _reconcile_layout_with_active_profile(persist_if_profile_enforced: bool) -> void:
+	var enforced_profile := false
+	if migration != null:
+		var profile_id := migration.get_ui_profile()
+		var ui3 := migration.get(&"_ui_profile_3") as Node
+		var ui4 := migration.get(&"_ui_profile_4") as Node
+		if profile_id == 3 and is_instance_valid(ui3) and ui3.has_method(&"enforce_workspace"):
+			ui3.call(&"enforce_workspace")
+			enforced_profile = true
+		elif profile_id == 4 and is_instance_valid(ui4) and ui4.has_method(&"enforce_workspace"):
+			ui4.call(&"enforce_workspace")
+			enforced_profile = true
+		if migration.has_method(&"sync_workspace_content_visibility"):
+			migration.sync_workspace_content_visibility()
+			enforced_profile = enforced_profile or profile_id in [3, 4]
+	_sync_content_visibility()
+	if persist_if_profile_enforced and enforced_profile and store != null:
+		store.save_current_layout()
+
+
 func _sync_content_visibility() -> void:
+	if migration == null or manager == null or surface == null:
+		return
 	for module_id in migration.get_panel_ids():
 		var module := manager.get_instance(module_id)
 		if module == null or module.get_content() == null:
 			continue
+		var placement := surface.get_module_placement(module_id)
 		module.get_content().visible = (
-			surface.get_module_placement(module_id) != WorkspaceSurface.Placement.NONE
+			placement != WorkspaceSurface.Placement.NONE
+			and (
+				(
+					placement != WorkspaceSurface.Placement.COLLAPSED
+					and not module.is_content_collapsed()
+				)
+				or surface.is_peeking(module_id)
+			)
 		)
 
 
@@ -313,7 +345,7 @@ func _on_preset_changed(_preset_name: String) -> void:
 
 func _on_preset_loaded(preset_name: String) -> void:
 	_selected_preset = preset_name
-	_sync_content_visibility()
+	_reconcile_layout_with_active_profile(true)
 	_sync_layout_selection()
 	_rebuild_panels_menu()
 

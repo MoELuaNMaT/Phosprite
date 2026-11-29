@@ -25,9 +25,10 @@ Do NOT save over this file using version 1.2 and on, otherwise your 3D data will
 var name := "":
 	set(value):
 		name = value
-		var project_index := Global.projects.find(self)
-		if project_index < Global.tabs.tab_count and project_index > -1:
-			Global.tabs.set_tab_title(project_index, name)
+		if not is_transient and is_instance_valid(Global.tabs):
+			var project_index := Global.projects.find(self)
+			if project_index < Global.tabs.tab_count and project_index > -1:
+				Global.tabs.set_tab_title(project_index, name)
 		file_name = name
 var size: Vector2i:
 	set = _size_changed
@@ -40,18 +41,31 @@ var color_mode: int = Image.FORMAT_RGBA8:
 			color_mode = value
 			for cel in get_all_pixel_cels():
 				cel.set_indexed_mode(is_indexed())
-		Global.canvas.color_index.queue_redraw()
+		if not is_transient and is_instance_valid(Global.canvas):
+			Global.canvas.color_index.queue_redraw()
 var fill_color := Color(0)
 var has_changed := false:
 	set(value):
 		has_changed = value
+		if is_transient:
+			return
 		var tab_index := Global.projects.find(self)
 		if value:
 			Global.project_data_changed.emit(self)
-			Global.tabs.set_tab_title(tab_index, name + "(*)")
+			if (
+				is_instance_valid(Global.tabs)
+				and tab_index > -1
+				and tab_index < Global.tabs.tab_count
+			):
+				Global.tabs.set_tab_title(tab_index, name + "(*)")
 			JavaScriptBridge.eval("setUnsavedChanges(true);")
 		else:
-			Global.tabs.set_tab_title(tab_index, name)
+			if (
+				is_instance_valid(Global.tabs)
+				and tab_index > -1
+				and tab_index < Global.tabs.tab_count
+			):
+				Global.tabs.set_tab_title(tab_index, name)
 			JavaScriptBridge.eval("setUnsavedChanges(false);")
 # frames and layers Arrays should generally only be modified directly when
 # opening/creating a project. When modifying the current project, use
@@ -106,10 +120,10 @@ var x_symmetry_point: float
 var y_symmetry_point: float
 var xy_symmetry_point: Vector2
 var x_minus_y_symmetry_point: Vector2
-var x_symmetry_axis := SymmetryGuide.new()
-var y_symmetry_axis := SymmetryGuide.new()
-var diagonal_xy_symmetry_axis := SymmetryGuide.new()
-var diagonal_x_minus_y_symmetry_axis := SymmetryGuide.new()
+var x_symmetry_axis: SymmetryGuide
+var y_symmetry_axis: SymmetryGuide
+var diagonal_xy_symmetry_axis: SymmetryGuide
+var diagonal_x_minus_y_symmetry_axis: SymmetryGuide
 
 var selection_map := SelectionMap.new()
 var prev_selection_map := SelectionMap.new()
@@ -118,7 +132,8 @@ var prev_selection_map := SelectionMap.new()
 var selection_offset := Vector2i.ZERO:
 	set(value):
 		selection_offset = value
-		Global.canvas.selection.marching_ants_outline.offset = selection_offset
+		if not is_transient and is_instance_valid(Global.canvas):
+			Global.canvas.selection.marching_ants_outline.offset = selection_offset
 var has_selection := false
 var tilesets: Array[TileSetCustom]
 
@@ -131,6 +146,7 @@ var cameras_offset: PackedVector2Array = [Vector2.ZERO, Vector2.ZERO, Vector2.ZE
 
 # Export settings are owned by the project. Compatibility properties keep older
 # Phosprite code and extensions working while core export logic uses export_profile.
+var is_transient := false
 var save_path := ""
 var project_uuid := ""
 var export_profile := ExportProfile.new()
@@ -183,45 +199,57 @@ static func _uses_user_directory() -> bool:
 	)
 
 
-func _init(_frames: Array[Frame] = [], _name := tr("untitled"), _size := Vector2i(64, 64)) -> void:
+func _init(
+	_frames: Array[Frame] = [],
+	_name := tr("untitled"),
+	_size := Vector2i(64, 64),
+	_is_transient := false
+) -> void:
+	is_transient = _is_transient
 	project_uuid = ProjectIdentityScript.generate_uuid()
 	frames = _frames
 	name = _name
 	size = _size
 	tiles = Tiles.new(size)
 	selection_map.copy_from(Image.create(size.x, size.y, false, Image.FORMAT_LA8))
-	Global.tabs.add_tab(name)
+	if not is_transient and is_instance_valid(Global.tabs):
+		Global.tabs.add_tab(name)
 	undo_redo.max_steps = Global.max_undo_steps
 
 	x_symmetry_point = size.x - 1
 	y_symmetry_point = size.y - 1
 	xy_symmetry_point = size * 0.5
 	x_minus_y_symmetry_point = xy_symmetry_point
-	x_symmetry_axis.type = Guide.Types.HORIZONTAL
-	x_symmetry_axis.project = self
-	x_symmetry_axis.add_point(Vector2(-19999, y_symmetry_point / 2 + 0.5))
-	x_symmetry_axis.add_point(Vector2(19999, y_symmetry_point / 2 + 0.5))
-	Global.canvas.add_child(x_symmetry_axis)
+	if not is_transient and is_instance_valid(Global.control) and is_instance_valid(Global.canvas):
+		x_symmetry_axis = SymmetryGuide.new()
+		x_symmetry_axis.type = Guide.Types.HORIZONTAL
+		x_symmetry_axis.project = self
+		x_symmetry_axis.add_point(Vector2(-19999, y_symmetry_point / 2 + 0.5))
+		x_symmetry_axis.add_point(Vector2(19999, y_symmetry_point / 2 + 0.5))
+		Global.canvas.add_child(x_symmetry_axis)
 
-	y_symmetry_axis.type = Guide.Types.VERTICAL
-	y_symmetry_axis.project = self
-	y_symmetry_axis.add_point(Vector2(x_symmetry_point / 2 + 0.5, -19999))
-	y_symmetry_axis.add_point(Vector2(x_symmetry_point / 2 + 0.5, 19999))
-	Global.canvas.add_child(y_symmetry_axis)
+		y_symmetry_axis = SymmetryGuide.new()
+		y_symmetry_axis.type = Guide.Types.VERTICAL
+		y_symmetry_axis.project = self
+		y_symmetry_axis.add_point(Vector2(x_symmetry_point / 2 + 0.5, -19999))
+		y_symmetry_axis.add_point(Vector2(x_symmetry_point / 2 + 0.5, 19999))
+		Global.canvas.add_child(y_symmetry_axis)
 
-	diagonal_xy_symmetry_axis.type = Guide.Types.XY
-	diagonal_xy_symmetry_axis.project = self
-	diagonal_xy_symmetry_axis.add_point(Vector2(19999, -19999))
-	diagonal_xy_symmetry_axis.add_point(Vector2(-19999, 19999) + xy_symmetry_point * 2.0)
-	Global.canvas.add_child(diagonal_xy_symmetry_axis)
+		diagonal_xy_symmetry_axis = SymmetryGuide.new()
+		diagonal_xy_symmetry_axis.type = Guide.Types.XY
+		diagonal_xy_symmetry_axis.project = self
+		diagonal_xy_symmetry_axis.add_point(Vector2(19999, -19999))
+		diagonal_xy_symmetry_axis.add_point(Vector2(-19999, 19999) + xy_symmetry_point * 2.0)
+		Global.canvas.add_child(diagonal_xy_symmetry_axis)
 
-	diagonal_x_minus_y_symmetry_axis.type = Guide.Types.X_MINUS_Y
-	diagonal_x_minus_y_symmetry_axis.project = self
-	diagonal_x_minus_y_symmetry_axis.add_point(Vector2(-19999, -19999))
-	diagonal_x_minus_y_symmetry_axis.add_point(
-		Vector2(19999, 19999) + x_minus_y_symmetry_point * 2.0
-	)
-	Global.canvas.add_child(diagonal_x_minus_y_symmetry_axis)
+		diagonal_x_minus_y_symmetry_axis = SymmetryGuide.new()
+		diagonal_x_minus_y_symmetry_axis.type = Guide.Types.X_MINUS_Y
+		diagonal_x_minus_y_symmetry_axis.project = self
+		diagonal_x_minus_y_symmetry_axis.add_point(Vector2(-19999, -19999))
+		diagonal_x_minus_y_symmetry_axis.add_point(
+			Vector2(19999, 19999) + x_minus_y_symmetry_point * 2.0
+		)
+		Global.canvas.add_child(diagonal_x_minus_y_symmetry_axis)
 
 	# Web has no filesystem access; Android routes through SAF content:// URIs
 	# and iOS sandboxes every app, so neither can resolve a writable system
@@ -235,15 +263,36 @@ func _init(_frames: Array[Frame] = [], _name := tr("untitled"), _size := Vector2
 			"data", "current_dir", OS.get_system_dir(OS.SYSTEM_DIR_DESKTOP)
 		)
 	initialize_attribution_data()
-	Global.project_created.emit(self)
+	if not is_transient:
+		Global.project_created.emit(self)
 
 
 func remove() -> void:
-	undo_redo.free()
+	if is_instance_valid(undo_redo):
+		undo_redo.free()
+	for symmetry_guide: SymmetryGuide in [
+		x_symmetry_axis,
+		y_symmetry_axis,
+		diagonal_xy_symmetry_axis,
+		diagonal_x_minus_y_symmetry_axis,
+	]:
+		if is_instance_valid(symmetry_guide):
+			guides.erase(symmetry_guide)
+			if is_instance_valid(symmetry_guide.get_parent()):
+				symmetry_guide.get_parent().remove_child(symmetry_guide)
+			symmetry_guide.free()
 	for ri in reference_images:
-		ri.queue_free()
+		if is_instance_valid(ri):
+			if is_instance_valid(ri.get_parent()):
+				ri.get_parent().remove_child(ri)
+			ri.queue_free()
 	for guide in guides:
-		guide.queue_free()
+		if is_instance_valid(guide):
+			if is_instance_valid(guide.get_parent()):
+				guide.get_parent().remove_child(guide)
+			guide.free()
+	reference_images.clear()
+	guides.clear()
 	for frame in frames:
 		for l in layers.size():
 			var cel: BaseCel = frame.cels[l]
@@ -622,7 +671,7 @@ func deserialize(dict: Dictionary, zip_reader: ZIPReader = null, file: FileAcces
 			new_tag.user_data = tag.get("user_data", "")
 			animation_tags.append(new_tag)
 		animation_tags = animation_tags
-	if dict.has("guides"):
+	if dict.has("guides") and not is_transient and is_instance_valid(Global.canvas):
 		for g in dict.guides:
 			var guide := Guide.new()
 			guide.type = g.type
@@ -635,7 +684,7 @@ func deserialize(dict: Dictionary, zip_reader: ZIPReader = null, file: FileAcces
 			guide.has_focus = false
 			guide.project = self
 			Global.canvas.add_child(guide)
-	if dict.has("reference_images"):
+	if dict.has("reference_images") and not is_transient and is_instance_valid(Global.canvas):
 		for g in dict.reference_images:
 			var ri := ReferenceImage.new()
 			ri.project = self
@@ -646,14 +695,16 @@ func deserialize(dict: Dictionary, zip_reader: ZIPReader = null, file: FileAcces
 	if dict.has("symmetry_points"):
 		x_symmetry_point = dict.symmetry_points[0]
 		y_symmetry_point = dict.symmetry_points[1]
-		for point in x_symmetry_axis.points.size():
-			var new_pos := x_symmetry_axis.points[point]
-			new_pos.y = floorf(y_symmetry_point / 2 + 1)
-			x_symmetry_axis.set_point_position(point, new_pos)
-		for point in y_symmetry_axis.points.size():
-			var new_pos := y_symmetry_axis.points[point]
-			new_pos.x = floorf(x_symmetry_point / 2 + 1)
-			y_symmetry_axis.set_point_position(point, new_pos)
+		if is_instance_valid(x_symmetry_axis):
+			for point in x_symmetry_axis.points.size():
+				var new_pos := x_symmetry_axis.points[point]
+				new_pos.y = floorf(y_symmetry_point / 2 + 1)
+				x_symmetry_axis.set_point_position(point, new_pos)
+		if is_instance_valid(y_symmetry_axis):
+			for point in y_symmetry_axis.points.size():
+				var new_pos := y_symmetry_axis.points[point]
+				new_pos.x = floorf(x_symmetry_point / 2 + 1)
+				y_symmetry_axis.set_point_position(point, new_pos)
 	next_keyframe_id = dict.get("next_keyframe_id", next_keyframe_id)
 	var serialized_export_profile = dict.get("export_profile", {})
 	if serialized_export_profile is Dictionary and not serialized_export_profile.is_empty():
@@ -678,7 +729,13 @@ func deserialize(dict: Dictionary, zip_reader: ZIPReader = null, file: FileAcces
 	_deserialize_metadata(self, dict)
 	order_layers()
 	selected_cels.clear()
-	change_cel.call_deferred(loaded_current_frame, loaded_current_layer)
+	if is_transient:
+		current_frame = loaded_current_frame
+		current_layer = loaded_current_layer
+		selected_cels.append([current_frame, current_layer])
+		order_layers()
+	else:
+		change_cel.call_deferred(loaded_current_frame, loaded_current_layer)
 
 
 func _serialize_metadata(object: Object) -> Dictionary:
@@ -741,7 +798,8 @@ func _size_changed(value: Vector2i) -> void:
 		tiles.y_basis = Vector2i(0, value.y)
 	tiles.tile_size = value
 	size = value
-	Global.canvas.crop_rect.reset()
+	if not is_transient and is_instance_valid(Global.canvas):
+		Global.canvas.crop_rect.reset()
 	resized.emit()
 
 
@@ -1055,6 +1113,10 @@ func move_layers(
 		layers.insert(to_indices[i], removed_layers[i])
 		for f in frames.size():
 			frames[f].cels.insert(to_indices[i], removed_cels[i][f])
+	for layer_idx in layers.size():
+		layers[layer_idx].index = layer_idx
+	if not frames.is_empty():
+		order_layers()
 	if Global.current_project == self:
 		LAYER_ORDER_UI.restore(Global.animation_timeline, self, layer_rows)
 		layers_updated.emit()
@@ -1097,6 +1159,10 @@ func swap_layers(a: Dictionary, b: Dictionary) -> void:
 		layers.insert(b.to[i], b_layers[i])
 		for f in frames.size():
 			frames[f].cels.insert(b.to[i], b_cels[i][f])
+	for layer_idx in layers.size():
+		layers[layer_idx].index = layer_idx
+	if not frames.is_empty():
+		order_layers()
 	if Global.current_project == self:
 		LAYER_ORDER_UI.restore(Global.animation_timeline, self, layer_rows)
 	layers_updated.emit()
@@ -1149,8 +1215,13 @@ func swap_cel(a_frame: int, a_layer: int, b_frame: int, b_layer: int) -> void:
 
 ## Change the current reference image
 func set_reference_image_index(new_index: int) -> void:
-	reference_index = clamp(-1, new_index, reference_images.size() - 1)
-	Global.canvas.reference_image_container.update_index(reference_index)
+	reference_index = clampi(new_index, -1, reference_images.size() - 1)
+	if (
+		not is_transient
+		and is_instance_valid(Global.canvas)
+		and is_instance_valid(Global.canvas.reference_image_container)
+	):
+		Global.canvas.reference_image_container.update_index(reference_index)
 
 
 ## Returns the reference image based on reference_index

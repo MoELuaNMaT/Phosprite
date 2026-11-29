@@ -7,7 +7,10 @@ const BrushShapes := preload("res://src/Tools/BrushShapeGenerator.gd")
 var _draw_mode := DrawMode.PIXELS:
 	set(value):
 		_draw_mode = value
-		$Brush.visible = value == DrawMode.PIXELS
+		var brush_node := get_node_or_null(^"Brush") as Control
+		if brush_node != null:
+			brush_node.visible = value == DrawMode.PIXELS
+		_apply_ios_compact_options()
 var _brush_size := 1
 var _brush := Brushes.get_default_brush()
 var _indicator := BitMap.new()
@@ -31,14 +34,30 @@ func get_config() -> Dictionary:
 
 
 func set_config(config: Dictionary) -> void:
+	super.set_config(config)
 	var type: int = config.get("brush_type", _brush.type)
 	var index: int = config.get("brush_index", _brush.index)
 	_draw_mode = config.get("draw_mode", _draw_mode)
-	_brush = Global.brushes_popup.get_brush(type, index)
+	if is_instance_valid(Global.brushes_popup):
+		_brush = Global.brushes_popup.get_brush(type, index)
+	else:
+		var fallback := Brushes.get_default_brush()
+		if (
+			type
+			in [
+				Brushes.PIXEL,
+				Brushes.HOLLOW_SQUARE,
+				Brushes.CIRCLE,
+				Brushes.FILLED_CIRCLE,
+			]
+		):
+			fallback.type = type
+		_brush = fallback
 	_brush_size = config.get("brush_size", _brush_size)
 
 
 func update_config() -> void:
+	super.update_config()
 	$DrawMode.select(_draw_mode)
 	$Brush/BrushSize.value = _brush_size
 	update_brush()
@@ -81,8 +100,10 @@ func cancel_tool() -> void:
 
 func _reset_tool() -> void:
 	_draw_points.clear()
+	_cache_grid_points.clear()
 	_last_position = Vector2.INF
-	Global.canvas.previews_sprite.texture = null
+	if is_instance_valid(Global.canvas) and is_instance_valid(Global.canvas.previews_sprite):
+		Global.canvas.previews_sprite.texture = null
 
 
 func draw_preview() -> void:
@@ -192,6 +213,8 @@ func _draw_tool(pos: Vector2i) -> Array[Vector2i]:
 		match _brush.type:
 			Brushes.PIXEL:
 				return _compute_draw_tool_pixel(pos)
+			Brushes.HOLLOW_SQUARE:
+				return _compute_draw_tool_hollow_square(pos)
 			Brushes.CIRCLE:
 				return _compute_draw_tool_circle(pos, false)
 			Brushes.FILLED_CIRCLE:
@@ -209,11 +232,12 @@ func _compute_draw_tool_grid(pos: Vector2i) -> Array[Vector2i]:
 		var cel := Global.current_project.get_current_cel() as CelTileMap
 		grid_size = cel.get_tile_size()
 		grid_offset = cel.offset % grid_size
-	var grid_center := Tools.snap_to_rectangular_grid_center(pos, grid_size, grid_offset)
+	var grid_center := Vector2i(Tools.snap_to_rectangular_grid_center(pos, grid_size, grid_offset))
 	if grid_center in _cache_grid_points:
 		return result
-	var grid_start := Vector2i(grid_center) - (grid_size / 2)
-	var end := Vector2i(grid_start) + grid_size
+	_cache_grid_points.append(grid_center)
+	var grid_start := grid_center - (grid_size / 2)
+	var end := grid_start + grid_size
 	for y in range(grid_start.y, end.y):
 		for x in range(grid_start.x, end.x):
 			if !_draw_points.has(Vector2i(x, y)):
@@ -229,6 +253,16 @@ func _compute_draw_tool_pixel(pos: Vector2i) -> Array[Vector2i]:
 		for x in range(start.x, end.x):
 			if !_draw_points.has(Vector2i(x, y)):
 				result.append(Vector2i(x, y))
+	return result
+
+
+func _compute_draw_tool_hollow_square(pos: Vector2i) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	var start := pos - Vector2i.ONE * (_brush_size >> 1)
+	for point in BrushShapes.get_points(BrushShapes.Shape.HOLLOW_SQUARE, _brush_size):
+		var canvas_pt := start + point
+		if !_draw_points.has(canvas_pt):
+			result.append(canvas_pt)
 	return result
 
 
@@ -261,9 +295,10 @@ func _compute_draw_tool_brush(pos: Vector2i) -> Array[Vector2i]:
 	brush_mask.create_from_image_alpha(_brush_image, 0.0)
 	for x in brush_mask.get_size().x:
 		for y in brush_mask.get_size().y:
-			if !_draw_points.has(Vector2i(x, y)):
+			var canvas_pt := pos + Vector2i(x, y)
+			if !_draw_points.has(canvas_pt):
 				if brush_mask.get_bitv(Vector2i(x, y)):
-					result.append(pos + Vector2i(x, y))
+					result.append(canvas_pt)
 	return result
 
 
@@ -374,6 +409,8 @@ func _create_brush_indicator() -> BitMap:
 	match _brush.type:
 		Brushes.PIXEL:
 			return _create_pixel_indicator(_brush_size)
+		Brushes.HOLLOW_SQUARE:
+			return _create_hollow_square_indicator(_brush_size)
 		Brushes.CIRCLE:
 			return _create_circle_indicator(_brush_size, false)
 		Brushes.FILLED_CIRCLE:
@@ -386,6 +423,15 @@ func _create_pixel_indicator(brush_size: int) -> BitMap:
 	var bitmap := BitMap.new()
 	bitmap.create(Vector2i.ONE * brush_size)
 	bitmap.set_bit_rect(Rect2i(Vector2i.ZERO, Vector2i.ONE * brush_size), true)
+	return bitmap
+
+
+func _create_hollow_square_indicator(brush_size: int) -> BitMap:
+	var safe_size := maxi(1, brush_size)
+	var bitmap := BitMap.new()
+	bitmap.create(Vector2i.ONE * safe_size)
+	for point in BrushShapes.get_points(BrushShapes.Shape.HOLLOW_SQUARE, safe_size):
+		bitmap.set_bitv(point, true)
 	return bitmap
 
 

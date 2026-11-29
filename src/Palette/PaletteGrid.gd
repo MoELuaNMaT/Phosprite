@@ -5,6 +5,7 @@ signal swatch_pressed(mouse_button: int, index: int)
 signal swatch_double_clicked(mouse_button: int, index: int, position: Vector2)
 signal swatch_dropped(source_index: int, target_index: int)
 signal swatch_dragged_outside(index: int)
+signal touch_reorder_cancelled
 
 const DEFAULT_SWATCH_SIZE := Vector2(26, 26)
 const IOS_DEFAULT_SWATCH_SIZE := Vector2(32, 32)
@@ -62,6 +63,24 @@ func _ready() -> void:
 		call_deferred("_install_ios_palette_touch_targets")
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+		_cancel_ios_touch_state()
+
+
+func _cancel_ios_touch_state() -> void:
+	var had_state := not _ios_touch_candidates.is_empty() or _ios_touch_ui_mode
+	_ios_touch_candidates.clear()
+	_ios_last_tap_msec = -1
+	_ios_last_tap_palette_index = -1
+	_ios_last_tap_position = Vector2.INF
+	_ios_last_tap_nonempty = false
+	if _ios_touch_ui_mode:
+		_restore_pointer_palette_ui()
+	if had_state:
+		touch_reorder_cancelled.emit()
+
+
 func _apply_stage4_swatch_spacing() -> void:
 	# The 32px iPad cell contains a 28px R4 swatch with a 2px inset.
 	# A zero grid gap makes exactly 4px between painted swatches without
@@ -91,6 +110,11 @@ func _apply_stage4_swatch_spacing() -> void:
 
 func _input(event: InputEvent) -> void:
 	if OS.get_name() != "iOS" or not is_visible_in_tree():
+		if (
+			not is_visible_in_tree()
+			and (not _ios_touch_candidates.is_empty() or _ios_touch_ui_mode)
+		):
+			_cancel_ios_touch_state()
 		return
 	if event is InputEventScreenTouch:
 		_handle_ios_palette_touch(event as InputEventScreenTouch)
@@ -337,6 +361,16 @@ func _on_palette_swatch_dragged_outside(index: int) -> void:
 
 
 func _handle_ios_palette_touch(event: InputEventScreenTouch) -> bool:
+	if event.canceled:
+		var was_reordering := false
+		if _ios_touch_candidates.has(event.index):
+			var canceled_candidate: Dictionary = _ios_touch_candidates[event.index]
+			was_reordering = bool(canceled_candidate.get("reordering", false))
+			_ios_touch_candidates.erase(event.index)
+		if was_reordering:
+			touch_reorder_cancelled.emit()
+		return was_reordering
+
 	if event.pressed:
 		var action := _ios_palette_action_at(event.position)
 		if action.is_empty():

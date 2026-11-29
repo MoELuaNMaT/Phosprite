@@ -2,13 +2,23 @@ class_name ProjectImportService
 extends RefCounted
 
 enum ImageMode { LAYER, REFERENCE }
-enum ImportKind { UNKNOWN, PXO, ASEPRITE, IMAGE }
+enum ImportKind { UNKNOWN, PXO, ASEPRITE, GIF, APNG, PSD, KRA, ORA, IMAGE }
 
 const StoragePolicy := preload("res://src/PlatformServices/StoragePolicy.gd")
 const ProjectFactoryScript := preload("res://src/ProjectLibrary/ProjectFactory.gd")
 const ProjectLibraryScript := preload("res://src/ProjectLibrary/ProjectLibrary.gd")
 const ProjectIdentityScript := preload("res://src/ProjectLibrary/ProjectIdentity.gd")
 const CanvasSizeResolverScript := preload("res://src/ProjectLibrary/CanvasSizeResolver.gd")
+
+const DOCUMENT_EXTENSIONS: PackedStringArray = [
+	"ase",
+	"aseprite",
+	"gif",
+	"apng",
+	"psd",
+	"kra",
+	"ora",
+]
 
 const IMAGE_EXTENSIONS: PackedStringArray = [
 	"png",
@@ -38,8 +48,19 @@ func classify_path(source_path: String) -> ImportKind:
 	var extension := source_path.get_extension().to_lower()
 	if extension == StoragePolicy.PROJECT_EXTENSION.trim_prefix("."):
 		return ImportKind.PXO
-	if extension in ["ase", "aseprite"]:
-		return ImportKind.ASEPRITE
+	match extension:
+		"ase", "aseprite":
+			return ImportKind.ASEPRITE
+		"gif":
+			return ImportKind.GIF
+		"apng":
+			return ImportKind.APNG
+		"psd":
+			return ImportKind.PSD
+		"kra":
+			return ImportKind.KRA
+		"ora":
+			return ImportKind.ORA
 	if extension in IMAGE_EXTENSIONS:
 		return ImportKind.IMAGE
 	return ImportKind.UNKNOWN
@@ -116,12 +137,186 @@ func import_aseprite(source_path: String) -> Project:
 	var target_path := ProjectFactoryScript.make_unique_project_path(
 		source_path.uri_decode().get_file().get_basename(), projects_directory
 	)
+	if project.palettes.is_empty():
+		ProjectFactoryScript.ensure_default_project_palettes(project)
 	project.name = target_path.get_file().get_basename()
 	project.file_name = project.name
 	project.has_changed = true
 	if not save_coordinator.flush_project(project, "import_aseprite", target_path):
 		_rollback_import(project, target_path, previous_index)
 		last_error = "Converted Aseprite project could not be committed."
+		return null
+	return project
+
+
+func import_document(source_path: String) -> Project:
+	match classify_path(source_path):
+		ImportKind.ASEPRITE:
+			return import_aseprite(source_path)
+		ImportKind.GIF:
+			return import_gif(source_path)
+		ImportKind.APNG:
+			return import_apng(source_path)
+		ImportKind.PSD:
+			return import_psd(source_path)
+		ImportKind.KRA:
+			return import_kra(source_path)
+		ImportKind.ORA:
+			return import_ora(source_path)
+		_:
+			last_error = "Unsupported document format."
+			return null
+
+
+func import_gif(source_path: String) -> Project:
+	last_error = ""
+	if not _prepare_import_directory():
+		return null
+	if not FileAccess.file_exists(source_path):
+		last_error = "GIF source does not exist."
+		return null
+	var previous_index := Global.current_project_index
+	var project_count := Global.projects.size()
+	if not OpenSave.open_gif_file(source_path):
+		last_error = "GIF file could not be parsed."
+		return null
+	return _commit_parsed_project(
+		_capture_imported_project(project_count), source_path, previous_index, "import_gif"
+	)
+
+
+func import_apng(source_path: String) -> Project:
+	last_error = ""
+	if not _prepare_import_directory():
+		return null
+	if not FileAccess.file_exists(source_path):
+		last_error = "APNG source does not exist."
+		return null
+
+	var previous_index := Global.current_project_index
+	var apng_res := AImgIOAPNGImporter.load_from_file(source_path)
+	if apng_res[0] == null and apng_res[1] is Array:
+		var aimg_frames: Array = apng_res[1]
+		if aimg_frames.is_empty() or not is_instance_valid(aimg_frames[0].content):
+			last_error = "APNG file contains no valid frames."
+			return null
+		var first_size: Vector2i = aimg_frames[0].content.get_size()
+		if not ProjectFactoryScript.is_canvas_size_supported(first_size):
+			last_error = ProjectFactoryScript.canvas_size_limit_message(first_size)
+			return null
+		var project_name := source_path.uri_decode().get_file().get_basename()
+		var project := Project.new([], project_name, first_size)
+		project.layers.append(PixelLayer.new(project))
+		project.fps = 1.0
+		var first_duration: float = aimg_frames[0].duration
+		var frames_agree := true
+		for item in aimg_frames:
+			var aimg_frame: AImgIOFrame = item
+			if aimg_frame.duration != first_duration:
+				frames_agree = false
+				break
+		if frames_agree and first_duration > 0.0:
+			project.fps = 1.0 / first_duration
+		for item in aimg_frames:
+			var aimg_frame: AImgIOFrame = item
+			var frame := Frame.new()
+			if not frames_agree:
+				frame.set_duration_in_seconds(aimg_frame.duration, project.fps)
+			var content := aimg_frame.content.duplicate()
+			content.convert(project.get_image_format())
+			var image_extended := ImageExtended.new()
+			image_extended.copy_from_custom(content)
+			frame.cels.append(PixelCel.new(image_extended, 1.0))
+			project.frames.append(frame)
+		project.order_layers()
+		Global.projects.append(project)
+		return _commit_parsed_project(project, source_path, previous_index, "import_apng")
+
+	# Fallback for single-frame PNG files saved with a .apng extension.
+	var fallback_image := Image.load_from_file(source_path)
+	if not is_instance_valid(fallback_image) or fallback_image.is_empty():
+		last_error = "APNG file could not be decoded."
+		return null
+	return import_image(source_path, fallback_image, ImageMode.LAYER, fallback_image.get_size())
+
+
+func import_psd(source_path: String) -> Project:
+	last_error = ""
+	if not _prepare_import_directory():
+		return null
+	if not FileAccess.file_exists(source_path):
+		last_error = "PSD source does not exist."
+		return null
+	var previous_index := Global.current_project_index
+	var project_count := Global.projects.size()
+	PhotoshopParser.open_photoshop_file(source_path)
+	var project := _capture_imported_project(project_count)
+	if project == null:
+		last_error = "PSD file could not be parsed."
+		return null
+	return _commit_parsed_project(project, source_path, previous_index, "import_psd")
+
+
+func import_kra(source_path: String) -> Project:
+	last_error = ""
+	if not _prepare_import_directory():
+		return null
+	if not FileAccess.file_exists(source_path):
+		last_error = "Krita source does not exist."
+		return null
+	var previous_index := Global.current_project_index
+	var project_count := Global.projects.size()
+	KritaParser.open_kra_file(source_path)
+	var project := _capture_imported_project(project_count)
+	if project == null:
+		last_error = "Krita file could not be parsed."
+		return null
+	return _commit_parsed_project(project, source_path, previous_index, "import_kra")
+
+
+func import_ora(source_path: String) -> Project:
+	last_error = ""
+	if not _prepare_import_directory():
+		return null
+	if not FileAccess.file_exists(source_path):
+		last_error = "OpenRaster source does not exist."
+		return null
+	var previous_index := Global.current_project_index
+	var project_count := Global.projects.size()
+	if not OpenSave.open_ora_file(source_path):
+		last_error = "OpenRaster file could not be parsed."
+		return null
+	return _commit_parsed_project(
+		_capture_imported_project(project_count), source_path, previous_index, "import_ora"
+	)
+
+
+func _commit_parsed_project(
+	project: Project, source_path: String, previous_index: int, flush_reason: String
+) -> Project:
+	if project == null:
+		if last_error.is_empty():
+			last_error = "Document file could not be parsed."
+		return null
+	if (
+		project.layers.is_empty()
+		or project.frames.is_empty()
+		or not ProjectFactoryScript.is_canvas_size_supported(project.size)
+	):
+		_rollback_import(project, "", previous_index)
+		last_error = "Imported document has invalid layers or canvas dimensions."
+		return null
+	if project.palettes.is_empty():
+		ProjectFactoryScript.ensure_default_project_palettes(project)
+	var target_path := ProjectFactoryScript.make_unique_project_path(
+		source_path.uri_decode().get_file().get_basename(), projects_directory
+	)
+	project.name = target_path.get_file().get_basename()
+	project.file_name = project.name
+	project.has_changed = true
+	if not save_coordinator.flush_project(project, flush_reason, target_path):
+		_rollback_import(project, target_path, previous_index)
+		last_error = "Converted project could not be committed."
 		return null
 	return project
 
@@ -247,5 +442,5 @@ func _rollback_import(project: Project, target_path: String, previous_index: int
 	Global.project_switch_guard = switch_guard
 	save_coordinator.forget_project(project, true)
 	project.remove()
-	if FileAccess.file_exists(target_path):
+	if not target_path.is_empty() and FileAccess.file_exists(target_path):
 		DirAccess.remove_absolute(target_path)

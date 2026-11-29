@@ -19,6 +19,7 @@ var _ui_root: Node
 var _touch_ui_mode := false
 var _active_touches: Dictionary = {}
 var _last_touch_event_msec := -1
+var _bind_visit_count := 0
 
 
 func setup(scene_tree: SceneTree, ui_root: Node, force_enabled := false) -> bool:
@@ -46,19 +47,26 @@ func _exit_tree() -> void:
 	_ui_root = null
 
 
+static func is_touch_canceled(touch: InputEventScreenTouch) -> bool:
+	return touch.canceled or (not touch.pressed and touch.position == Vector2(-1, -1))
+
+
 func _input(event: InputEvent) -> void:
 	if not enabled:
 		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
+		var touch_canceled := is_touch_canceled(touch)
 		_last_touch_event_msec = Time.get_ticks_msec()
-		if touch.pressed and not touch.canceled:
+		if touch.pressed and not touch_canceled:
 			_active_touches[touch.index] = true
+		elif not touch.pressed and touch.position == Vector2(-1, -1):
+			_active_touches.clear()
 		else:
 			_active_touches.erase(touch.index)
 		_enter_touch_ui_mode()
 		call_deferred(&"_suppress_hovered_tooltip")
-		if not touch.pressed or touch.canceled:
+		if not touch.pressed or touch_canceled:
 			call_deferred(&"_release_touch_button_focus")
 		return
 	if event is InputEventScreenDrag:
@@ -99,10 +107,16 @@ func _restore_pointer_ui_mode() -> void:
 	_restore_subtree_tooltips(_ui_root)
 
 
+func get_bind_visit_count() -> int:
+	return _bind_visit_count
+
+
 func _on_node_added(node: Node) -> void:
 	if not _is_in_ui_scope(node):
 		return
-	_bind_subtree(node)
+	var control := node as Control
+	if control != null:
+		_bind_control(control)
 
 
 func _bind_subtree(node: Node) -> void:
@@ -116,6 +130,7 @@ func _bind_subtree(node: Node) -> void:
 
 
 func _bind_control(control: Control) -> void:
+	_bind_visit_count += 1
 	# BaseButton creates an additional tooltip for its Shortcut automatically.
 	# This is distinct from Control.tooltip_text and must be disabled separately.
 	if control is BaseButton:

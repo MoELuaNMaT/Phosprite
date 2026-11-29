@@ -193,17 +193,31 @@ func _refresh_stage4_visuals() -> void:
 func clear_highlight() -> void:
 	if not drag_highlight.visible:
 		for connection: Dictionary in drag_highlight.draw.get_connections():
-			var callable: Callable = connection.get("callable", null)
-			if callable:
+			var callable: Callable = connection.get("callable", Callable())
+			if callable.is_valid():
 				drag_highlight.draw.disconnect(callable)
-		await get_tree().process_frame
-		drag_highlight.queue_redraw()
+		if is_inside_tree():
+			await get_tree().process_frame
+		if is_instance_valid(drag_highlight):
+			drag_highlight.queue_redraw()
+
+
+func _disconnect_drag_highlight_draw() -> void:
+	for connection: Dictionary in drag_highlight.draw.get_connections():
+		var callable: Callable = connection.get("callable", Callable())
+		if callable.is_valid():
+			drag_highlight.draw.disconnect(callable)
 
 
 func set_frames_highlight(frame_indices: Array, offset: int) -> void:
-	if drag_highlight.draw.is_connected(_draw_highlight_frames):
-		drag_highlight.draw.disconnect(_draw_highlight_frames)
-	drag_highlight.draw.connect(_draw_highlight_frames.bind(frame_indices, offset))
+	_disconnect_drag_highlight_draw()
+	drag_highlight.draw.connect(_draw_highlight_frames.bind(frame_indices.duplicate(), offset))
+	drag_highlight.queue_redraw()
+
+
+func set_cels_highlight(cel_coords: Array, offset: Vector2i) -> void:
+	_disconnect_drag_highlight_draw()
+	drag_highlight.draw.connect(_draw_highlight_cels.bind(cel_coords.duplicate(true), offset))
 	drag_highlight.queue_redraw()
 
 
@@ -215,14 +229,6 @@ func _draw_highlight_frames(frame_indices: Array, offset: int) -> void:
 			var frame_rect: Rect2i = frame_button.get_global_rect()
 			frame_rect.position -= Vector2i(drag_highlight.global_position)
 			drag_highlight.draw_rect(frame_rect, drag_highlight.color)
-	frame_indices.clear()
-
-
-func set_cels_highlight(cel_coords: Array, offset: Vector2i) -> void:
-	if drag_highlight.draw.is_connected(_draw_highlight_cels):
-		drag_highlight.draw.disconnect(_draw_highlight_cels)
-	drag_highlight.draw.connect(_draw_highlight_cels.bind(cel_coords, offset))
-	drag_highlight.queue_redraw()
 
 
 func _draw_highlight_cels(cel_coords: Array, offset: Vector2i) -> void:
@@ -237,7 +243,6 @@ func _draw_highlight_cels(cel_coords: Array, offset: Vector2i) -> void:
 				var cel_rect: Rect2i = cel_button.get_global_rect()
 				cel_rect.position -= Vector2i(drag_highlight.global_position)
 				drag_highlight.draw_rect(cel_rect, drag_highlight.color)
-	cel_coords.clear()
 
 
 func _input(event: InputEvent) -> void:
@@ -519,8 +524,6 @@ func undo_redo_add_frame(frame_add_index: int) -> Frame:
 
 	# Code to PUSH AHEAD tags starting after the frame
 	var new_animation_tags := project.animation_tags.duplicate()
-	# Loop through the tags to create new classes for them, so that they won't be the same
-	# as Global.current_project.animation_tags's classes. Needed for undo/redo to work properly.
 	for i in new_animation_tags.size():
 		new_animation_tags[i] = new_animation_tags[i].duplicate()
 	# Loop through the tags to see if the frame is in one
@@ -562,8 +565,6 @@ func delete_frames(indices: PackedInt32Array = []) -> void:
 	var frame_correction := 0  # Only needed for tag adjustment
 
 	var new_animation_tags := project.animation_tags.duplicate()
-	# Loop through the tags to create new classes for them, so that they won't be the same
-	# as Global.current_project.animation_tags's classes. Needed for undo/redo to work properly.
 	for i in new_animation_tags.size():
 		new_animation_tags[i] = new_animation_tags[i].duplicate()
 
@@ -634,8 +635,6 @@ func copy_frames(
 	else:
 		copied_indices = range(indices[-1] + 1, indices[-1] + 1 + indices.size())
 	var new_animation_tags := project.animation_tags.duplicate()
-	# Loop through the tags to create new classes for them, so that they won't be the same
-	# as project.animation_tags's classes. Needed for undo/redo to work properly.
 	for i in new_animation_tags.size():
 		new_animation_tags[i] = new_animation_tags[i].duplicate()
 	project.undo_redo.create_action("Add Frame")
@@ -749,8 +748,6 @@ func move_frames(frame: int, rate: int) -> void:
 
 	# Code to RECALCULATE tags due to frame movement
 	var new_animation_tags := project.animation_tags.duplicate()
-	# Loop through the tags to create new classes for them, so that they won't be the same
-	# as Global.current_project.animation_tags's classes. Needed for undo/redo to work properly.
 	for i in new_animation_tags.size():
 		new_animation_tags[i] = new_animation_tags[i].duplicate()
 	for tag: AnimationTag in new_animation_tags:
@@ -830,8 +827,11 @@ func _on_OnionSkinning_pressed() -> void:
 
 
 func _on_timeline_settings_button_pressed() -> void:
-	var pos := Vector2i(onion_skinning_button.global_position) - timeline_settings.size
-	timeline_settings.popup_on_parent(Rect2i(pos.x - 16, pos.y + 32, 136, 126))
+	var clamped := TimelineHeaderControls.compute_timeline_settings_rect(
+		self, onion_skinning_button, timeline_settings
+	)
+	timeline_settings.size = clamped.size
+	timeline_settings.popup_on_parent(clamped)
 
 
 func _on_LoopAnim_pressed() -> void:
@@ -1653,9 +1653,6 @@ func _sync_tag_row_visibility() -> void:
 	adjust_scroll_container.call_deferred()
 
 
-## This is useful in case tags get modified DURING the animation is playing
-## otherwise, this code is useless in this context, since these values are being set
-## when the play buttons get pressed anyway
 func set_timeline_first_and_last_frames() -> void:
 	var project := Global.current_project
 	first_frame = 0
@@ -1752,9 +1749,6 @@ func project_changed() -> void:
 
 			var layer_button := layer_vbox.get_child(vbox_child_count - 1 - layer)
 			layer_button.button_pressed = true
-	# Because we are re-creating the nodes, we need to wait one frame in order to call
-	# ensure_control_visible. If waiting wasn't needed, this piece of code wouldn't be needed
-	# anyway, since _cel_switched already calls ensure_control_visible.
 	await get_tree().process_frame
 	if project != Global.current_project:
 		# Needed in case we load multiple projects at once.

@@ -113,6 +113,14 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if (
+		event is InputEventMouse
+		and event.device == InputEvent.DEVICE_ID_EMULATION
+		and not event.has_meta(&"canvas_adapter_synthetic")
+		and Global.canvas != null
+		and Global.canvas.is_touch_adapter_enabled()
+	):
+		return
 	if not Tools.selection_tool_has_selection():
 		return
 	var project := Global.current_project
@@ -309,7 +317,13 @@ func clamp_transform_image_space(
 	return t
 
 
+func _notify_selection_context_menu() -> void:
+	if is_instance_valid(selection_node):
+		selection_node._update_selection_context_menu()
+
+
 func _on_preview_transform_changed() -> void:
+	_notify_selection_context_menu()
 	if not pre_transformed_image.is_empty():
 		transformed_image.copy_from(pre_transformed_image)
 		var bounds := DrawingAlgos.get_transformed_bounds(
@@ -598,6 +612,7 @@ func set_selection(selection_map: SelectionMap, selection_rect: Rect2i) -> void:
 		preview_transform = Transform2D.IDENTITY
 	original_selection_transform = preview_transform
 	pre_transform_tilemap_cells.clear()
+	_notify_selection_context_menu()
 	queue_redraw()
 
 
@@ -619,6 +634,7 @@ func begin_transform(
 			selection_node.undo_data = selection_node.get_undo_data(false)
 			only_transforms_selection = true
 		currently_transforming = true
+		_notify_selection_context_menu()
 		return
 	else:
 		if only_transforms_selection:
@@ -627,11 +643,13 @@ func begin_transform(
 			Global.transform_content_confirmed.emit(project, false)
 	currently_transforming = true
 	if not pre_transformed_image.is_empty():
+		_notify_selection_context_menu()
 		return
 	if is_instance_valid(image):
 		pre_transformed_image = image
 		transformed_image.copy_from(pre_transformed_image)
 		image_texture.set_image(transformed_image)
+		_notify_selection_context_menu()
 		return
 	selection_node.undo_data = selection_node.get_undo_data(true)
 	var map_copy := project.selection_map.return_cropped_copy(project, project.size)
@@ -639,6 +657,7 @@ func begin_transform(
 	var current_cel := project.get_current_cel()
 	if current_cel is CelTileMap and Tools.is_placing_tiles():
 		if current_cel.get_tile_shape() != TileSet.TILE_SHAPE_SQUARE:
+			_notify_selection_context_menu()
 			return
 		pre_transform_tilemap_cells = (current_cel as CelTileMap).get_selected_cells(
 			project.selection_map, selection_rect
@@ -653,6 +672,7 @@ func begin_transform(
 	pre_transformed_image.blit_rect_mask(blended_image, map_copy, selection_rect, Vector2i.ZERO)
 	image_texture.set_image(pre_transformed_image)
 	if pre_transformed_image.is_empty():
+		_notify_selection_context_menu()
 		return
 	transformed_image.copy_from(pre_transformed_image)
 	queue_redraw()
@@ -674,6 +694,7 @@ func begin_transform(
 		)
 	for cel_index in project.selected_cels:
 		canvas.update_texture(cel_index[1])
+	_notify_selection_context_menu()
 
 
 func reset_transform() -> void:
@@ -686,6 +707,7 @@ func reset_transform() -> void:
 	pre_transform_tilemap_cells.clear()
 	for cel in selection_node.get_selected_draw_cels():
 		cel.transformed_content = null
+	_notify_selection_context_menu()
 	queue_redraw()
 
 

@@ -1,6 +1,7 @@
 class_name LayerTouchAdapter
 extends Node
 
+const TOUCH_MODAL_GUARD := preload("res://src/InputAdapter/TouchModalGuard.gd")
 const IOS_TOUCH_TAP_SLOP_PX := 12.0
 const IOS_LAYER_SWIPE_DISTANCE_PX := 28.0
 const IOS_LAYER_SWIPE_DIRECTION_RATIO := 1.35
@@ -33,6 +34,7 @@ var _swipe_feedback_home_x := 0.0
 
 
 func _ready() -> void:
+	_bind_host_visibility()
 	if OS.get_name() != "iOS":
 		set_process_input(false)
 		set_process(false)
@@ -42,15 +44,55 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_unbind_host_visibility()
+	_abort_hidden_touch_state()
+
+
+func _bind_host_visibility() -> void:
+	var host := get_parent() as LayerButton
+	if not is_instance_valid(host):
+		return
+	_layer_button = host
+	if not _layer_button.visibility_changed.is_connected(_on_host_visibility_changed):
+		_layer_button.visibility_changed.connect(_on_host_visibility_changed)
+
+
+func _unbind_host_visibility() -> void:
+	if (
+		is_instance_valid(_layer_button)
+		and _layer_button.visibility_changed.is_connected(_on_host_visibility_changed)
+	):
+		_layer_button.visibility_changed.disconnect(_on_host_visibility_changed)
+
+
+func _on_host_visibility_changed() -> void:
+	if not is_instance_valid(_layer_button) or not _layer_button.is_visible_in_tree():
+		_abort_hidden_touch_state()
+
+
+func _abort_hidden_touch_state() -> void:
+	_ios_touch_candidates.clear()
 	_stop_swipe_feedback()
 	_finish_reorder()
+	if _ios_touch_ui_mode:
+		_ios_touch_ui_mode = false
+		if is_instance_valid(_main_button) and _main_button.has_meta(IOS_TOUCH_MOUSE_FILTER_META):
+			_main_button.mouse_filter = int(_main_button.get_meta(IOS_TOUCH_MOUSE_FILTER_META))
+			_main_button.remove_meta(IOS_TOUCH_MOUSE_FILTER_META)
 
 
 func _input(event: InputEvent) -> void:
 	if not _is_ready_for_touch() or not _layer_button.is_visible_in_tree():
+		if not _ios_touch_candidates.is_empty() or _active_reorder_touch >= 0:
+			_abort_hidden_touch_state()
 		return
 	if event is InputEventScreenTouch:
 		var touch := event as InputEventScreenTouch
+		if (
+			touch.pressed
+			and TOUCH_MODAL_GUARD.is_occluded_for_control(_layer_button, touch.position)
+		):
+			return
 		if _active_rename_owns_touch(touch):
 			return
 		_handle_ios_layer_touch(touch)
@@ -61,6 +103,9 @@ func _input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if not is_instance_valid(_layer_button) or not _layer_button.is_visible_in_tree():
+		_abort_hidden_touch_state()
+		return
 	if _active_reorder_touch >= 0:
 		if not _ios_touch_candidates.has(_active_reorder_touch):
 			_finish_reorder()
@@ -99,7 +144,7 @@ func _process(delta: float) -> void:
 
 
 func _install_ios_layer_touch() -> void:
-	_layer_button = get_parent() as LayerButton
+	_bind_host_visibility()
 	if not is_instance_valid(_layer_button):
 		return
 	_main_button = _layer_button.get_node_or_null("LayerMainButton") as Button
@@ -139,6 +184,8 @@ func _handle_ios_layer_touch(event: InputEventScreenTouch) -> bool:
 		return was_reordering
 
 	if event.pressed:
+		if TOUCH_MODAL_GUARD.is_occluded_for_control(_main_button, event.position):
+			return false
 		if _is_blocked_by_header_or_slider(event.position):
 			return false
 		if not _is_touch_inside_visible_layer_row(event.position):
@@ -439,18 +486,23 @@ func _finish_reorder() -> void:
 
 
 func _clear_drop_highlight() -> void:
-	if is_instance_valid(Global.animation_timeline):
+	if (
+		is_instance_valid(Global.animation_timeline)
+		and is_instance_valid(Global.animation_timeline.get("drag_highlight"))
+	):
 		Global.animation_timeline.drag_highlight.hide()
 
 
 func _clear_reorder_preview() -> void:
 	if is_instance_valid(_reorder_preview):
+		_reorder_preview.hide()
 		_reorder_preview.queue_free()
 	_reorder_preview = null
 
 
 func _clear_source_outline() -> void:
 	if is_instance_valid(_source_outline):
+		_source_outline.hide()
 		_source_outline.queue_free()
 	_source_outline = null
 

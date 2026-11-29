@@ -22,6 +22,11 @@ func test_share_service_mime_types() -> void:
 		"video/webm",
 		"WebM must use the native video MIME type"
 	)
+	check_eq(
+		SHARE_SERVICE.share_plugin_mime_type_for_path("user://.share_export/anim.gif"),
+		"application/octet-stream",
+		"SharePlugin fallback payload must bypass static UIImage conversion for GIF"
+	)
 
 
 func test_share_export_waits_for_animated_artifact() -> void:

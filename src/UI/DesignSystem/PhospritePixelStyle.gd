@@ -125,7 +125,7 @@ static func make_beveled_button_style(
 	pad_x := 12.0,
 	pad_y := 6.0
 ) -> StyleBoxTexture:
-	var u := clampi(stroke, 3, 5)
+	var u := clampi(stroke, BAR_U, 5)
 	var shadow_offset := u if (with_shadow or pressed_shift) else 0
 	var side := u * 11
 	var body_side := side - shadow_offset
@@ -233,7 +233,7 @@ static func make_beveled_dock_bar_style(
 	cast_shadow: Color,
 	stroke := BAR_U
 ) -> StyleBoxTexture:
-	var u := clampi(stroke, 3, 5)
+	var u := clampi(stroke, BAR_U, 5)
 	var w := u * 6
 	var h := u * 8
 	var tex_key := (
@@ -290,7 +290,7 @@ static func make_recessed_well_style(
 	pad_x := 12.0,
 	pad_y := 6.0
 ) -> StyleBoxTexture:
-	var u := clampi(stroke, 3, 5)
+	var u := clampi(stroke, BAR_U, 5)
 	var side := u * 8
 	var tex_key := (
 		"chibi_well|%s|%s|%s|%s|%d"

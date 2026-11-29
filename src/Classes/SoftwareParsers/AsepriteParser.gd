@@ -60,8 +60,16 @@ static func open_aseprite_file(path: String) -> bool:
 	var frames := ase_file.get_16()
 	var project_width := ase_file.get_16()
 	var project_height := ase_file.get_16()
+	if project_width <= 0 or project_height <= 0:
+		return false
 	var project_size := Vector2i(project_width, project_height)
+	var tabs_before := Global.tabs.get_tab_count() if is_instance_valid(Global.tabs) else 0
 	var new_project := Project.new([], path.get_file().get_basename(), project_size)
+	var created_tab_index := (
+		Global.tabs.get_tab_count() - 1
+		if is_instance_valid(Global.tabs) and Global.tabs.get_tab_count() > tabs_before
+		else -1
+	)
 	new_project.fps = 1.0
 	new_project.clear_attribution_data()
 	var color_depth := ase_file.get_16()
@@ -79,7 +87,7 @@ static func open_aseprite_file(path: String) -> bool:
 	ase_file.get_32()
 	var palette_entry_index := ase_file.get_8()  # Represents transparent color in indexed mode
 	ase_file.get_buffer(3)  # To ignore
-	var number_of_colors := ase_file.get_16()
+	var _number_of_colors := ase_file.get_16()
 	var _pixel_width := ase_file.get_8()
 	var _pixel_height := ase_file.get_8()
 	var _grid_position_x := signed_16(ase_file.get_16())
@@ -95,7 +103,8 @@ static func open_aseprite_file(path: String) -> bool:
 		var frame_magic_number := ase_file.get_16()
 		if frame_magic_number != 0xF1FA:
 			printerr("Error in frame %s" % i)
-			continue
+			_cleanup_failed_project(new_project, created_tab_index)
+			return false
 		var frame := Frame.new()
 		var number_of_chunks := ase_file.get_16()
 		var frame_dur := ase_file.get_16()
@@ -156,10 +165,18 @@ static func open_aseprite_file(path: String) -> bool:
 						layer.expanded = layer_flags & 32 != 32
 					elif layer_type == 2:
 						var tileset_index := ase_file.get_32()
+						if tileset_index < 0 or tileset_index >= new_project.tilesets.size():
+							printerr("Invalid Aseprite tileset index.")
+							_cleanup_failed_project(new_project, created_tab_index)
+							return false
 						var tileset := new_project.tilesets[tileset_index]
 						layer = LayerTileMap.new(new_project, tileset, layer_name)
 						layer.blend_mode = match_blend_modes(layer_blend_mode)
 						layer.opacity = layer_opacity
+					if layer == null:
+						printerr("Unsupported Aseprite layer type.")
+						_cleanup_failed_project(new_project, created_tab_index)
+						return false
 					layer.visible = layer_flags & 1 == 1
 					layer.locked = layer_flags & 2 != 2
 					layer.new_cels_linked = layer_flags & 16 == 16
@@ -168,6 +185,10 @@ static func open_aseprite_file(path: String) -> bool:
 					layer.set_meta(&"layer_child_level", layer_child_level)
 				ChunkTypes.CEL:
 					var layer_index := ase_file.get_16()
+					if layer_index < 0 or layer_index >= new_project.layers.size():
+						printerr("Invalid Aseprite cel layer index.")
+						_cleanup_failed_project(new_project, created_tab_index)
+						return false
 					var layer := new_project.layers[layer_index]
 					var cel := layer.new_empty_cel()
 					var x_pos := signed_16(ase_file.get_16())
@@ -187,9 +208,11 @@ static func open_aseprite_file(path: String) -> bool:
 							)
 							if color_bytes.size() != width * height * pixel_byte:
 								printerr("Could not decompress Aseprite image cel.")
+								_cleanup_failed_project(new_project, created_tab_index)
 								return false
 						elif color_bytes.size() != width * height * pixel_byte:
 							printerr("Invalid Aseprite raw image cel size.")
+							_cleanup_failed_project(new_project, created_tab_index)
 							return false
 						if color_depth > 8:
 							var ase_cel_image := Image.create_from_data(
@@ -213,6 +236,17 @@ static func open_aseprite_file(path: String) -> bool:
 							cel.get_image().convert_indexed_to_rgb()
 					elif cel_type == 1:  # Linked cel
 						var frame_position_to_link_with := ase_file.get_16()
+						if (
+							frame_position_to_link_with < 0
+							or frame_position_to_link_with >= new_project.frames.size()
+							or (
+								layer_index
+								>= new_project.frames[frame_position_to_link_with].cels.size()
+							)
+						):
+							printerr("Invalid Aseprite linked cel target frame.")
+							_cleanup_failed_project(new_project, created_tab_index)
+							return false
 						var cel_to_link := (
 							new_project.frames[frame_position_to_link_with].cels[layer_index]
 						)
@@ -226,7 +260,7 @@ static func open_aseprite_file(path: String) -> bool:
 						var width := ase_file.get_16()
 						var height := ase_file.get_16()
 						var bits_per_tile := ase_file.get_16()
-						var _tile_id_bitmask := ase_file.get_32()
+						var tile_id_bitmask := ase_file.get_32()
 						var _x_flip_bitmask := ase_file.get_32()
 						var _y_flip_bitmask := ase_file.get_32()
 						var _diagonal_flip_bitmask := ase_file.get_32()
@@ -234,27 +268,38 @@ static func open_aseprite_file(path: String) -> bool:
 						var tilemap_cel := cel as CelTileMap
 						@warning_ignore("integer_division")
 						var bytes_per_tile := bits_per_tile / 8
+						if tilemap_cel == null or bytes_per_tile <= 0:
+							printerr("Invalid Aseprite tilemap cel header.")
+							_cleanup_failed_project(new_project, created_tab_index)
+							return false
 						var tile_data_compressed := ase_file.get_buffer(
 							chunk_size - TILEMAP_CEL_CHUNK_SIZE
 						)
-						var tile_size := tilemap_cel.get_tile_size()
-						var tile_data_size := (
-							width * height * tile_size.x * tile_size.y * pixel_byte
-						)
+						var tile_data_size := width * height * bytes_per_tile
 						var tile_data := decompress_aseprite_payload(
 							tile_data_compressed, tile_data_size
 						)
 						if tile_data.size() != tile_data_size:
 							printerr("Could not decompress Aseprite tilemap cel.")
+							_cleanup_failed_project(new_project, created_tab_index)
 							return false
-						tilemap_cel.offset = Vector2(x_pos, y_pos)
+						tilemap_cel.offset = Vector2i(x_pos, y_pos)
 						for y in height:
 							for x in width:
-								var cell_pos := x + (y * width)
-								var cell_index := tile_data[cell_pos * bytes_per_tile]
+								var byte_offset := (x + (y * width)) * bytes_per_tile
+								var cell_index := 0
 								var transformed_bit := 0
-								if bits_per_tile == 32:
-									transformed_bit = tile_data[cell_pos * bytes_per_tile + 3]
+								if bytes_per_tile >= 4:
+									var raw_tile := tile_data.decode_u32(byte_offset)
+									var mask := (
+										tile_id_bitmask if tile_id_bitmask != 0 else 0x1FFFFFFF
+									)
+									cell_index = raw_tile & mask
+									transformed_bit = tile_data[byte_offset + 3]
+								elif bytes_per_tile == 2:
+									cell_index = tile_data.decode_u16(byte_offset)
+								else:
+									cell_index = tile_data[byte_offset]
 								var cell := tilemap_cel.get_cell_at(Vector2i(x, y))
 								var flip_h := transformed_bit & 128 == 128
 								var flip_v := transformed_bit & 64 == 64
@@ -428,6 +473,7 @@ static func open_aseprite_file(path: String) -> bool:
 						)
 						if all_tiles_image_data.size() != data_length:
 							printerr("Could not decompress Aseprite tileset image data.")
+							_cleanup_failed_project(new_project, created_tab_index)
 							return false
 					var tileset := TileSetCustom.new(
 						Vector2i(tile_width, tile_height),
@@ -473,6 +519,9 @@ static func open_aseprite_file(path: String) -> bool:
 				var layer := new_project.layers[j]
 				var cel := layer.new_empty_cel()
 				frame.cels.append(cel)
+	if new_project.layers.is_empty() or new_project.frames.is_empty():
+		_cleanup_failed_project(new_project, created_tab_index)
+		return false
 	organize_layer_child_levels(new_project)
 	new_project.order_layers()
 	new_project.save_path = path.get_basename() + ".pxo"
@@ -480,8 +529,22 @@ static func open_aseprite_file(path: String) -> bool:
 	new_project.palettes = palettes
 	new_project.project_current_palette_name = project_current_palette_name
 	Global.projects.append(new_project)
-	Global.tabs.current_tab = Global.tabs.get_tab_count() - 1
+	if is_instance_valid(Global.tabs):
+		Global.tabs.current_tab = Global.tabs.get_tab_count() - 1
 	return true
+
+
+static func _cleanup_failed_project(project: Project, created_tab_index: int) -> void:
+	if (
+		created_tab_index >= 0
+		and is_instance_valid(Global.tabs)
+		and created_tab_index < Global.tabs.get_tab_count()
+	):
+		Global.tabs.set_block_signals(true)
+		Global.tabs.remove_tab(created_tab_index)
+		Global.tabs.set_block_signals(false)
+	if is_instance_valid(project):
+		project.remove()
 
 
 static func signed_16(value: int) -> int:

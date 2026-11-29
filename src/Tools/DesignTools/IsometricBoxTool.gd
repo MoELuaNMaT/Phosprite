@@ -250,8 +250,12 @@ func draw_preview() -> void:
 		)
 		str_val = text_server.format_number(str_val)
 		# We are using the measurementsnode for measurement based previews.
+		for conn: Dictionary in Global.canvas.measurements.draw.get_connections():
+			var cb: Callable = conn.get("callable", Callable())
+			if cb.is_valid() and cb.get_object() == self:
+				Global.canvas.measurements.draw.disconnect(cb)
 		Global.canvas.measurements.draw.connect(
-			_preview_updater.bind(current_pixel, box_points[-1], str_val)
+			_preview_updater.bind(current_pixel, box_points[-1], str_val), CONNECT_ONE_SHOT
 		)
 		Global.canvas.measurements.queue_redraw()
 
@@ -284,7 +288,6 @@ func _preview_updater(point_a: Vector2, point_b: Vector2, str_value: String) -> 
 		pos + offset * 5, Global.camera.rotation, Vector2.ONE / Global.camera.zoom
 	)
 	measurements.draw_string(font, Vector2i.ZERO, str_value)
-	Global.canvas.measurements.draw.disconnect(_preview_updater)
 
 
 func _draw_shape() -> void:

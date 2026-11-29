@@ -46,6 +46,14 @@ func update_index(new_index: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if (
+		event is InputEventMouse
+		and event.device == InputEvent.DEVICE_ID_EMULATION
+		and not event.has_meta(&"canvas_adapter_synthetic")
+		and Global.canvas != null
+		and Global.canvas.is_touch_adapter_enabled()
+	):
+		return
 	var local_mouse_pos := get_local_mouse_position()
 
 	# Check if that event was for the quick menu (opened by the shortcut)

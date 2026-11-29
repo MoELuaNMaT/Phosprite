@@ -168,10 +168,71 @@ func set_nodes() -> void:
 
 func display_animate_dialog() -> void:
 	var animate_dialog: Popup = animate_panel.get_parent()
-	var pos := Vector2(position.x + size.x, position.y)
-	var animate_dialog_rect := Rect2(pos, Vector2(animate_dialog.size.x, size.y))
+	var animate_dialog_rect := compute_animate_dialog_rect(
+		Rect2i(position, size), animate_dialog.size.x, _get_popup_safe_bounds()
+	)
 	animate_dialog.popup(animate_dialog_rect)
 	animate_panel.re_calibrate_preview_slider()
+
+
+func _get_popup_safe_bounds() -> Rect2i:
+	var root := get_tree().root if get_tree() != null else null
+	var viewport_rect := (
+		Rect2i(root.get_visible_rect()) if is_instance_valid(root) else Rect2i(0, 0, 1024, 768)
+	)
+	if DisplayServer.get_name() == "headless":
+		return viewport_rect
+	var raw_safe := DisplayServer.get_display_safe_area()
+	if raw_safe.size.x <= 0 or raw_safe.size.y <= 0:
+		return viewport_rect
+	var scale_factor := maxf(0.01, root.content_scale_factor) if is_instance_valid(root) else 1.0
+	var is_mobile := OS.has_feature("mobile") or OS.get_name() == "iOS"
+	var is_fullscreen := (
+		is_instance_valid(root)
+		and (root.mode == Window.MODE_FULLSCREEN or root.mode == Window.MODE_EXCLUSIVE_FULLSCREEN)
+	)
+	if not is_mobile and not is_fullscreen:
+		return viewport_rect
+	var scaled_safe := Rect2i(
+		Vector2i((Vector2(raw_safe.position) / scale_factor).round()),
+		Vector2i((Vector2(raw_safe.size) / scale_factor).round())
+	)
+	var clipped := viewport_rect.intersection(scaled_safe)
+	if clipped.size.x >= 64 and clipped.size.y >= 64:
+		return clipped
+	return viewport_rect
+
+
+static func compute_animate_dialog_rect(
+	dialog_rect: Rect2i, animate_width: int, safe_bounds: Rect2i
+) -> Rect2i:
+	var margin := 8 if (safe_bounds.size.x > 32 and safe_bounds.size.y > 32) else 0
+	var usable := Rect2i(
+		safe_bounds.position + Vector2i(margin, margin),
+		Vector2i(maxi(1, safe_bounds.size.x - margin * 2), maxi(1, safe_bounds.size.y - margin * 2))
+	)
+	var w := clampi(maxi(120, animate_width), 1, usable.size.x)
+	var h := clampi(maxi(80, dialog_rect.size.y), 1, usable.size.y)
+	var right_pos := Vector2i(dialog_rect.position.x + dialog_rect.size.x, dialog_rect.position.y)
+	var left_x := dialog_rect.position.x - w
+	var pos_x := right_pos.x
+	if right_pos.x + w <= usable.end.x:
+		pos_x = maxi(usable.position.x, right_pos.x)
+	elif left_x >= usable.position.x:
+		pos_x = left_x
+	else:
+		var right_room := usable.end.x - right_pos.x
+		var left_room := dialog_rect.position.x - usable.position.x
+		var max_uncovered_w := maxi(120, usable.size.x - mini(dialog_rect.size.x / 2, 140))
+		w = mini(w, max_uncovered_w)
+		if right_room >= left_room:
+			pos_x = clampi(
+				usable.end.x - w, usable.position.x, maxi(usable.position.x, usable.end.x - w)
+			)
+		else:
+			pos_x = usable.position.x
+	var pos_y := clampi(right_pos.y, usable.position.y, maxi(usable.position.y, usable.end.y - h))
+	return Rect2i(Vector2i(pos_x, pos_y), Vector2i(w, h))
 
 
 func _commit_undo(action: String, undo_data: Dictionary, project: Project) -> void:

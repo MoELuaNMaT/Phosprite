@@ -89,16 +89,47 @@ func update_palette() -> void:
 
 
 ## Displays the actual RGBA values of each pixel in the image from indexed mode.
+func _uses_dummy_renderer() -> bool:
+	var driver := RenderingServer.get_current_rendering_driver_name().to_lower()
+	return DisplayServer.get_name() == "headless" or driver.is_empty() or driver.contains("dummy")
+
+
+func _cpu_find_palette_index(color: Color, palette_image: Image) -> int:
+	var n_of_colors := palette_image.get_width()
+	var color_index := 0
+	var smaller_distance := INF
+	for i in n_of_colors:
+		var palette_color := palette_image.get_pixel(i, 0)
+		if color.a > 0.0 and is_zero_approx(palette_color.a):
+			continue
+		var dist := color_distance(color, palette_color)
+		if dist < smaller_distance:
+			smaller_distance = dist
+			color_index = i
+	return color_index
+
+
 func convert_indexed_to_rgb() -> void:
 	if not is_indexed or not is_instance_valid(current_palette):
 		return
 	var palette_image := current_palette.convert_to_image(false)
-	var palette_texture := ImageTexture.create_from_image(palette_image)
-	var shader_image_effect := ShaderImageEffect.new()
-	var indices_texture := ImageTexture.create_from_image(indices_image)
-	var params := {"palette_texture": palette_texture, "indices_texture": indices_texture}
-	shader_image_effect.generate_image(self, INDEXED_TO_RGB, params, get_size(), false)
-	Global.canvas.queue_redraw()
+	if _uses_dummy_renderer():
+		var max_idx := palette_image.get_width()
+		for y in get_height():
+			for x in get_width():
+				var raw_idx := indices_image.get_pixel(x, y).r8
+				if raw_idx <= 0 or raw_idx - 1 >= max_idx:
+					set_pixel(x, y, TRANSPARENT)
+				else:
+					set_pixel(x, y, palette_image.get_pixel(raw_idx - 1, 0))
+	else:
+		var palette_texture := ImageTexture.create_from_image(palette_image)
+		var shader_image_effect := ShaderImageEffect.new()
+		var indices_texture := ImageTexture.create_from_image(indices_image)
+		var params := {"palette_texture": palette_texture, "indices_texture": indices_texture}
+		shader_image_effect.generate_image(self, INDEXED_TO_RGB, params, get_size(), false)
+	if is_instance_valid(Global.canvas) and not bool(Global.canvas.get("_is_drawing")):
+		Global.canvas.queue_redraw()
 
 
 ## Automatically maps each color of the image's pixel to the closest color of the palette,
@@ -107,14 +138,24 @@ func convert_rgb_to_indexed() -> void:
 	if not is_indexed or not is_instance_valid(current_palette):
 		return
 	var palette_image := current_palette.convert_to_image(false)
-	var palette_texture := ImageTexture.create_from_image(palette_image)
-	var params := {
-		"palette_texture": palette_texture, "rgb_texture": ImageTexture.create_from_image(self)
-	}
-	var shader_image_effect := ShaderImageEffect.new()
-	shader_image_effect.generate_image(
-		indices_image, SET_INDICES, params, indices_image.get_size(), false
-	)
+	if _uses_dummy_renderer():
+		for y in get_height():
+			for x in get_width():
+				var px := get_pixel(x, y)
+				if is_zero_approx(px.a):
+					indices_image.set_pixel(x, y, TRANSPARENT)
+				else:
+					var idx := _cpu_find_palette_index(px, palette_image)
+					indices_image.set_pixel(x, y, Color((idx + 1) / 255.0, 0.0, 0.0, 0.0))
+	else:
+		var palette_texture := ImageTexture.create_from_image(palette_image)
+		var params := {
+			"palette_texture": palette_texture, "rgb_texture": ImageTexture.create_from_image(self)
+		}
+		var shader_image_effect := ShaderImageEffect.new()
+		shader_image_effect.generate_image(
+			indices_image, SET_INDICES, params, indices_image.get_size(), false
+		)
 	convert_indexed_to_rgb()
 
 
@@ -155,7 +196,7 @@ func set_pixelv_custom(point: Vector2i, color: Color, index_image_only := false)
 					if palette[selected_index].is_equal_approx(color):
 						color_index = selected_index
 			else:  # Find the most similar color
-				var smaller_distance := color_distance(color, palette[0])
+				var smaller_distance := INF
 				for i in palette.size():
 					var swatch := palette[i]
 					if is_zero_approx(swatch.a):  # Skip transparent colors

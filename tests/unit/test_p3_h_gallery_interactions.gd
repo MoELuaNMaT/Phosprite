@@ -39,9 +39,13 @@ func test_tap_is_immediate_and_long_press_is_exclusive() -> void:
 
 	resolver.reset()
 	resolver.pointer_down(path, Vector2(30, 30), 3000)
-	check_eq(resolver.poll(3999).size(), 0, "long press must wait the full threshold")
-	var long_press := resolver.poll(4000)
-	check_eq(long_press.size(), 1, "one second hold must resolve long press")
+	check_eq(
+		resolver.poll(3000 + Resolver.LONG_PRESS_MSEC - 1).size(),
+		0,
+		"long press must wait the full threshold"
+	)
+	var long_press := resolver.poll(3000 + Resolver.LONG_PRESS_MSEC)
+	check_eq(long_press.size(), 1, "iPadOS hold threshold must resolve long press")
 	if long_press.size() == 1:
 		check_eq(long_press[0]["kind"], Resolver.ActionKind.LONG_PRESS, "action must be long press")
 	check_eq(

@@ -255,6 +255,14 @@ func _attach_settings_project_menu() -> void:
 
 ## Keep original MenuBar nodes and command IDs alive for shortcuts and extensions.
 ## Only the editor's iPad presentation is compacted; desktop menus are unchanged.
+func _uses_managed_storage() -> bool:
+	if OS.get_name() == "iOS":
+		return true
+	if is_instance_valid(main) and main.has_method(&"uses_managed_storage"):
+		return bool(main.call(&"uses_managed_storage"))
+	return false
+
+
 func _is_ipad_editor() -> bool:
 	return (OS.get_name() == "iOS" or _preview_ipad_topbar) and return_home_button.visible
 
@@ -845,9 +853,11 @@ func _setup_file_menu() -> void:
 
 	file_menu.id_pressed.connect(file_menu_id_pressed)
 
-	if OS.get_name() == "Web":
+	if OS.get_name() == "Web" or OS.get_name() == "iOS":
 		file_menu.set_item_disabled(Global.FileMenu.OPEN_LAST_PROJECT, true)
 		file_menu.set_item_disabled(Global.FileMenu.RECENT, true)
+	if OS.get_name() == "iOS":
+		file_menu.set_item_disabled(Global.FileMenu.QUIT, true)
 
 
 func _setup_recent_projects_submenu(item: String) -> void:
@@ -1296,7 +1306,14 @@ func file_menu_id_pressed(id: int) -> void:
 		return
 	match id:
 		Global.FileMenu.NEW:
-			new_image_dialog.popup()
+			if (
+				_uses_managed_storage()
+				and is_instance_valid(main)
+				and is_instance_valid(main.get(&"app_shell_controller"))
+			):
+				main.app_shell_controller._on_new_project_requested()
+			else:
+				new_image_dialog.popup()
 		Global.FileMenu.OPEN:
 			_open_project_file()
 		Global.FileMenu.OPEN_LAST_PROJECT:
@@ -1304,13 +1321,21 @@ func file_menu_id_pressed(id: int) -> void:
 		Global.FileMenu.SAVE:
 			_save_project_file()
 		Global.FileMenu.SAVE_AS:
-			main.request_save(main.SaveIntent.SAVE_AS, Global.current_project)
+			if (
+				_uses_managed_storage()
+				and is_instance_valid(main)
+				and main.has_method(&"request_managed_save")
+			):
+				main.call(&"request_managed_save", Global.current_project)
+			else:
+				main.request_save(main.SaveIntent.SAVE_AS, Global.current_project)
 		Global.FileMenu.EXPORT:
 			_export_file()
 		Global.FileMenu.EXPORT_AS:
 			_popup_dialog(Global.export_dialog)
 		Global.FileMenu.QUIT:
-			main.show_quit_dialog()
+			if not _uses_managed_storage():
+				main.show_quit_dialog()
 		_:
 			_handle_metadata(id, file_menu)
 
@@ -1318,12 +1343,17 @@ func file_menu_id_pressed(id: int) -> void:
 func _open_project_file() -> void:
 	if OS.get_name() == "Web":
 		Html5FileExchange.load_image()
+	elif _uses_managed_storage():
+		if is_instance_valid(main) and main.has_method(&"request_managed_project_open"):
+			main.call(&"request_managed_project_open")
 	else:
 		_popup_dialog(main.open_sprite_dialog)
 		main.opensprite_file_selected = false
 
 
 func _on_open_last_project_file_menu_option_pressed() -> void:
+	if _uses_managed_storage():
+		return
 	if Global.config_cache.has_section_key("data", "last_project_path"):
 		main.load_last_project()
 	else:
@@ -1336,6 +1366,13 @@ func _save_project_file() -> void:
 		if Global.current_project.has_changed:
 			Global.current_project.has_changed = false
 		Global.notification_label("Resource Updated")
+		return
+	if (
+		_uses_managed_storage()
+		and is_instance_valid(main)
+		and main.has_method(&"request_managed_save")
+	):
+		main.call(&"request_managed_save", Global.current_project)
 		return
 	# Main decides where the project goes: without a path the platform policy
 	# picks the destination, and a project that already has one is overwritten.
@@ -1350,6 +1387,8 @@ func _export_file() -> void:
 
 
 func _on_recent_projects_submenu_id_pressed(id: int) -> void:
+	if _uses_managed_storage():
+		return
 	var reversed_recent_projects := recent_projects.duplicate()
 	reversed_recent_projects.reverse()
 	main.load_recent_project_file(reversed_recent_projects[id])
@@ -1809,11 +1848,13 @@ func help_menu_id_pressed(id: int) -> void:
 			OS.shell_open(DOCS_URL)
 			SteamManager.set_achievement("ACH_ONLINE_DOCS")
 		Global.HelpMenu.RESTORE_BACKUP:
-			backup_dialog.popup()
+			if not _uses_managed_storage():
+				backup_dialog.popup()
 		Global.HelpMenu.ISSUE_TRACKER:
 			OS.shell_open(ISSUES_URL)
 		Global.HelpMenu.OPEN_EDITOR_DATA_FOLDER:
-			OS.shell_open(ProjectSettings.globalize_path("user://"))
+			if not _uses_managed_storage():
+				OS.shell_open(ProjectSettings.globalize_path("user://"))
 		Global.HelpMenu.CHANGELOG:
 			OS.shell_open(CHANGELOG_URL)
 		Global.HelpMenu.ABOUT_PIXELORAMA:

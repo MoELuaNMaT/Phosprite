@@ -67,7 +67,12 @@ func deactivate() -> void:
 	active = false
 	_split_drag_mouse = false
 	_split_drag_touch = -1
-	_end_preview_split_drag()
+	if (
+		_preview_split_drag_mouse
+		or _preview_split_drag_touch >= 0
+		or _preview_split_transient_store != null
+	):
+		_end_preview_split_drag()
 	_preview_split_drag_mouse = false
 	_preview_split_drag_touch = -1
 	_restore_live_palette_presentation()
@@ -465,6 +470,7 @@ func _end_split_drag() -> void:
 	)
 	var ratio := clampf(_palette_content.size_flags_stretch_ratio / total, SPLIT_MIN, SPLIT_MAX)
 	Global.config_cache.set_value("ui4", "palette_split_ratio", ratio)
+	Global.config_cache.save(Global.CONFIG_PATH)
 
 
 func _palette_split_available_height() -> float:
@@ -676,12 +682,16 @@ func _update_preview_split_drag(viewport_pos: Vector2) -> void:
 
 func _end_preview_split_drag() -> void:
 	if surface != null and surface.dock_host != null:
-		var preview_module := surface.manager.get_instance(Builtins.PREVIEW_ID)
+		var left_host := surface.dock_host.get_zone_host(WorkspaceDockLayout.DockZone.LEFT)
+		var max_h := maxf(
+			PREVIEW_MIN_HEIGHT,
+			(left_host.size.y if left_host != null else 640.0) - PALETTE_MIN_HEIGHT
+		)
 		var cur := surface.dock_host.layout.get_module_size(Builtins.PREVIEW_ID)
-		var final_h := cur.y if cur != Vector2.ZERO else _saved_preview_height()
-		if preview_module != null and preview_module.size.y > 0.0:
-			final_h = maxf(final_h, preview_module.size.y)
+		var raw_h := cur.y if cur.y > 0.0 else _saved_preview_height()
+		var final_h := clampf(raw_h, PREVIEW_MIN_HEIGHT, max_h)
 		Global.config_cache.set_value("ui4", "preview_height", final_h)
+		Global.config_cache.save(Global.CONFIG_PATH)
 	if _preview_split_transient_store != null:
 		var store := _preview_split_transient_store
 		_preview_split_transient_store = null

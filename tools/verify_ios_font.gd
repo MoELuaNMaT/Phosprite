@@ -11,6 +11,11 @@ func _init() -> void:
 
 
 func _verify() -> void:
+	var pixel_font := FONT_STACK.load_bundled_pixel()
+	if pixel_font == null:
+		push_error("[PHOSPRITE-FONT-VERIFY] missing bundled FusionPixel UI font")
+		quit(1)
+		return
 	var font := FONT_STACK.load_bundled_cjk()
 	if font == null:
 		push_error("[PHOSPRITE-FONT-VERIFY] missing bundled iOS font")

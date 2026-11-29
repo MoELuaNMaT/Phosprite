@@ -22,7 +22,25 @@ func _ready() -> void:
 		modulate.a = 0.5
 
 
-func _input(_event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
+	if (
+		event is InputEventMouse
+		and event.device == InputEvent.DEVICE_ID_EMULATION
+		and not event.has_meta(&"canvas_adapter_synthetic")
+		and Global.canvas != null
+		and Global.canvas.is_touch_adapter_enabled()
+	):
+		return
+	if (
+		(
+			event is InputEventScreenTouch
+			or event is InputEventScreenDrag
+			or event is InputEventGesture
+		)
+		and Global.canvas != null
+		and Global.canvas.is_touch_adapter_enabled()
+	):
+		return
 	if not visible:
 		return
 	mouse_pos = get_local_mouse_position()

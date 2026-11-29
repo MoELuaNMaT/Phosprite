@@ -173,7 +173,9 @@ func transform_content_confirm(
 
 	is_pasting = false
 	_paste_target_cels.clear()
+	transformation_handles.currently_transforming = false
 	transformation_handles.only_transforms_selection = false
+	_update_selection_context_menu()
 	queue_redraw()
 	canvas.queue_redraw()
 	if should_emit_signal:
@@ -200,7 +202,9 @@ func transform_content_cancel(project := Global.current_project) -> void:
 		canvas.update_texture(cel_index[1])
 	is_pasting = false
 	_paste_target_cels.clear()
+	transformation_handles.currently_transforming = false
 	transformation_handles.only_transforms_selection = false
+	_update_selection_context_menu()
 	queue_redraw()
 	canvas.queue_redraw()
 	transformation_canceled.emit()
@@ -515,6 +519,7 @@ func paste(in_place := false) -> void:
 	project.selection_map_changed()
 	transformation_handles.begin_transform(clipboard.image)
 	transformation_handles.preview_transform.origin = transform_origin
+	_update_selection_context_menu()
 	queue_redraw()
 
 
@@ -551,8 +556,9 @@ func paste_from_clipboard() -> void:
 	project.selection_map.copy_from(clip_map)
 	project.selection_map.crop(max_size.x, max_size.y)
 	project.selection_map_changed()
-	transformation_handles.begin_transform(clipboard_image)
 	is_pasting = true
+	transformation_handles.begin_transform(clipboard_image)
+	_update_selection_context_menu()
 	queue_redraw()
 
 
@@ -589,6 +595,7 @@ func delete(selected_cels := true, preserve_selection := false) -> void:
 			clear_selection()
 			transformation_handles.set_selection(null, Rect2())
 			is_pasting = false
+			_update_selection_context_menu()
 			queue_redraw()
 			commit_undo("Draw", undo_data)
 			return
@@ -639,6 +646,7 @@ func delete(selected_cels := true, preserve_selection := false) -> void:
 	if not preserve_selection:
 		clear_selection()
 	commit_undo("Draw", undo_data_tmp)
+	_update_selection_context_menu()
 
 
 ## Makes a project brush out of the current selection's content.
@@ -657,6 +665,7 @@ func select_all() -> void:
 	var full_rect := Rect2i(Vector2i.ZERO, Global.current_project.size)
 	select_rect(full_rect)
 	commit_undo("Select", undo_data_tmp)
+	_update_selection_context_menu()
 
 
 ## Inverts the selection.
@@ -669,6 +678,7 @@ func invert() -> void:
 	project.selection_map_changed()
 	project.selection_offset = Vector2.ZERO
 	commit_undo("Select", undo_data_tmp)
+	_update_selection_context_menu()
 
 
 ## Clears the selection.
@@ -684,6 +694,11 @@ func clear_selection(use_undo := false) -> void:
 	queue_redraw()
 	if use_undo:
 		commit_undo("Clear Selection", undo_data_tmp)
+	else:
+		project.has_selection = false
+		if is_instance_valid(transformation_handles):
+			transformation_handles.currently_transforming = false
+	_update_selection_context_menu()
 
 
 func reselect() -> void:
@@ -693,6 +708,7 @@ func reselect() -> void:
 	var undo_data_tmp := get_undo_data(false)
 	project.selection_map.copy_from(project.prev_selection_map)
 	commit_undo("Reselect", undo_data_tmp)
+	_update_selection_context_menu()
 
 
 func select_cel_rect() -> void:
@@ -712,6 +728,7 @@ func select_cel_rect() -> void:
 	project.selection_map_changed()
 	project.selection_offset = Vector2.ZERO
 	commit_undo("Select", undo_data_tmp)
+	_update_selection_context_menu()
 
 
 func select_cel_pixels(layer: BaseLayer, frame: Frame) -> void:
@@ -732,11 +749,13 @@ func select_cel_pixels(layer: BaseLayer, frame: Frame) -> void:
 	project.selection_map_changed()
 	project.selection_offset = Vector2.ZERO
 	commit_undo("Select", undo_data_tmp)
+	_update_selection_context_menu()
 
 
 func _project_switched() -> void:
 	marching_ants_outline.offset = Global.current_project.selection_offset
 	_update_marching_ants()
+	_update_selection_context_menu()
 	queue_redraw()
 
 
@@ -825,7 +844,10 @@ func _update_selection_context_menu() -> void:
 	if not project.has_selection or not Tools.selection_tool_has_selection():
 		_selection_context_menu.hide()
 		return
-	var pending := is_pasting
+	var pending := (
+		is_pasting
+		or (is_instance_valid(transformation_handles) and transformation_handles.is_transforming())
+	)
 	var can_edit := (
 		project.current_layer >= 0
 		and project.current_layer < project.layers.size()
@@ -844,7 +866,7 @@ func _update_selection_context_menu() -> void:
 
 	# The four corners give the correct bottom-right anchor even after rotation.
 	var anchor := Vector2(project.selection_map.get_selection_rect(project).end)
-	if transformation_handles.is_transforming():
+	if is_instance_valid(transformation_handles) and transformation_handles.is_transforming():
 		var map := transformation_handles.transformed_selection_map
 		if is_instance_valid(map):
 			var selection_size := Vector2(map.get_size())

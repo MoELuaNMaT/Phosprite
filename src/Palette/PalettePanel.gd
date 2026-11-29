@@ -7,6 +7,7 @@ const EDIT_PALETTE_SCENE_PATH := "res://src/Palette/EditPaletteDialog.tscn"
 const Tokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
 const QIcons := preload("res://src/UI/DesignSystem/PhospriteQIcons.gd")
+const ShareService := preload("res://src/PlatformServices/ShareService.gd")
 const LEGACY_PAL_TEX := &"phosprite_legacy_pal_tex"
 const LEGACY_PAL_MOD := &"phosprite_legacy_pal_mod"
 
@@ -34,7 +35,9 @@ var edit_palette_dialog: ConfirmationDialog:
 			edit_palette_dialog.saved.connect(_on_edit_palette_dialog_saved)
 			edit_palette_dialog.sync_requested.connect(_on_edit_palette_dialog_sync_requested)
 			add_child(edit_palette_dialog)
+			_apply_ios_edit_palette_policy(edit_palette_dialog)
 		return edit_palette_dialog
+var _force_ios_palette_mode := false
 
 @onready var palette_select := $"%PaletteSelect" as OptionButton
 @onready var palette_grid := $"%PaletteGrid" as PaletteGrid
@@ -211,8 +214,64 @@ func _on_AddPalette_pressed() -> void:
 	create_palette_dialog.open(Palettes.current_palette)
 
 
+func _is_ios_palette_mode() -> bool:
+	return _force_ios_palette_mode or OS.get_name() == "iOS"
+
+
+func _apply_ios_edit_palette_policy(dialog: ConfirmationDialog) -> void:
+	if not _is_ios_palette_mode() or not is_instance_valid(dialog):
+		return
+	var path_field := dialog.get_node_or_null(^"VBoxContainer/PaletteMetadata/Path") as Control
+	var path_label := dialog.get_node_or_null(^"VBoxContainer/PaletteMetadata/PathLabel") as Control
+	if is_instance_valid(path_field):
+		path_field.visible = false
+	if is_instance_valid(path_label):
+		path_label.visible = false
+	var trash_btn := dialog.get(&"trash_button") as Control
+	if is_instance_valid(trash_btn):
+		trash_btn.visible = false
+	var export_dialog := dialog.get(&"export_file_dialog") as Window
+	if is_instance_valid(export_dialog) and export_dialog.visible:
+		export_dialog.hide()
+	var legacy_handler := Callable(dialog, &"_on_EditPaletteDialog_custom_action")
+	if dialog.custom_action.is_connected(legacy_handler):
+		dialog.custom_action.disconnect(legacy_handler)
+	var ios_handler := _on_ios_edit_palette_custom_action.bind(dialog)
+	if not dialog.custom_action.is_connected(ios_handler):
+		dialog.custom_action.connect(ios_handler)
+
+
+func _on_ios_edit_palette_custom_action(action: StringName, dialog: ConfirmationDialog) -> void:
+	if action == &"export":
+		_share_current_palette_ios()
+		return
+	if is_instance_valid(dialog) and dialog.has_method(&"_on_EditPaletteDialog_custom_action"):
+		dialog.call(&"_on_EditPaletteDialog_custom_action", action)
+
+
+func _share_current_palette_ios() -> bool:
+	if not is_instance_valid(Palettes.current_palette):
+		return false
+	if ShareService.reset_staging_directory() != OK:
+		Global.popup_error(tr("Could not prepare palette share file."))
+		return false
+	var safe_name := Palettes.current_palette.name.validate_filename()
+	if safe_name.is_empty():
+		safe_name = "palette"
+	var staged_path := ShareService.STAGING_DIRECTORY.path_join(safe_name + ".png")
+	var image := Palettes.current_palette.convert_to_image()
+	if image == null or image.is_empty() or image.save_png(staged_path) != OK:
+		Global.popup_error(tr("Could not export palette image."))
+		return false
+	if not ShareService.share_file(staged_path, Palettes.current_palette.name):
+		Global.popup_error(tr("Palette sharing is unavailable on this device."))
+		return false
+	return true
+
+
 func _on_EditPalette_pressed() -> void:
 	edit_palette_dialog.open(Palettes.current_palette)
+	_apply_ios_edit_palette_policy(edit_palette_dialog)
 
 
 func _on_PaletteSelect_item_selected(index: int) -> void:
@@ -521,6 +580,9 @@ func _on_edit_palette_dialog_exported(path := "") -> void:
 		JavaScriptBridge.download_buffer(
 			image.save_png_to_buffer(), Palettes.current_palette.name, "image/png"
 		)
+	if _is_ios_palette_mode() and path.is_empty():
+		_share_current_palette_ios()
+		return
 	if path.is_empty():
 		return
 	var extension := path.get_extension().to_lower()

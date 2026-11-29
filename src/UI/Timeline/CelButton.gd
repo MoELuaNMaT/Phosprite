@@ -10,6 +10,8 @@ var layer := 0
 var cel: BaseCel
 
 var _is_guide_stylebox := false
+var _bound_project: Project
+var _bound_audio_layer: AudioLayer
 
 @onready var popup_menu: PopupMenu = $PopupMenu
 @onready var ui_color_rect: ColorRect = $UIColorRect
@@ -17,23 +19,32 @@ var _is_guide_stylebox := false
 @onready var cel_texture: TextureRect = $CelTexture
 @onready var transparent_checker: ColorRect = $CelTexture/TransparentChecker
 @onready var z_index_indicator: TextureRect = $ZIndexIndicator
-@onready var properties: AcceptDialog = Global.control.find_child("CelProperties")
+@onready var properties: AcceptDialog = (
+	Global.control.find_child("CelProperties") if is_instance_valid(Global.control) else null
+)
 
 
 func _ready() -> void:
 	if DisplayServer.is_touchscreen_available():
 		mouse_filter = Control.MOUSE_FILTER_PASS
-	Global.cel_switched.connect(cel_switched)
-	Themes.theme_switched.connect(cel_switched.bind(true))
-	Global.pixel_ui_unit_changed.connect(cel_switched.bind(true))
+	if not Global.cel_switched.is_connected(cel_switched):
+		Global.cel_switched.connect(cel_switched)
+	if not Themes.theme_switched.is_connected(_on_theme_or_unit_changed):
+		Themes.theme_switched.connect(_on_theme_or_unit_changed)
+	if not Global.pixel_ui_unit_changed.is_connected(_on_theme_or_unit_changed):
+		Global.pixel_ui_unit_changed.connect(_on_theme_or_unit_changed)
+	_bound_project = Global.current_project
 	cel = Global.current_project.frames[frame].cels[layer]
 	button_setup()
 	_dim_checker()
-	cel.texture_changed.connect(_dim_checker)
+	if not cel.texture_changed.is_connected(_dim_checker):
+		cel.texture_changed.connect(_dim_checker)
 	z_index_indicator.visible = cel.z_index != 0
 	ui_color_rect.color = cel.ui_color
-	cel.z_index_changed.connect(func(): z_index_indicator.visible = cel.z_index != 0)
-	cel.ui_color_changed.connect(func(): ui_color_rect.color = cel.ui_color)
+	if not cel.z_index_changed.is_connected(_on_cel_z_index_changed):
+		cel.z_index_changed.connect(_on_cel_z_index_changed)
+	if not cel.ui_color_changed.is_connected(_on_cel_ui_color_changed):
+		cel.ui_color_changed.connect(_on_cel_ui_color_changed)
 	for selected in Global.current_project.selected_cels:
 		if selected[1] == layer and selected[0] == frame:
 			button_pressed = true
@@ -42,11 +53,22 @@ func _ready() -> void:
 	if cel is AudioCel:
 		popup_menu.add_item("Play audio here", MenuOptions.PLAY_AUDIO)
 		_is_playing_audio()
-		Global.cel_switched.connect(_is_playing_audio)
-		Themes.theme_switched.connect(_is_playing_audio)
-		Global.current_project.fps_changed.connect(_is_playing_audio)
-		Global.current_project.layers[layer].audio_changed.connect(_is_playing_audio)
-		Global.current_project.layers[layer].playback_frame_changed.connect(_is_playing_audio)
+		if not Global.cel_switched.is_connected(_is_playing_audio):
+			Global.cel_switched.connect(_is_playing_audio)
+		if not Themes.theme_switched.is_connected(_is_playing_audio):
+			Themes.theme_switched.connect(_is_playing_audio)
+		if (
+			is_instance_valid(_bound_project)
+			and not _bound_project.fps_changed.is_connected(_is_playing_audio)
+		):
+			_bound_project.fps_changed.connect(_is_playing_audio)
+		var audio_layer := Global.current_project.layers[layer] as AudioLayer
+		_bound_audio_layer = audio_layer
+		if is_instance_valid(audio_layer):
+			if not audio_layer.audio_changed.is_connected(_is_playing_audio):
+				audio_layer.audio_changed.connect(_is_playing_audio)
+			if not audio_layer.playback_frame_changed.is_connected(_is_playing_audio):
+				audio_layer.playback_frame_changed.connect(_is_playing_audio)
 	else:
 		popup_menu.add_item("Select pixels", MenuOptions.SELECT_PIXELS)
 	if cel is PixelCel:
@@ -58,6 +80,58 @@ func _ready() -> void:
 		transparent_checker.visible = false
 	if cel is PixelCel:
 		popup_menu.about_to_popup.connect(_sync_link_actions_visibility)
+
+
+func _exit_tree() -> void:
+	if Global.cel_switched.is_connected(cel_switched):
+		Global.cel_switched.disconnect(cel_switched)
+	if Global.cel_switched.is_connected(_is_playing_audio):
+		Global.cel_switched.disconnect(_is_playing_audio)
+	if Themes.theme_switched.is_connected(_on_theme_or_unit_changed):
+		Themes.theme_switched.disconnect(_on_theme_or_unit_changed)
+	if Themes.theme_switched.is_connected(_is_playing_audio):
+		Themes.theme_switched.disconnect(_is_playing_audio)
+	if Global.pixel_ui_unit_changed.is_connected(_on_theme_or_unit_changed):
+		Global.pixel_ui_unit_changed.disconnect(_on_theme_or_unit_changed)
+	if is_instance_valid(cel):
+		if cel.texture_changed.is_connected(_dim_checker):
+			cel.texture_changed.disconnect(_dim_checker)
+		if cel.z_index_changed.is_connected(_on_cel_z_index_changed):
+			cel.z_index_changed.disconnect(_on_cel_z_index_changed)
+		if cel.ui_color_changed.is_connected(_on_cel_ui_color_changed):
+			cel.ui_color_changed.disconnect(_on_cel_ui_color_changed)
+	if (
+		is_instance_valid(_bound_project)
+		and _bound_project.fps_changed.is_connected(_is_playing_audio)
+	):
+		_bound_project.fps_changed.disconnect(_is_playing_audio)
+	if is_instance_valid(_bound_audio_layer):
+		if _bound_audio_layer.audio_changed.is_connected(_is_playing_audio):
+			_bound_audio_layer.audio_changed.disconnect(_is_playing_audio)
+		if _bound_audio_layer.playback_frame_changed.is_connected(_is_playing_audio):
+			_bound_audio_layer.playback_frame_changed.disconnect(_is_playing_audio)
+	_bound_project = null
+	_bound_audio_layer = null
+
+
+func _on_theme_or_unit_changed() -> void:
+	cel_switched(true)
+
+
+func _on_cel_z_index_changed() -> void:
+	if (
+		not is_inside_tree()
+		or not is_instance_valid(cel)
+		or not is_instance_valid(z_index_indicator)
+	):
+		return
+	z_index_indicator.visible = cel.z_index != 0
+
+
+func _on_cel_ui_color_changed() -> void:
+	if not is_inside_tree() or not is_instance_valid(cel) or not is_instance_valid(ui_color_rect):
+		return
+	ui_color_rect.color = cel.ui_color
 
 
 func _sync_link_actions_visibility() -> void:
@@ -79,7 +153,11 @@ func _sync_link_actions_visibility() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_pressed() and [frame, layer] in Global.current_project.selected_cels:
+	if (
+		Global.current_project != null
+		and event.is_pressed()
+		and [frame, layer] in Global.current_project.selected_cels
+	):
 		popup_menu.activate_item_by_event(event)
 
 
@@ -99,15 +177,23 @@ func _set_menu_shortcut(
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_TRANSLATION_CHANGED:
+	if (
+		what == NOTIFICATION_TRANSLATION_CHANGED
+		and Global.current_project != null
+		and layer < Global.current_project.layers.size()
+	):
 		tooltip_text = (
 			tr("Frame: %s, Layer: %s") % [frame + 1, Global.current_project.layers[layer].name]
 		)
 
 
 func cel_switched(force_stylebox_change := false) -> void:
+	if not is_inside_tree() or Global.current_project == null:
+		return
 	z_index = 1 if button_pressed else 0
-	var current_theme := Global.control.theme
+	var current_theme := (
+		Global.control.theme if is_instance_valid(Global.control) else ThemeDB.get_default_theme()
+	)
 	var is_guide := false
 	for selected in Global.current_project.selected_cels:
 		if selected[1] == layer or selected[0] == frame:
@@ -131,8 +217,9 @@ func cel_switched(force_stylebox_change := false) -> void:
 
 
 func button_setup() -> void:
-	custom_minimum_size.x = Global.animation_timeline.cel_size
-	custom_minimum_size.y = Global.animation_timeline.cel_size
+	if is_instance_valid(Global.animation_timeline):
+		custom_minimum_size.x = Global.animation_timeline.cel_size
+		custom_minimum_size.y = Global.animation_timeline.cel_size
 
 	var base_layer := Global.current_project.layers[layer]
 	tooltip_text = tr("Frame: %s, Layer: %s") % [frame + 1, base_layer.name]
@@ -365,6 +452,12 @@ func _delete_cel_content() -> void:
 
 
 func _dim_checker() -> void:
+	if (
+		not is_inside_tree()
+		or not is_instance_valid(cel)
+		or not is_instance_valid(transparent_checker)
+	):
+		return
 	var image := cel.get_image()
 	if image == null:
 		return
@@ -608,13 +701,22 @@ func _sort_cel_indices_by_frame(a: Array, b: Array) -> bool:
 
 
 func _is_playing_audio() -> void:
+	if not is_inside_tree() or Global.current_project == null:
+		return
 	var project := Global.current_project
+	if frame >= project.frames.size() or layer >= project.layers.size():
+		return
 	var frame_class := project.frames[frame]
 	var layer_class := project.layers[layer] as AudioLayer
+	if layer_class == null:
+		return
 	var audio_length := layer_class.get_audio_length()
 	var frame_pos := frame_class.position_in_seconds(project, layer_class.playback_frame)
 	var audio_color := Color.LIGHT_GRAY
-	var pressed_stylebox := Global.control.theme.get_stylebox(&"pressed", &"CelButton")
+	var current_theme := (
+		Global.control.theme if is_instance_valid(Global.control) else ThemeDB.get_default_theme()
+	)
+	var pressed_stylebox := current_theme.get_stylebox(&"pressed", &"CelButton")
 	if pressed_stylebox is StyleBoxFlat:
 		audio_color = pressed_stylebox.border_color
 	var is_last_frame := frame + 1 >= project.frames.size()

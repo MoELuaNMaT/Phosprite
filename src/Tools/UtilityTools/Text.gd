@@ -10,8 +10,11 @@ const NEW_CANVAS_ITEM_MATERIAL := preload("res://assets/premult_alpha_canvas_ite
 var text_edit: TextToolEdit:
 	set(value):
 		text_edit = value
-		confirm_buttons.visible = is_instance_valid(text_edit)
-		get_tree().current_scene.is_writing_text = is_instance_valid(text_edit)
+		if is_instance_valid(confirm_buttons):
+			confirm_buttons.visible = is_instance_valid(text_edit)
+		if is_inside_tree() and is_instance_valid(get_tree().current_scene):
+			if "is_writing_text" in get_tree().current_scene:
+				get_tree().current_scene.is_writing_text = is_instance_valid(text_edit)
 var text_size := 16
 var font := FontVariation.new()
 var font_name := "":
@@ -101,6 +104,7 @@ func update_config() -> void:
 
 
 func draw_start(pos: Vector2i) -> void:
+	super.draw_start(pos)
 	if not is_instance_valid(text_edit):
 		text_edit = TextToolEdit.new()
 		text_edit.text = ""
@@ -113,7 +117,10 @@ func draw_start(pos: Vector2i) -> void:
 
 
 func draw_move(pos: Vector2i) -> void:
-	if is_instance_valid(text_edit) and not text_edit.get_global_rect().has_point(pos):
+	if (
+		is_instance_valid(text_edit)
+		and not Rect2(text_edit.position, text_edit.size).has_point(Vector2(pos))
+	):
 		text_edit.position += Vector2(pos - _offset)
 	_offset = pos
 
@@ -124,12 +131,21 @@ func draw_end(pos: Vector2i) -> void:
 	super.draw_end(pos)
 
 
+func cancel_tool() -> void:
+	super()
+	if is_instance_valid(text_edit):
+		var edit_to_free := text_edit
+		text_edit = null
+		edit_to_free.queue_free()
+
+
 func text_to_pixels() -> void:
 	if not is_instance_valid(text_edit):
 		return
 	if text_edit.text.is_empty():
-		text_edit.queue_free()
+		var empty_edit := text_edit
 		text_edit = null
+		empty_edit.queue_free()
 		return
 
 	var undo_data := _get_undo_data()
@@ -179,8 +195,9 @@ func text_to_pixels() -> void:
 		RenderingServer.free_rid(background_rid)
 	text_image.convert(cel_image.get_format())
 
-	text_edit.queue_free()
+	var baked_edit := text_edit
 	text_edit = null
+	baked_edit.queue_free()
 	if not text_image.is_empty():
 		# Crop to selection area
 		if project.has_selection:
@@ -250,8 +267,9 @@ func _on_confirm_button_pressed() -> void:
 
 func _on_cancel_button_pressed() -> void:
 	if is_instance_valid(text_edit):
-		text_edit.queue_free()
+		var edit_to_free := text_edit
 		text_edit = null
+		edit_to_free.queue_free()
 
 
 func _textedit_text_changed() -> void:

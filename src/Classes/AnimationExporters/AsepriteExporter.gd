@@ -12,6 +12,8 @@ static var chunk_count: int = 0
 
 
 static func save_aseprite_file(project: Project, path: String) -> Error:
+	if project == null:
+		return ERR_INVALID_PARAMETER
 	# https://github.com/aseprite/aseprite/blob/main/docs/ase-file-specs.md#header
 	var ase_file := FileAccess.open(path, FileAccess.WRITE)
 	if ase_file == null:
@@ -54,13 +56,17 @@ static func save_aseprite_file(project: Project, path: String) -> Error:
 	ase_file.store_8(1)
 	ase_file.store_8(1)
 
-	# Grid position.
-	ase_file.store_16(Global.grids[0].grid_offset.x)
-	ase_file.store_16(Global.grids[0].grid_offset.y)
-
-	# Grid dimensions.
-	ase_file.store_16(Global.grids[0].grid_size.x)
-	ase_file.store_16(Global.grids[0].grid_size.y)
+	# Grid position & dimensions.
+	if Global.grids.size() > 0 and Global.grids[0] != null:
+		ase_file.store_16(Global.grids[0].grid_offset.x)
+		ase_file.store_16(Global.grids[0].grid_offset.y)
+		ase_file.store_16(Global.grids[0].grid_size.x)
+		ase_file.store_16(Global.grids[0].grid_size.y)
+	else:
+		ase_file.store_16(0)
+		ase_file.store_16(0)
+		ase_file.store_16(16)
+		ase_file.store_16(16)
 
 	# Future/reserved.
 	var arr := PackedByteArray([0])
@@ -90,6 +96,24 @@ static func get_aseprite_layer_order(project: Project) -> Array[BaseLayer]:
 	return arr
 
 
+static func _resolve_export_palette(project: Project) -> Palette:
+	if project != null:
+		if (
+			not project.project_current_palette_name.is_empty()
+			and project.palettes.has(project.project_current_palette_name)
+		):
+			var selected_palette: Palette = project.palettes[project.project_current_palette_name]
+			if is_instance_valid(selected_palette):
+				return selected_palette
+		for palette_name in project.palettes:
+			var candidate: Palette = project.palettes[palette_name]
+			if is_instance_valid(candidate):
+				return candidate
+	if is_instance_valid(Palettes) and is_instance_valid(Palettes.current_palette):
+		return Palettes.current_palette
+	return null
+
+
 static func _write_frame(
 	ase_file: FileAccess,
 	project: Project,
@@ -111,7 +135,7 @@ static func _write_frame(
 		# Aseprite currently supports only one project palette
 		for i in project.tilesets.size():
 			_write_tileset_chunk(chunks_buffer, project.tilesets[i], i, color_depth)
-		_write_palette_chunk(chunks_buffer, Palettes.current_palette, color_depth)
+		_write_palette_chunk(chunks_buffer, _resolve_export_palette(project), color_depth)
 		_write_tags_chunk(chunks_buffer, project)
 		for tag: AnimationTag in project.animation_tags:
 			_write_user_data_chunk(chunks_buffer, AsepriteParser.ChunkTypes.TAGS, tag)
@@ -228,7 +252,7 @@ static func _write_cel_chunk(
 	# Calculate and store offset
 	var position := Vector2i.ZERO
 	if cel is CelTileMap:
-		# NOTE: Aseprite gets offset from the top-right corner of the cropped tilemap
+		# NOTE: Aseprite gets offset from the top-left corner of the cropped tilemap
 		var used_rect := cel.get_image().get_used_rect()
 		var ase_offset = cel.get_pixel_coords(cel.get_cell_position(used_rect.position))
 		position = Vector2i(ase_offset)
@@ -236,16 +260,24 @@ static func _write_cel_chunk(
 	data.put_16(position.y)
 	# Store opacity
 	data.put_u8(clampi(int(cel.opacity * 255.0), 0, 255))
-	# Store cel type
+	# Store cel type: find earliest linked frame in ascending timeline order without sorting BaseCel
 	var cel_type: int = 2  # Compressed image
-	var is_link_cel := cel.link_set != null
-	if is_link_cel and cel.link_set.has("cels"):
-		var cels_array: Array = cel.link_set["cels"]
-		cels_array.sort()
-		if cels_array.size() == 0:
-			is_link_cel = false
-		if cels_array.size() > 0 and cels_array[0] == cel:
-			is_link_cel = false
+	var linked_frame := -1
+	var is_link_cel := false
+	if cel.link_set != null and cel.link_set.has("cels"):
+		var linked_cels: Array = cel.link_set.get("cels", [])
+		if not linked_cels.is_empty():
+			linked_frame = _get_linked_frame_index(project, ase_layer_index, order_layers, cel)
+			var project_layer_index := order_layers[ase_layer_index].index
+			if (
+				linked_frame >= 0
+				and project_layer_index < project.frames[linked_frame].cels.size()
+				and project.frames[linked_frame].cels[project_layer_index] != cel
+			):
+				if not (
+					cel is CelTileMap and cel.get_image().get_used_rect().size == Vector2i.ZERO
+				):
+					is_link_cel = true
 	if is_link_cel:
 		cel_type = 1  # Linked Cel
 	elif cel is CelTileMap:
@@ -255,11 +287,10 @@ static func _write_cel_chunk(
 	data.put_16(cel.z_index)
 	# Reserved.
 	data.put_data(PackedByteArray([0, 0, 0, 0, 0]))
-	# Store cel data according to it's type
+	# Store cel data according to its type
 	match cel_type:
 		1:
-			var linked_frame := _get_linked_frame_index(project, ase_layer_index, order_layers, cel)
-			data.put_u16(linked_frame)
+			data.put_u16(maxi(linked_frame, 0))
 		2:
 			var image := cel.get_image()
 			if (
@@ -302,7 +333,7 @@ static func _write_cel_chunk(
 			for y in range(starting_position.y, ending_position.y + 1):
 				for x in range(starting_position.x, ending_position.x + 1):
 					var cell := tile_map.get_cell_at(Vector2i(x, y))
-					var tile_id := cell.index
+					var tile_id := cell.index & 0x1FFFFFFF
 					var transformed_bit := 0
 					if cell.transpose:
 						transformed_bit |= 32
@@ -310,8 +341,7 @@ static func _write_cel_chunk(
 						transformed_bit |= 64
 					if cell.flip_h:
 						transformed_bit |= 128
-					tile_data.encode_u16(byte_offset, tile_id)
-					tile_data.encode_u16(byte_offset + 2, transformed_bit)
+					tile_data.encode_u32(byte_offset, tile_id | (transformed_bit << 24))
 					byte_offset += 4
 			var tile_data_compressed := tile_data.compress(FileAccess.COMPRESSION_DEFLATE)
 			data.put_data(tile_data_compressed)
@@ -345,6 +375,8 @@ static func _write_tags_chunk(buffer: StreamPeerBuffer, project: Project) -> voi
 
 static func _write_palette_chunk(buffer: StreamPeerBuffer, palette: Palette, depth: int) -> void:
 	# https://github.com/aseprite/aseprite/blob/main/docs/ase-file-specs.md#palette-chunk-0x2019
+	if not is_instance_valid(palette):
+		return
 	var data := StreamPeerBuffer.new()
 	data.big_endian = false
 
@@ -458,7 +490,6 @@ static func _write_chunk(buffer: StreamPeerBuffer, chunk_type: int, data: Packed
 	buffer.put_u32(data.size() + 6)
 	buffer.put_u16(chunk_type)  # WORD type
 	buffer.put_data(data)  # data
-	prints("Exported Chunk:", AsepriteParser.ChunkTypes.find_key(chunk_type))
 	chunk_count += 1
 
 
@@ -484,13 +515,18 @@ static func _get_cel_pixel_data(image: Image, color_depth: int) -> PackedByteArr
 static func _get_linked_frame_index(
 	project: Project, layer_index: int, order_layers: Array[BaseLayer], cel: BaseCel
 ) -> int:
+	if project == null or cel == null or cel.link_set == null:
+		return -1
+	if layer_index < 0 or layer_index >= order_layers.size():
+		return -1
+	var project_layer_index := order_layers[layer_index].index
 	for frame_index in project.frames.size():
 		var frame := project.frames[frame_index]
-		if layer_index >= frame.cels.size():
+		if project_layer_index >= frame.cels.size():
 			continue
-		if frame.cels[order_layers[layer_index].index] in cel.link_set:
+		if frame.cels[project_layer_index] in cel.link_set.get("cels", []):
 			return frame_index
-	return 0
+	return -1
 
 
 static func _get_aseprite_blend_mode(blend_mode: BaseLayer.BlendModes) -> int:

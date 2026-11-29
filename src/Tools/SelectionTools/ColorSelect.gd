@@ -11,10 +11,12 @@ func get_config() -> Dictionary:
 
 
 func set_config(config: Dictionary) -> void:
+	super.set_config(config)
 	_tolerance = config.get("tolerance", _tolerance)
 
 
 func update_config() -> void:
+	super.update_config()
 	$ToleranceSlider.value = _tolerance * 255.0
 
 

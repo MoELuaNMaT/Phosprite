@@ -7,6 +7,7 @@ const RecoveryStore := preload("res://src/ProjectLibrary/ProjectRecoveryStore.gd
 
 const IDLE_SAVE_DELAY_MSEC := 2000
 const MAX_DIRTY_AGE_MSEC := 30000
+const MAX_FAILURE_BACKOFF_MSEC := 60000
 
 var managed_storage_enabled := false
 var projects_directory := StoragePolicy.PROJECTS_DIRECTORY
@@ -41,6 +42,8 @@ func _process(_delta: float) -> void:
 		return
 	var now_msec := Time.get_ticks_msec()
 	for project: Project in Global.projects:
+		if project == null or project.is_transient:
+			continue
 		if not project.has_changed:
 			_reset_dirty_window(project)
 			continue
@@ -49,7 +52,7 @@ func _process(_delta: float) -> void:
 
 
 func mark_project_dirty(project: Project, now_msec := -1) -> void:
-	if project == null or not managed_storage_enabled:
+	if project == null or project.is_transient or not managed_storage_enabled:
 		return
 	var timestamp := Time.get_ticks_msec() if now_msec < 0 else now_msec
 	var state := _state_for(project)
@@ -60,7 +63,12 @@ func mark_project_dirty(project: Project, now_msec := -1) -> void:
 
 
 func is_save_due(project: Project, now_msec := -1) -> bool:
-	if project == null or not managed_storage_enabled or not project.has_changed:
+	if (
+		project == null
+		or project.is_transient
+		or not managed_storage_enabled
+		or not project.has_changed
+	):
 		return false
 	var state := _state_for(project)
 	if bool(state["saving"]):
@@ -70,14 +78,25 @@ func is_save_due(project: Project, now_msec := -1) -> bool:
 	if first_dirty < 0 or last_dirty < 0:
 		return false
 	var timestamp := Time.get_ticks_msec() if now_msec < 0 else now_msec
+	var retry_not_before := int(state.get("retry_not_before_msec", -1))
+	if retry_not_before >= 0 and timestamp < retry_not_before:
+		return false
 	return (
 		timestamp - last_dirty >= IDLE_SAVE_DELAY_MSEC
 		or timestamp - first_dirty >= MAX_DIRTY_AGE_MSEC
 	)
 
 
-func flush_project(project: Project, reason := "forced", target_path_override := "") -> bool:
-	if project == null or not managed_storage_enabled:
+func get_retry_not_before_msec(project: Project) -> int:
+	if project == null or not _states.has(project.project_uuid):
+		return -1
+	return int((_states[project.project_uuid] as Dictionary).get("retry_not_before_msec", -1))
+
+
+func flush_project(
+	project: Project, reason := "forced", target_path_override := "", now_msec := -1
+) -> bool:
+	if project == null or project.is_transient or not managed_storage_enabled:
 		return true
 	if not project.has_changed:
 		_reset_dirty_window(project)
@@ -85,30 +104,30 @@ func flush_project(project: Project, reason := "forced", target_path_override :=
 	if not ProjectIdentityScript.is_valid_uuid(project.project_uuid):
 		project.project_uuid = ProjectIdentityScript.generate_uuid()
 	if not ProjectIdentityScript.is_valid_uuid(project.project_uuid):
-		return _fail_save(project, reason, ERR_CANT_CREATE)
+		return _fail_save(project, reason, ERR_CANT_CREATE, now_msec)
 
 	var state := _state_for(project)
 	if int(state["first_dirty_msec"]) < 0:
-		mark_project_dirty(project)
+		mark_project_dirty(project, now_msec)
 		state = _state_for(project)
 	if bool(state["saving"]):
 		return false
 
 	var directory_error := _ensure_projects_directory()
 	if directory_error != OK:
-		return _fail_save(project, reason, directory_error)
+		return _fail_save(project, reason, directory_error, now_msec)
 	var recovery_error := RecoveryStore.ensure_directory()
 	if recovery_error != OK:
-		return _fail_save(project, reason, recovery_error)
+		return _fail_save(project, reason, recovery_error, now_msec)
 
 	var target_path := (
 		target_path_override if not target_path_override.is_empty() else _target_path(project)
 	)
 	if target_path.is_empty():
-		return _fail_save(project, reason, ERR_INVALID_PARAMETER)
+		return _fail_save(project, reason, ERR_INVALID_PARAMETER, now_msec)
 	var staged_path := RecoveryStore.staging_path(project.project_uuid)
 	if staged_path.is_empty():
-		return _fail_save(project, reason, ERR_INVALID_PARAMETER)
+		return _fail_save(project, reason, ERR_INVALID_PARAMETER, now_msec)
 
 	RecoveryStore.remove_staging(project.project_uuid)
 	state["saving"] = true
@@ -117,27 +136,29 @@ func flush_project(project: Project, reason := "forced", target_path_override :=
 	if not snapshot_saved:
 		state["saving"] = false
 		RecoveryStore.remove_staging(project.project_uuid)
-		return _fail_save(project, reason, ERR_CANT_CREATE)
+		return _fail_save(project, reason, ERR_CANT_CREATE, now_msec)
 	if not RecoveryStore.validate_snapshot(staged_path, project.project_uuid):
 		state["saving"] = false
 		RecoveryStore.remove_staging(project.project_uuid)
-		return _fail_save(project, reason, ERR_FILE_CORRUPT)
+		return _fail_save(project, reason, ERR_FILE_CORRUPT, now_msec)
 
-	var install_error := RecoveryStore.install_staging(project.project_uuid)
+	var install_error := RecoveryStore.install_staging(project.project_uuid, true)
 	if install_error != OK:
 		state["saving"] = false
 		RecoveryStore.remove_staging(project.project_uuid)
-		return _fail_save(project, reason, install_error)
+		return _fail_save(project, reason, install_error, now_msec)
 
-	var commit_error := RecoveryStore.commit_to_project(project.project_uuid, target_path)
+	var commit_error := RecoveryStore.commit_to_project(project.project_uuid, target_path, true)
 	if commit_error != OK:
 		state["saving"] = false
-		return _fail_save(project, reason, commit_error)
+		return _fail_save(project, reason, commit_error, now_msec)
 
 	var generation_is_current := int(state["generation"]) == start_generation
 	OpenSave.finalize_project_save(target_path, project, false, generation_is_current)
 	state["saving"] = false
 	state["error_reported"] = false
+	state["failure_count"] = 0
+	state["retry_not_before_msec"] = -1
 	last_error = OK
 	if generation_is_current:
 		_reset_dirty_window(project)
@@ -161,6 +182,8 @@ func flush_all(reason := "forced") -> bool:
 		return true
 	var success := true
 	for project: Project in Global.projects:
+		if project == null or project.is_transient:
+			continue
 		if project.has_changed and not flush_project(project, reason):
 			success = false
 	return success
@@ -193,6 +216,8 @@ func _state_for(project: Project) -> Dictionary:
 			"last_dirty_msec": -1,
 			"saving": false,
 			"error_reported": false,
+			"failure_count": 0,
+			"retry_not_before_msec": -1,
 		}
 	return _states[key] as Dictionary
 
@@ -203,6 +228,8 @@ func _reset_dirty_window(project: Project) -> void:
 	var state := _states[project.project_uuid] as Dictionary
 	state["first_dirty_msec"] = -1
 	state["last_dirty_msec"] = -1
+	state["failure_count"] = 0
+	state["retry_not_before_msec"] = -1
 
 
 func _ensure_projects_directory() -> Error:
@@ -229,13 +256,21 @@ func _target_path(project: Project) -> String:
 	return path
 
 
-func _fail_save(project: Project, reason: String, error: Error) -> bool:
+static func failure_backoff_msec_for_attempt(failure_count: int) -> int:
+	var clamped_shift := clampi(failure_count, 1, 5)
+	return mini(IDLE_SAVE_DELAY_MSEC * (1 << clamped_shift), MAX_FAILURE_BACKOFF_MSEC)
+
+
+func _fail_save(project: Project, reason: String, error: Error, now_msec := -1) -> bool:
 	last_error = error
 	var state := _state_for(project)
 	state["saving"] = false
-	var now_msec := Time.get_ticks_msec()
-	state["first_dirty_msec"] = now_msec
-	state["last_dirty_msec"] = now_msec
+	var failure_count := int(state.get("failure_count", 0)) + 1
+	state["failure_count"] = failure_count
+	var timestamp := Time.get_ticks_msec() if now_msec < 0 else now_msec
+	state["first_dirty_msec"] = timestamp
+	state["last_dirty_msec"] = timestamp
+	state["retry_not_before_msec"] = timestamp + failure_backoff_msec_for_attempt(failure_count)
 	if show_errors and not bool(state["error_reported"]):
 		state["error_reported"] = true
 		Global.popup_error(

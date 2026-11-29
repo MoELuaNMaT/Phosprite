@@ -152,7 +152,6 @@ func _draw_isometric_grid(grid_index: int, target_rect: Rect2i) -> void:
 			grid_multiline_points.push_back(start)
 			grid_multiline_points.push_back(end)
 		x += cell_size.x
-	grid_multiline_points.append_array(grid_multiline_points)
 
 	if not grid_multiline_points.is_empty():
 		draw_multiline(grid_multiline_points, grid.grid_color)

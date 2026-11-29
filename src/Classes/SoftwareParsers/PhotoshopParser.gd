@@ -555,25 +555,34 @@ static func decode_psd_layer(psd_file: FileAccess, layer: PhotoshopLayer, is_psb
 				else:
 					scanline_counts.append(psd_file.get_16())
 
+			raw_data.resize(size)
+			var dst_row_offset := 0
 			for i in range(height):
-				var scanline := PackedByteArray()
+				var col := 0
 				var bytes_remaining := scanline_counts[i]
-				while scanline.size() < width and bytes_remaining > 0:
+				while col < width and bytes_remaining > 0:
 					var n := psd_file.get_8()
 					bytes_remaining -= 1
-					if n >= 128:
-						var count := 257 - n
+					if n == 128:
+						continue
+					if n > 128:
+						var count := mini(257 - n, width - col)
 						var val := psd_file.get_8()
 						bytes_remaining -= 1
 						for j in range(count):
-							scanline.append(val)
+							raw_data[dst_row_offset + col + j] = val
+						col += count
 					else:
-						var count := n + 1
-						for j in range(count):
-							var val := psd_file.get_8()
-							scanline.append(val)
-						bytes_remaining -= count
-				raw_data.append_array(scanline)
+						var raw_count := n + 1
+						var literal_bytes := psd_file.get_buffer(raw_count)
+						bytes_remaining -= raw_count
+						var copy_count := mini(literal_bytes.size(), width - col)
+						for j in range(copy_count):
+							raw_data[dst_row_offset + col + j] = literal_bytes[j]
+						col += copy_count
+				if bytes_remaining > 0:
+					psd_file.seek(psd_file.get_position() + bytes_remaining)
+				dst_row_offset += width
 		else:
 			push_error("Unsupported compression: %d" % compression)
 			continue
@@ -581,14 +590,24 @@ static func decode_psd_layer(psd_file: FileAccess, layer: PhotoshopLayer, is_psb
 		if not raw_data.is_empty():
 			img_channels[channel.id] = raw_data
 
-	# Rebuild image
+	# Rebuild image into a pre-allocated PackedByteArray without per-pixel Array allocations.
+	var pixel_count: int = maxi(0, layer.width * layer.height)
 	var img_data := PackedByteArray()
-	for i in range(layer.width * layer.height):
-		var r = img_channels[0][i] if img_channels.has(0) else 255
-		var g = img_channels[1][i] if img_channels.has(1) else 255
-		var b = img_channels[2][i] if img_channels.has(2) else 255
-		var a = img_channels[-1][i] if img_channels.has(-1) else 255
-		img_data.append_array([r, g, b, a])
+	img_data.resize(pixel_count * 4)
+	var has_r := img_channels.has(0)
+	var has_g := img_channels.has(1)
+	var has_b := img_channels.has(2)
+	var has_a := img_channels.has(-1)
+	var r_ch: PackedByteArray = img_channels[0] if has_r else PackedByteArray()
+	var g_ch: PackedByteArray = img_channels[1] if has_g else PackedByteArray()
+	var b_ch: PackedByteArray = img_channels[2] if has_b else PackedByteArray()
+	var a_ch: PackedByteArray = img_channels[-1] if has_a else PackedByteArray()
+	for i in range(pixel_count):
+		var dst := i * 4
+		img_data[dst] = r_ch[i] if has_r and i < r_ch.size() else 255
+		img_data[dst + 1] = g_ch[i] if has_g and i < g_ch.size() else 255
+		img_data[dst + 2] = b_ch[i] if has_b and i < b_ch.size() else 255
+		img_data[dst + 3] = a_ch[i] if has_a and i < a_ch.size() else 255
 
 	var image: Image
 	if layer.width > 0 and layer.height > 0:

@@ -1081,7 +1081,7 @@ func _resize_cells(new_size: Vector2i, reset_indices := true) -> void:
 
 ## Returns [code]true[/code] if the user just did a Redo.
 func _is_redo() -> bool:
-	return Global.control.redone
+	return is_instance_valid(Global.control) and Global.control.redone
 
 
 ## If a tile has been added to the tileset by another [param cel], also update the indices here.

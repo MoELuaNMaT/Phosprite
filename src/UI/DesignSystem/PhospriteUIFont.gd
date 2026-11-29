@@ -10,6 +10,7 @@ extends RefCounted
 
 const BUNDLED_PIXEL_PATH := "res://assets/fonts/FusionPixel12pxProportional.ttf"
 const BUNDLED_CJK_PATH := "res://assets/fonts/NotoSansCJKsc-Regular.otf"
+const DEFAULT_ROBOTO_PATH := "res://assets/fonts/Roboto-Regular.ttf"
 
 
 static func load_bundled_pixel() -> Font:
@@ -24,7 +25,13 @@ static func load_bundled_cjk() -> Font:
 	return ResourceLoader.load(BUNDLED_CJK_PATH, "Font") as Font
 
 
-static func prepare_ios_font(base: Font) -> Font:
+static func is_default_ui_font(base: Font) -> bool:
+	if base == null or base == ThemeDB.fallback_font:
+		return true
+	return base.resource_path in [BUNDLED_PIXEL_PATH, DEFAULT_ROBOTO_PATH]
+
+
+static func prepare_ios_font(base: Font, use_pixel_default := true) -> Font:
 	var pixel := load_bundled_pixel()
 	var bundled := load_bundled_cjk()
 	if bundled == null:
@@ -35,14 +42,28 @@ static func prepare_ios_font(base: Font) -> Font:
 	system.font_names = PackedStringArray(
 		["PingFang SC", "PingFang TC", "Hiragino Sans GB", "Heiti SC", "Helvetica Neue"]
 	)
-	var primary := pixel if pixel != null else base
-	return compose_font(primary, bundled, system)
+	var prefer_pixel := (
+		pixel != null
+		and (
+			base == null
+			or base == ThemeDB.fallback_font
+			or base.resource_path == BUNDLED_PIXEL_PATH
+			or (use_pixel_default and is_default_ui_font(base))
+		)
+	)
+	var primary := pixel if prefer_pixel else base
+	var extra_fallbacks: Array[Font] = []
+	if not prefer_pixel and pixel != null:
+		extra_fallbacks.append(pixel)
+	return compose_font(primary, bundled, system, extra_fallbacks)
 
 
 ## Keep the selected font and its user-defined fallbacks. Put the guaranteed
 ## bundled CJK font first, then custom fallbacks, then optional system fonts.
 ## This avoids storing a SystemFont-only setup in the global Theme resource.
-static func compose_font(base: Font, bundled: Font, system: Font) -> Font:
+static func compose_font(
+	base: Font, bundled: Font, system: Font, extra_fallbacks: Array[Font] = []
+) -> Font:
 	if base == null:
 		return null
 	var font := base.duplicate() as Font
@@ -51,6 +72,9 @@ static func compose_font(base: Font, bundled: Font, system: Font) -> Font:
 	var order: Array[Font] = []
 	if bundled != null and bundled != base:
 		order.append(bundled)
+	for extra in extra_fallbacks:
+		if extra != null and extra != base and not order.has(extra):
+			order.append(extra)
 	for fallback in font.fallbacks:
 		if fallback != null and not order.has(fallback) and fallback != font:
 			order.append(fallback)

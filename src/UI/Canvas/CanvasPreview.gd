@@ -20,6 +20,7 @@ var frame_index := 0:
 		else:  # The animation of the canvas preview is playing
 			if material != animation_material:
 				material = animation_material
+var _fallback_texture: ImageTexture
 
 @onready var animation_timer := $AnimationTimer as Timer
 @onready var transparent_checker = get_parent().get_node("TransparentChecker") as ColorRect
@@ -53,27 +54,51 @@ func _on_greyscale_view_changed(enabled: bool) -> void:
 
 func _draw() -> void:
 	var project := Global.current_project
+	if project == null or project.frames.is_empty():
+		return
 	match mode:
 		Mode.TIMELINE:
-			if frame_index >= project.frames.size():
+			if frame_index >= project.frames.size() or frame_index < 0:
 				frame_index = project.current_frame
-			if animation_timer.is_stopped():
+			if is_instance_valid(animation_timer) and animation_timer.is_stopped():
 				frame_index = project.current_frame
 			var frame := project.frames[frame_index]
-			animation_timer.wait_time = frame.get_duration_in_seconds(project.fps)
+			if is_instance_valid(animation_timer):
+				animation_timer.wait_time = frame.get_duration_in_seconds(project.fps)
 			# If we just use the first cel and it happens to be a GroupCel
 			# nothing will get drawn
-			var cel_to_draw := Global.current_project.find_first_drawable_cel(frame)
+			var cel_to_draw := _find_first_drawable_cel(project, frame)
 			# Placeholder so we can have a material here
-			if is_instance_valid(cel_to_draw):
+			if (
+				is_instance_valid(cel_to_draw)
+				and is_instance_valid(cel_to_draw.image_texture)
+				and cel_to_draw.image_texture.get_width() > 0
+				and cel_to_draw.image_texture.get_height() > 0
+			):
 				draw_texture(cel_to_draw.image_texture, Vector2.ZERO)
+			elif project.size.x > 0 and project.size.y > 0:
+				draw_texture_rect(
+					_get_fallback_texture(), Rect2(Vector2.ZERO, Vector2(project.size)), false
+				)
 			if material == animation_material:
 				# Only use a unique material if the animation of the canvas preview is playing
 				# Otherwise showing a different frame than the main canvas is impossible
 				_draw_layers()
 		Mode.SPRITESHEET:
-			var image := project.frames[project.current_frame].cels[0].get_image()
-			var slices := _split_spritesheet(image, h_frames, v_frames)
+			var cur_frame_idx := clampi(project.current_frame, 0, project.frames.size() - 1)
+			var frame := project.frames[cur_frame_idx]
+			var cel_to_draw := _find_first_drawable_cel(project, frame)
+			var sheet_size := project.size
+			if (
+				is_instance_valid(cel_to_draw)
+				and is_instance_valid(cel_to_draw.image_texture)
+				and cel_to_draw.image_texture.get_width() > 0
+				and cel_to_draw.image_texture.get_height() > 0
+			):
+				sheet_size = Vector2i(cel_to_draw.image_texture.get_size())
+			var slices := _split_spritesheet_size(sheet_size, h_frames, v_frames)
+			if slices.is_empty():
+				return
 			# Limit start and end
 			if end_sprite_sheet_frame > slices.size():
 				end_sprite_sheet_frame = slices.size()
@@ -81,28 +106,44 @@ func _draw() -> void:
 				start_sprite_sheet_frame = 0
 			if frame_index >= end_sprite_sheet_frame:
 				frame_index = start_sprite_sheet_frame - 1
+			frame_index = clampi(frame_index, 0, slices.size() - 1)
 			var src_rect := slices[frame_index]
 			var rect := Rect2(Vector2.ZERO, src_rect.size)
-			# If we just use the first cel and it happens to be a GroupCel
-			# nothing will get drawn
-			var cel_to_draw := Global.current_project.find_first_drawable_cel()
 			# Placeholder so we can have a material here
-			if is_instance_valid(cel_to_draw):
+			if (
+				is_instance_valid(cel_to_draw)
+				and is_instance_valid(cel_to_draw.image_texture)
+				and cel_to_draw.image_texture.get_width() > 0
+				and cel_to_draw.image_texture.get_height() > 0
+			):
 				draw_texture_rect_region(cel_to_draw.image_texture, rect, src_rect)
-			transparent_checker.fit_rect(rect)
+			elif sheet_size.x > 0 and sheet_size.y > 0:
+				draw_texture_rect(_get_fallback_texture(), rect, false)
+			if is_instance_valid(transparent_checker):
+				transparent_checker.fit_rect(rect)
 
 
 func _draw_layers() -> void:
 	var project := Global.current_project
-	var current_frame := project.frames[frame_index]
+	if project == null or project.frames.is_empty() or project.layers.is_empty():
+		return
+	var safe_frame_idx := clampi(frame_index, 0, project.frames.size() - 1)
+	var current_frame := project.frames[safe_frame_idx]
 	var current_cels := current_frame.cels
+	var valid_layers: Array[int] = []
+	for i in project.ordered_layers:
+		if i >= 0 and i < project.layers.size() and i < current_cels.size():
+			valid_layers.append(i)
+	if valid_layers.is_empty():
+		return
 	var textures: Array[Image] = []
 	# Nx4 texture, where N is the number of layers and the first row are the blend modes,
 	# the second are the opacities, the third are the origins and the fourth are the
 	# clipping mask booleans.
-	var metadata_image := Image.create(project.layers.size(), 4, false, Image.FORMAT_R8)
+	var metadata_image := Image.create(valid_layers.size(), 4, false, Image.FORMAT_RGH)
+	var ordered_index := 0
 	# Draw current frame layers
-	for i in project.ordered_layers:
+	for i in valid_layers:
 		var cel := current_cels[i]
 		var layer := project.layers[i]
 		var cel_image: Image
@@ -115,12 +156,41 @@ func _draw_layers() -> void:
 				cel_image = layer.display_effects(cel)
 			else:
 				cel_image = cel.get_image()
+		if not is_instance_valid(cel_image) or cel_image.is_empty():
+			continue
 		textures.append(cel_image)
-		DrawingAlgos.set_layer_metadata_image(layer, cel, metadata_image, i)
+		var include := not layer.is_blended_by_ancestor()
+		DrawingAlgos.set_layer_metadata_image(layer, cel, metadata_image, ordered_index, include)
+		ordered_index += 1
+	if textures.is_empty():
+		return
+	if ordered_index < metadata_image.get_width():
+		metadata_image.crop(ordered_index, 4)
 	var texture_array := Texture2DArray.new()
 	texture_array.create_from_images(textures)
-	material.set_shader_parameter("layers", texture_array)
-	material.set_shader_parameter("metadata", ImageTexture.create_from_image(metadata_image))
+	if is_instance_valid(material):
+		material.set_shader_parameter("layers", texture_array)
+		material.set_shader_parameter("metadata", ImageTexture.create_from_image(metadata_image))
+
+
+func _find_first_drawable_cel(project: Project, frame: Frame) -> BaseCel:
+	if frame == null or frame.cels.is_empty():
+		return null
+	if frame.has_method(&"find_first_drawable_cel"):
+		return frame.call(&"find_first_drawable_cel") as BaseCel
+	if project != null:
+		return project.find_first_drawable_cel(frame)
+	for cel in frame.cels:
+		if cel != null and cel is not GroupCel and cel is not AudioCel:
+			return cel
+	return null
+
+
+func _get_fallback_texture() -> ImageTexture:
+	if not is_instance_valid(_fallback_texture):
+		var empty_img := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
+		_fallback_texture = ImageTexture.create_from_image(empty_img)
+	return _fallback_texture
 
 
 func _on_AnimationTimer_timeout() -> void:
@@ -156,11 +226,20 @@ func _cel_switched() -> void:
 
 
 func _split_spritesheet(image: Image, horiz: int, vert: int) -> Array[Rect2]:
+	var sheet_size := image.get_size() if is_instance_valid(image) else Global.current_project.size
+	return _split_spritesheet_size(sheet_size, horiz, vert)
+
+
+func _split_spritesheet_size(sheet_size: Vector2i, horiz: int, vert: int) -> Array[Rect2]:
 	var result: Array[Rect2] = []
-	horiz = mini(horiz, image.get_size().x)
-	vert = mini(vert, image.get_size().y)
-	var frame_width := image.get_size().x / horiz
-	var frame_height := image.get_size().y / vert
+	if sheet_size.x <= 0 or sheet_size.y <= 0:
+		return result
+	horiz = clampi(horiz, 1, sheet_size.x)
+	vert = clampi(vert, 1, sheet_size.y)
+	@warning_ignore("integer_division")
+	var frame_width := sheet_size.x / horiz
+	@warning_ignore("integer_division")
+	var frame_height := sheet_size.y / vert
 	for yy in range(vert):
 		for xx in range(horiz):
 			result.append(Rect2(frame_width * xx, frame_height * yy, frame_width, frame_height))
