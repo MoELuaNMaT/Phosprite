@@ -5,6 +5,9 @@ const PREVIEW_SCENE := preload("res://src/UI/CanvasPreviewContainer/CanvasPrevie
 const TIMELINE_SCENE := "res://src/UI/Timeline/AnimationTimeline.tscn"
 const SINGLE_FRAME_SCENE := "res://src/UI/Timeline/SingleFrameLayerStrip.tscn"
 const ICON_ROOT := "res://assets/graphics/ui/tabler/"
+const S4_TL := preload("res://src/UI/DesignSystem/PhospriteStage4Timeline.gd")
+const S4_CHROME := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
+const TOKENS := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 
 
 func test_ipad_topbar_uses_equal_size_buttons_and_timeline_hosts_effects_button() -> void:
@@ -118,3 +121,61 @@ func test_icon_pack_license_and_files_are_bundled() -> void:
 		"palette-off",
 	]:
 		check_file_exists(ICON_ROOT + name + ".svg", "%s icon is local" % name)
+
+
+func test_keyframe_and_onion_timeline_buttons_preserve_colored_icons() -> void:
+	var prev_base := Global.theme_base_color
+	var prev_accent := Global.theme_accent_color
+	Global.theme_base_color = Color("#F2EFE9")
+	Global.theme_accent_color = Color("#E85D3F")
+	var kf_btn := Button.new()
+	var kf_tr := TextureRect.new()
+	kf_tr.texture = load("res://assets/graphics/timeline/cel_based_timeline_button.png")
+	kf_btn.add_child(kf_tr)
+
+	S4_TL.sync_keyframe_timeline_button(kf_btn, false)
+	var off_tex := kf_tr.texture
+	check_true(off_tex != null, "Frame view KeyframeTimelineButton keeps non-null icon texture")
+	check_true(
+		off_tex.get_image() != null and not off_tex.get_image().is_empty(),
+		"Frame view KeyframeTimelineButton icon has visible pixels",
+	)
+
+	S4_TL.sync_keyframe_timeline_button(kf_btn, true)
+	var on_tex := kf_tr.texture
+	check_true(on_tex != null, "Keyframe view KeyframeTimelineButton never turns blank/null")
+	check_true(
+		on_tex != off_tex,
+		"Keyframe view switches to active keyframe track icon with rails and accent fill",
+	)
+	var on_img := on_tex.get_image()
+	var non_transparent_px := 0
+	var distinct_colors := {}
+	for y in range(on_img.get_height()):
+		for x in range(on_img.get_width()):
+			var c := on_img.get_pixel(x, y)
+			if c.a > 0.5:
+				non_transparent_px += 1
+				distinct_colors[c.to_html(false)] = true
+	check_true(non_transparent_px > 20, "Active keyframe icon draws visible diamond & rail pixels")
+	check_true(distinct_colors.size() >= 2, "Active keyframe icon preserves multi-tone colors")
+
+	# Calling Global.change_button_texturerect on an active Q-icon must never null out texture
+	Global.change_button_texturerect(kf_tr, "keyframe_based_timeline_button.png")
+	check_true(
+		kf_tr.texture != null,
+		"Global.change_button_texturerect never wipes in-memory Q-icon texture to null",
+	)
+
+	# Focus StyleBox must have a transparent interior so focused buttons never paint white over icons
+	var focus_sb := S4_CHROME.button_style(TOKENS.SUNNY, &"focus") as StyleBoxTexture
+	check_true(focus_sb != null and focus_sb.texture != null, "Stage4 focus StyleBox exists")
+	var center_px := focus_sb.texture.get_image().get_pixel(10, 10)
+	check_true(
+		center_px.a == 0.0,
+		"Stage4 focus StyleBox center must stay transparent so icons are never covered in white",
+	)
+
+	kf_btn.free()
+	Global.theme_base_color = prev_base
+	Global.theme_accent_color = prev_accent

@@ -60,3 +60,31 @@ func test_ipad_topbar_drops_fx_icon_and_timeline_fx_button_opens_clamped_effects
 	timeline_fx.queue_free()
 	row.queue_free()
 	top.free()
+
+
+func test_live_keyframe_timeline_button_toggle_keeps_visible_icon() -> void:
+	var timeline := Global.animation_timeline
+	check_true(timeline != null, "live AnimationTimeline exists")
+	if timeline == null:
+		return
+	var kf_btn: Button = timeline.keyframe_timeline_button
+	var kf_tr := kf_btn.get_child(0) as TextureRect
+	check_true(
+		kf_tr != null and kf_tr.texture != null, "initial KeyframeTimelineButton icon exists"
+	)
+
+	timeline._on_keyframe_timeline_button_pressed()
+	await tree.process_frame
+	check_true(timeline.keyframe_timeline.visible, "KeyframeTimeline opens on first press")
+	check_true(
+		kf_tr.texture != null and kf_tr.texture.get_image() != null,
+		"KeyframeTimelineButton retains a valid icon texture in keyframe view",
+	)
+
+	timeline._on_keyframe_timeline_button_pressed()
+	await tree.process_frame
+	check_true(not timeline.keyframe_timeline.visible, "KeyframeTimeline closes on second press")
+	check_true(
+		kf_tr.texture != null and kf_tr.texture.get_image() != null,
+		"KeyframeTimelineButton retains a valid icon texture when returning to frame view",
+	)

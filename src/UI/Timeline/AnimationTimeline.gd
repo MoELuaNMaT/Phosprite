@@ -819,11 +819,7 @@ func reverse_frames(indices: PackedInt32Array = []) -> void:
 func _on_OnionSkinning_pressed() -> void:
 	Global.onion_skinning = !Global.onion_skinning
 	Global.canvas.refresh_onion()
-	var texture_button: TextureRect = onion_skinning_button.get_child(0)
-	if Global.onion_skinning:
-		Global.change_button_texturerect(texture_button, "onion_skinning.png")
-	else:
-		Global.change_button_texturerect(texture_button, "onion_skinning_off.png")
+	PhospriteStage4Timeline.sync_onion_skinning_button(onion_skinning_button, Global.onion_skinning)
 
 
 func _on_timeline_settings_button_pressed() -> void:
@@ -835,20 +831,17 @@ func _on_timeline_settings_button_pressed() -> void:
 
 
 func _on_LoopAnim_pressed() -> void:
-	var texture_button: TextureRect = loop_animation_button.get_child(0)
 	match animation_loop:
 		LoopType.NO:
 			animation_loop = LoopType.CYCLE
-			Global.change_button_texturerect(texture_button, "loop.png")
 			loop_animation_button.tooltip_text = "Cycle loop"
 		LoopType.CYCLE:
 			animation_loop = LoopType.PINGPONG
-			Global.change_button_texturerect(texture_button, "loop_pingpong.png")
 			loop_animation_button.tooltip_text = "Ping-pong loop"
 		LoopType.PINGPONG:
 			animation_loop = LoopType.NO
-			Global.change_button_texturerect(texture_button, "loop_none.png")
 			loop_animation_button.tooltip_text = "No loop"
+	PhospriteStage4Timeline.sync_loop_button(loop_animation_button, animation_loop)
 
 
 func _on_PlayForward_toggled(button_pressed: bool) -> void:
@@ -1984,8 +1977,6 @@ func _on_keyframe_timeline_button_pressed() -> void:
 	_sync_tag_row_visibility()
 	layer_frame_header_h_split.get_parent().visible = not keyframe_timeline_enabled
 	frame_scroll_container.get_parent().visible = not keyframe_timeline_enabled
-	var texture_button: TextureRect = keyframe_timeline_button.get_child(0)
-	if keyframe_timeline_enabled:
-		Global.change_button_texturerect(texture_button, "keyframe_based_timeline_button.png")
-	else:
-		Global.change_button_texturerect(texture_button, "cel_based_timeline_button.png")
+	PhospriteStage4Timeline.sync_keyframe_timeline_button(
+		keyframe_timeline_button, keyframe_timeline_enabled
+	)

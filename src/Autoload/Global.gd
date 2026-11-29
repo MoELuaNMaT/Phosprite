@@ -1485,11 +1485,38 @@ func disable_button(button: BaseButton, disable: bool) -> void:
 ## Changes the texture of the [param texture_rect] to another texture of name [param new_file_name]
 ## present in the same directory as the old one.
 func change_button_texturerect(texture_rect: TextureRect, new_file_name: String) -> void:
-	if !texture_rect.texture:
+	if not is_instance_valid(texture_rect):
 		return
-	var file_name := texture_rect.texture.resource_path.get_basename().get_file()
-	var directory_path := texture_rect.texture.resource_path.get_basename().replace(file_name, "")
-	texture_rect.texture = load(directory_path.path_join(new_file_name))
+	var legacy_meta_key := &""
+	var base_tex := texture_rect.texture
+	if base_tex == null or base_tex.resource_path.is_empty():
+		for candidate in [
+			&"phosprite_legacy_timeline_tex",
+			&"phosprite_legacy_gto_tex",
+			&"phosprite_legacy_pal_tex",
+		]:
+			if texture_rect.has_meta(candidate):
+				var meta_tex := texture_rect.get_meta(candidate) as Texture2D
+				if meta_tex != null and not meta_tex.resource_path.is_empty():
+					base_tex = meta_tex
+					legacy_meta_key = candidate
+					break
+	if base_tex == null or base_tex.resource_path.is_empty():
+		return
+	var directory_path := base_tex.resource_path.get_base_dir()
+	if directory_path.is_empty():
+		return
+	var target_path := directory_path.path_join(new_file_name)
+	if not ResourceLoader.exists(target_path):
+		return
+	var loaded := load(target_path) as Texture2D
+	if loaded == null:
+		return
+	if legacy_meta_key != &"":
+		texture_rect.set_meta(legacy_meta_key, loaded)
+		if bool(texture_rect.get_meta(&"phosprite_q_icon_active", false)):
+			return
+	texture_rect.texture = loaded
 
 
 ## Joins each [String] path in [param basepaths] with [param subpath] using

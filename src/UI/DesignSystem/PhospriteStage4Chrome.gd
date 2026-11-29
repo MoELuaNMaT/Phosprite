@@ -39,13 +39,13 @@ static func button_style(mode: StringName, state: StringName) -> StyleBox:
 	if mode == Tokens.LEGACY:
 		return null
 	var unit := clampi(Global.pixel_ui_unit, 1, 3)
-	var cache_key := "s4_v2|%s/%d/%s" % [mode, unit, state]
+	var cache_key := "s4_v3|%s/%d/%s" % [mode, unit, state]
 	if _styles.has(cache_key):
 		return _styles[cache_key] as StyleBox
 
 	var is_light := mode == Tokens.SUNNY
 	var bg := Tokens.color(mode, &"panel_surface")
-	var border := Tokens.color(mode, &"border_subtle")
+	var border := Tokens.color(mode, &"outline_ink")
 	var is_pressed := state in [&"pressed", &"selected"]
 	var is_well := state == &"well"
 	var has_lip := state in [&"normal", &"hover", &"guide"]
@@ -55,7 +55,6 @@ static func button_style(mode: StringName, state: StringName) -> StyleBox:
 			bg = Tokens.color(mode, &"elevated_surface")
 		&"hover", &"guide":
 			bg = Tokens.color(mode, &"accent_soft")
-			border = Tokens.color(mode, &"accent_primary").lerp(border, 0.5)
 		&"pressed", &"selected":
 			bg = Tokens.color(mode, &"accent_primary")
 			border = bg.darkened(0.25)
@@ -63,7 +62,7 @@ static func button_style(mode: StringName, state: StringName) -> StyleBox:
 			bg = Tokens.color(mode, &"well_surface")
 			border = Color(border, 0.6)
 		&"focus":
-			bg = Tokens.color(mode, &"elevated_surface")
+			bg = Color.TRANSPARENT
 			border = Tokens.color(mode, &"accent_primary")
 		&"well":
 			bg = Tokens.color(mode, &"well_surface")
@@ -72,7 +71,7 @@ static func button_style(mode: StringName, state: StringName) -> StyleBox:
 	if is_pressed or is_well:
 		lip_col = bg.darkened(0.24 if is_light else 0.38)
 	var style := PixelStyle.make_single_layer_button_style(
-		bg, Tokens.color(mode, &"outline_ink"), lip_col, has_lip, is_pressed or is_well, 4.0, 3.0
+		bg, border, lip_col, has_lip, is_pressed or is_well, 4.0, 3.0
 	)
 
 	_styles[cache_key] = style
