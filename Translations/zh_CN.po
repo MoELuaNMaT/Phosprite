@@ -5194,3 +5194,9 @@ msgstr "分享 / 导出"
 
 msgid "Gallery"
 msgstr "画廊"
+
+msgid "Pen Pressure"
+msgstr "压感"
+
+msgid "Open dither pattern and coverage settings"
+msgstr "打开抖动图案与覆盖率设置"

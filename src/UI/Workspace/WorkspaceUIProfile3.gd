@@ -1,13 +1,8 @@
 class_name WorkspaceUIProfile3
 extends Node
 
-## Procreate-inspired presentation for UI profile 3.
-##
-## Profile 3 keeps the existing editor/tool state authoritative and only changes
-## how it is presented: Preview defaults to the upper-left, standalone Tools and
-## Palette workspace modules are parked, all first-level tools live in the top-right
-## taskbar. The left strip is reserved for Pencil/Eraser size and opacity;
-## tapping any top-right tool opens its complete Workspace tool options.
+## Procreate-inspired presentation for UI profile 3 (top-right taskbar, left quick
+## sliders, upper-left Preview, and on-demand floating tool options).
 
 const Builtins := preload("res://src/UI/Workspace/WorkspaceBuiltinModules.gd")
 const Tokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
@@ -1396,16 +1391,14 @@ func _resize_advanced_to_content() -> void:
 	var current := surface.get_floating_rect(Builtins.UI3_TOOL_OPTIONS_ID)
 	if current.size.is_equal_approx(desired):
 		return
-	# Preserve the user's right edge when changing tool type. Ignore saved
-	# 440px heights from the old layout.
+	# Preserve right edge when changing tool type; ignore legacy 440px heights.
 	var target := Rect2(Vector2(current.end.x - desired.x, current.position.y), desired)
 	_options_resizing = true
 	surface.set_floating_rect(Builtins.UI3_TOOL_OPTIONS_ID, target)
 	_options_resizing = false
 
 
-## A tap on empty canvas dismisses this transient popup. Tools, other
-## floating panels, the Timeline and the left sliders keep their own touch.
+## Dismiss transient options/palette on empty canvas taps.
 func _input(event: InputEvent) -> void:
 	if not active or surface == null:
 		return
@@ -1441,6 +1434,11 @@ func _is_blank_canvas_point(pointer: Vector2) -> bool:
 	if surface == null or surface.dock_host == null or not is_instance_valid(ui_root):
 		return false
 	var host := surface.dock_host
+	var host_win := host.get_window()
+	if is_instance_valid(host_win):
+		for subwin in host_win.get_embedded_subwindows():
+			if is_instance_valid(subwin) and subwin.visible:
+				return false
 	var local := host.get_global_transform_with_canvas().affine_inverse() * pointer
 	if not host.get_content_rect().has_point(local):
 		return false
@@ -1493,8 +1491,7 @@ func _relocate_advanced_if_over_quick_bar() -> void:
 	if not rect.intersects(Rect2(_quick_bar.position, _quick_bar.size)):
 		return
 	var bounds := surface.get_floating_bounds()
-	# Prefer the opposite side of the workspace. This also repairs saved
-	# tool-panel layouts from the former 56px left-column implementation.
+	# Prefer opposite workspace side and repair legacy 56px layouts.
 	var target := Rect2(
 		Vector2(
 			bounds.end.x - rect.size.x - TOOL_OPTIONS_MARGIN.x,

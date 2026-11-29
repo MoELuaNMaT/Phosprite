@@ -158,12 +158,22 @@ func test_pencil_options_are_reduced_to_brush_size_opacity_and_dither() -> void:
 	check_has(pencil_scene, '[node name="Dither" type="CheckBox"', "Pencil must expose Dither")
 	check_has(
 		pencil_scene,
-		'[node name="Pattern" type="OptionButton" parent="DitherSettings/PatternRow"',
+		'[node name="DitherSettingsButton" type="Button"',
+		"Dither must expose a conditional Settings button below the toggle",
+	)
+	check_has(
+		pencil_scene,
+		'[node name="DitherPopup" type="PopupPanel"',
+		"Dither settings must open in a dedicated popup panel",
+	)
+	check_has(
+		pencil_scene,
+		'[node name="Pattern" type="OptionButton" parent="DitherPopup/DitherSettings/PatternRow"',
 		"Dither must expose an ordered-pattern selector",
 	)
 	check_has(
 		pencil_scene,
-		'[node name="Coverage" parent="DitherSettings"',
+		'[node name="Coverage" parent="DitherPopup/DitherSettings"',
 		"Dither must expose a coverage percentage control",
 	)
 	for removed in ["Overwrite", "FillInside", "SpacingMode", 'name="Spacing"']:

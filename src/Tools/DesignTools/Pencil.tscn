@@ -1,7 +1,5 @@
 [gd_scene format=3 uid="uid://cul5mpy17ebfl"]
 
-[ext_resource type="Texture2D" path="res://assets/graphics/mode_icons/mdi/tune-variant.svg" id="mdi_settings"]
-
 [ext_resource type="PackedScene" uid="uid://ubyatap3sylf" path="res://src/Tools/BaseDraw.tscn" id="1"]
 [ext_resource type="PackedScene" uid="uid://yjhp0ssng2mp" path="res://src/UI/Nodes/Sliders/ValueSlider.tscn" id="2"]
 [ext_resource type="Script" uid="uid://bks78g787tsu8" path="res://src/Tools/DesignTools/Pencil.gd" id="3"]
@@ -22,28 +20,50 @@ allow_text_input = false
 
 [node name="Dither" type="CheckBox" parent="." index="7" unique_id=1867273411]
 layout_mode = 2
-size_flags_horizontal = 0
+size_flags_horizontal = 3
 tooltip_text = "Use an ordered dither pattern to skip pixels while drawing"
 mouse_default_cursor_shape = 2
 text = "Dither"
+metadata/_phosprite_inline_checkbox = true
 
-[node name="DitherSettings" type="VBoxContainer" parent="." index="8" unique_id=1128140472]
+[node name="DitherSettingsButton" type="Button" parent="." index="8"]
 visible = false
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Open dither pattern and coverage settings"
+mouse_default_cursor_shape = 2
+text = "Settings"
+clip_text = true
 
-[node name="PatternRow" type="VBoxContainer" parent="DitherSettings" index="0" unique_id=1908512044]
+[node name="DitherPopup" type="PopupPanel" parent="." index="9" unique_id=1128140471]
+canvas_item_default_texture_filter = 0
+oversampling_override = 1.0
+size = Vector2i(224, 120)
+
+[node name="DitherSettings" type="VBoxContainer" parent="DitherPopup" index="0" unique_id=1128140472]
+offset_left = 8.0
+offset_top = 8.0
+offset_right = 216.0
+offset_bottom = 112.0
+theme_override_constants/separation = 8
+
+[node name="PatternRow" type="VBoxContainer" parent="DitherPopup/DitherSettings" index="0" unique_id=1908512044]
 layout_mode = 2
+theme_override_constants/separation = 4
 
-[node name="Label" type="Label" parent="DitherSettings/PatternRow" index="0" unique_id=2071427330]
+[node name="Label" type="Label" parent="DitherPopup/DitherSettings/PatternRow" index="0" unique_id=2071427330]
 layout_mode = 2
 text = "Pattern:"
 
-[node name="Pattern" type="OptionButton" parent="DitherSettings/PatternRow" index="1" unique_id=1215489619]
+[node name="Pattern" type="OptionButton" parent="DitherPopup/DitherSettings/PatternRow" index="1" unique_id=1215489619]
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
 size_flags_horizontal = 3
 mouse_default_cursor_shape = 2
 
-[node name="Coverage" parent="DitherSettings" index="1" unique_id=1625954405 instance=ExtResource("2")]
+[node name="Coverage" parent="DitherPopup/DitherSettings" index="1" unique_id=1625954405 instance=ExtResource("2")]
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
 focus_mode = 0
 min_value = 1.0
@@ -51,45 +71,49 @@ max_value = 100.0
 value = 50.0
 prefix = "Coverage:"
 suffix = "%"
-show_progress = false
+show_progress = true
 allow_text_input = false
 
-[node name="PressureSettingsLabel" type="Label" parent="." index="9"]
+[node name="Pressure" type="CheckBox" parent="." index="10"]
 layout_mode = 2
-text = "Pressure Settings"
-autowrap_mode = 3
-
-[node name="PressureSettings" type="Button" parent="." index="10"]
-custom_minimum_size = Vector2(36, 48)
-layout_mode = 2
-size_flags_horizontal = 4
+size_flags_horizontal = 3
 tooltip_text = "Open pressure, velocity and stabilizer settings"
 mouse_default_cursor_shape = 2
-icon = ExtResource("mdi_settings")
-icon_alignment = 1
-vertical_icon_alignment = 0
-theme_override_font_sizes/font_size = 9
-text = "Pressure"
+text = "Pen Pressure"
+metadata/_phosprite_inline_checkbox = true
+
+[node name="PressureSettings" type="Button" parent="." index="11"]
+visible = false
+custom_minimum_size = Vector2(0, 28)
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Open pressure, velocity and stabilizer settings"
+mouse_default_cursor_shape = 2
+text = "Settings"
 clip_text = true
 
-[node name="PixelPerfect" type="CheckBox" parent="." index="11"]
+[node name="PixelPerfect" type="CheckBox" parent="." index="12"]
 layout_mode = 2
-size_flags_horizontal = 4
-mouse_default_cursor_shape = 2
+size_flags_horizontal = 3
 tooltip_text = "Pixel Perfect: remove extra corner pixels while drawing"
-text = "Pixel Perfect"
-
-[node name="TransparentOnly" type="CheckBox" parent="." index="12"]
-layout_mode = 2
-size_flags_horizontal = 4
 mouse_default_cursor_shape = 2
-tooltip_text = "Alpha lock: draw only on pixels that are already nontransparent"
-text = "Transparent Only"
+text = "Pixel Perfect"
+metadata/_phosprite_inline_checkbox = true
 
+[node name="TransparentOnly" type="CheckBox" parent="." index="13"]
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "Alpha lock: draw only on pixels that are already nontransparent"
+mouse_default_cursor_shape = 2
+text = "Transparent Only"
+metadata/_phosprite_inline_checkbox = true
+
+[connection signal="value_changed" from="Opacity" to="." method="_on_Opacity_value_changed"]
+[connection signal="toggled" from="Dither" to="." method="_on_Dither_toggled"]
+[connection signal="pressed" from="DitherSettingsButton" to="." method="_on_dither_settings_pressed"]
+[connection signal="item_selected" from="DitherPopup/DitherSettings/PatternRow/Pattern" to="." method="_on_DitherPattern_item_selected"]
+[connection signal="value_changed" from="DitherPopup/DitherSettings/Coverage" to="." method="_on_DitherCoverage_value_changed"]
+[connection signal="toggled" from="Pressure" to="." method="_on_pressure_toggled"]
 [connection signal="pressed" from="PressureSettings" to="." method="_on_pressure_settings_pressed"]
 [connection signal="toggled" from="PixelPerfect" to="." method="_on_pixel_perfect_toggled"]
 [connection signal="toggled" from="TransparentOnly" to="." method="_on_transparent_only_toggled"]
-[connection signal="value_changed" from="Opacity" to="." method="_on_Opacity_value_changed"]
-[connection signal="toggled" from="Dither" to="." method="_on_Dither_toggled"]
-[connection signal="item_selected" from="DitherSettings/PatternRow/Pattern" to="." method="_on_DitherPattern_item_selected"]
-[connection signal="value_changed" from="DitherSettings/Coverage" to="." method="_on_DitherCoverage_value_changed"]

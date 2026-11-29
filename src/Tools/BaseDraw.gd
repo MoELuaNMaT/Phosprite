@@ -356,7 +356,7 @@ func update_brush_image_flip_and_rotate() -> void:
 
 
 func update_mask(can_skip := true) -> void:
-	if can_skip and Tools.dynamics_alpha == Tools.Dynamics.NONE:
+	if can_skip and (not Tools.dynamics_enabled or Tools.dynamics_alpha == Tools.Dynamics.NONE):
 		if _mask:
 			_mask = PackedFloat32Array()
 		return
@@ -601,9 +601,9 @@ func _prepare_tool() -> void:
 	_brush_size_dynamics = _brush_size
 	var strength := Tools.get_alpha_dynamic(_strength)
 	var max_inctrment := maxi(1, _brush_size + Tools.brush_size_max_increment)
-	if Tools.dynamics_size == Tools.Dynamics.PRESSURE:
+	if Tools.dynamics_enabled and Tools.dynamics_size == Tools.Dynamics.PRESSURE:
 		_brush_size_dynamics = roundi(lerpf(_brush_size, max_inctrment, Tools.pen_pressure))
-	elif Tools.dynamics_size == Tools.Dynamics.VELOCITY:
+	elif Tools.dynamics_enabled and Tools.dynamics_size == Tools.Dynamics.VELOCITY:
 		_brush_size_dynamics = roundi(lerpf(_brush_size, max_inctrment, Tools.mouse_velocity))
 	_drawer.pixel_perfect = Tools.pixel_perfect if _brush_size == 1 else false
 	_drawer.color_op.strength = strength
@@ -1051,7 +1051,7 @@ func _create_hollow_square_indicator(brush_size: int) -> BitMap:
 
 
 func _create_circle_indicator(brush_size: int, fill := false) -> BitMap:
-	if Tools.dynamics_size != Tools.Dynamics.NONE:
+	if Tools.dynamics_enabled and Tools.dynamics_size != Tools.Dynamics.NONE:
 		_circle_tool_shortcut = []
 	var brush_size_v2 := Vector2i(brush_size, brush_size)
 	var diameter_v2 := brush_size_v2 * 2 + Vector2i.ONE

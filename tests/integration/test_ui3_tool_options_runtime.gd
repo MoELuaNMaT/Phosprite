@@ -103,7 +103,7 @@ func test_ui3_compact_layout_survives_live_pencil_tool() -> void:
 	)
 	check_true(not tool.color_rect.visible, "UI3 hides the legacy tool color strip")
 	# Newly visible groups must not initiate a second layout capture or reorder.
-	var dither_settings := tool.get_node("DitherSettings") as VBoxContainer
+	var dither_settings := tool.get_node("DitherSettingsButton") as Button
 	dither_settings.visible = true
 	await tree.process_frame
 	check_eq(

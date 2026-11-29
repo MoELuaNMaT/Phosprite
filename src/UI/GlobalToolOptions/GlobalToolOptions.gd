@@ -55,6 +55,10 @@ func reset_options() -> void:
 	vertical_mirror.button_pressed = false
 	pixel_perfect.button_pressed = false
 	alpha_lock.button_pressed = false
+	Tools.dynamics_enabled = false
+	Global.config_cache.set_value("tools", "dynamics_enabled", false)
+	hide_dynamics()
+	Tools.draw_options_changed.emit()
 
 
 func _on_resized() -> void:
@@ -158,8 +162,20 @@ func _on_Dynamics_pressed() -> void:
 ## Keep using the existing pressure/velocity/stabilizer dialog, but anchor it
 ## to the Pencil settings button rather than the hidden timeline action.
 func show_dynamics_at(anchor: Control) -> void:
-	var pos := anchor.global_position + Vector2(0, anchor.size.y)
-	dynamics_panel.popup_on_parent(Rect2(pos, dynamics_panel.size))
+	if anchor is BaseButton:
+		BaseTool.bind_option_popup_toggle(anchor as BaseButton, dynamics_panel)
+		if BaseTool.should_close_or_suppress_option_popup(dynamics_panel, anchor as BaseButton):
+			return
+	elif dynamics_panel.visible:
+		dynamics_panel.hide()
+		return
+	var rect := BaseTool.compute_option_popup_rect(dynamics_panel, anchor)
+	dynamics_panel.popup_on_parent(rect)
+
+
+func hide_dynamics() -> void:
+	if is_instance_valid(dynamics_panel) and dynamics_panel.visible:
+		dynamics_panel.hide()
 
 
 func _on_mirror_options_id_pressed(id: int) -> void:

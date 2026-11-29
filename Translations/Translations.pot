@@ -5095,3 +5095,9 @@ msgstr ""
 
 msgid "Gallery"
 msgstr ""
+
+msgid "Pen Pressure"
+msgstr ""
+
+msgid "Open dither pattern and coverage settings"
+msgstr ""

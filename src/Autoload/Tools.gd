@@ -61,6 +61,7 @@ var prev_tool_names: Dictionary[int, String] = {
 }
 
 # Dynamics
+var dynamics_enabled := false
 var stabilizer_enabled := false
 var stabilizer_value := 16
 var dynamics_alpha := Dynamics.NONE
@@ -469,6 +470,8 @@ func _ready() -> void:
 	vertical_mirror = Global.config_cache.get_value("tools", "vertical_mirror", false)
 	pixel_perfect = Global.config_cache.get_value("tools", "pixel_perfect", false)
 	alpha_locked = Global.config_cache.get_value("tools", "alpha_locked", false)
+	dynamics_enabled = Global.config_cache.get_value("tools", "dynamics_enabled", false)
+	draw_options_changed.emit()
 
 	# Await is necessary for the color picker nodes to update their color values
 	await get_tree().process_frame
@@ -1061,9 +1064,15 @@ func handle_draw(position: Vector2i, event: InputEvent) -> void:
 			mouse_velocity, mouse_velocity_min_thres, mouse_velocity_max_thres, 0.0, 1.0
 		)
 		mouse_velocity = clampf(mouse_velocity, 0.0, 1.0)
-		if dynamics_alpha != Dynamics.PRESSURE and dynamics_size != Dynamics.PRESSURE:
+		if (
+			not dynamics_enabled
+			or (dynamics_alpha != Dynamics.PRESSURE and dynamics_size != Dynamics.PRESSURE)
+		):
 			pen_pressure = 1.0
-		if dynamics_alpha != Dynamics.VELOCITY and dynamics_size != Dynamics.VELOCITY:
+		if (
+			not dynamics_enabled
+			or (dynamics_alpha != Dynamics.VELOCITY and dynamics_size != Dynamics.VELOCITY)
+		):
 			mouse_velocity = 1.0
 		if active_button == -1:  # there is no meaning of velocity without an active tool
 			mouse_velocity = 0.0
@@ -1100,6 +1109,8 @@ func check_alpha_lock(image: Image, position: Vector2i) -> bool:
 
 
 func get_alpha_dynamic(strength := 1.0) -> float:
+	if not dynamics_enabled:
+		return strength
 	if dynamics_alpha == Dynamics.PRESSURE:
 		strength *= lerpf(alpha_min, alpha_max, pen_pressure)
 	elif dynamics_alpha == Dynamics.VELOCITY:

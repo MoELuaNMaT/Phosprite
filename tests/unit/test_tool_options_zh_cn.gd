@@ -11,6 +11,8 @@ func test_simplified_chinese_tool_options_have_short_translations() -> void:
 		"Brush": "笔刷",
 		"Opacity": "不透明度",
 		"Dither": "抖动",
+		"Pen Pressure": "压感",
+		"Settings": "设置",
 		"Pattern": "图案",
 		"Pattern:": "图案：",
 		"Coverage": "覆盖率",

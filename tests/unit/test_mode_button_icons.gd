@@ -247,8 +247,13 @@ func test_zoom_crop_and_pencil_icon_actions_match_preview_caption_layout() -> vo
 	var cases := {
 		"res://src/Tools/UtilityTools/Zoom.tscn": {"FitToFrame": "Fit", "100%": "100%"},
 		"res://src/Tools/UtilityTools/CropTool.tscn": {"Apply": "Apply"},
-		"res://src/Tools/DesignTools/Pencil.tscn": {"PressureSettings": "Pressure"},
 	}
+	var pencil := (load("res://src/Tools/DesignTools/Pencil.tscn") as PackedScene).instantiate()
+	for settings_name in ["DitherSettingsButton", "PressureSettings"]:
+		var settings_btn := pencil.get_node(settings_name) as Button
+		check_eq(settings_btn.text, "Settings", "%s shows concise Settings label" % settings_name)
+		check_true(not settings_btn.visible, "%s starts hidden until toggled on" % settings_name)
+	pencil.free()
 	for scene_path: String in cases:
 		var options := (load(scene_path) as PackedScene).instantiate()
 		for node_path: String in cases[scene_path]:

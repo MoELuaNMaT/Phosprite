@@ -27,6 +27,18 @@ const SUB_OPTION_PANEL_NAMES: Array[StringName] = [
 ]
 const CHECKBOX_HIT_PAD_X := 14.0
 const CHECKBOX_HIT_PAD_Y := 2.0
+const INLINE_CHECKBOX_META := &"_phosprite_inline_checkbox"
+const INLINE_CHECKBOX_MIN_HEIGHT := 32.0
+const INLINE_CHECKBOX_FONT_SIZE := 12
+const INLINE_CHECKBOX_HIT_PAD_X := 3.0
+const INLINE_CHECKBOX_HIT_PAD_Y := 6.0
+const OPTION_POPUP_GAP := 6.0
+const OPTION_POPUP_PANEL_MAX_WIDTH := 420.0
+const OPTION_POPUP_LAST_HIDE_FRAME_META := &"_phosprite_last_hide_frame"
+const OPTION_POPUP_LAST_HIDE_MSEC_META := &"_phosprite_last_hide_msec"
+const OPTION_POPUP_SUPPRESS_OPEN_META := &"_phosprite_suppress_open"
+const OPTION_POPUP_BOUND_META := &"_phosprite_bound_popups"
+const OPTION_POPUP_HOOKED_META := &"_phosprite_hide_hooked"
 
 const PRECISION_TOOL_DRAG_SENSITIVITY := 0.25
 const PRECISION_BRUSH_SIZE_DRAG_SENSITIVITY := 0.1
@@ -259,7 +271,10 @@ func _insert_dividers_in_container(container: Container, is_root: bool) -> void:
 			continue
 		if control.name in SUB_OPTION_PANEL_NAMES:
 			continue
-		if control is Label:
+		var is_inline_toggle := (
+			is_root and control is CheckBox and bool(control.get_meta(INLINE_CHECKBOX_META, false))
+		)
+		if control is Label or is_inline_toggle:
 			if saw_first_group:
 				targets.append(control)
 			else:
@@ -382,6 +397,9 @@ func _stack_value_slider(slider: ValueSlider) -> void:
 
 
 func _stack_checkbox(checkbox: CheckBox) -> void:
+	if bool(checkbox.get_meta(INLINE_CHECKBOX_META, false)):
+		_configure_inline_checkbox(checkbox)
+		return
 	checkbox.add_theme_font_size_override(&"font_size", OPTION_LABEL_FONT_SIZE)
 	_apply_checkbox_hit_padding(checkbox)
 	if not _is_stacked_option_parent(checkbox.get_parent()):
@@ -394,6 +412,158 @@ func _stack_checkbox(checkbox: CheckBox) -> void:
 	checkbox.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	checkbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	checkbox.custom_minimum_size = Vector2.ZERO
+
+
+func _configure_inline_checkbox(checkbox: CheckBox) -> void:
+	checkbox.text = _format_option_label(checkbox.text)
+	checkbox.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	checkbox.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	checkbox.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	checkbox.clip_text = false
+	checkbox.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	checkbox.add_theme_font_size_override(&"font_size", INLINE_CHECKBOX_FONT_SIZE)
+	checkbox.add_theme_constant_override(&"h_separation", 4)
+	checkbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	checkbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	checkbox.custom_minimum_size = Vector2(
+		SIDEBAR_CONTROL_WIDTH, maxf(checkbox.custom_minimum_size.y, INLINE_CHECKBOX_MIN_HEIGHT)
+	)
+	var normal_style := StyleBoxEmpty.new()
+	normal_style.content_margin_left = INLINE_CHECKBOX_HIT_PAD_X
+	normal_style.content_margin_right = INLINE_CHECKBOX_HIT_PAD_X
+	normal_style.content_margin_top = INLINE_CHECKBOX_HIT_PAD_Y
+	normal_style.content_margin_bottom = INLINE_CHECKBOX_HIT_PAD_Y
+	var hover_style := StyleBoxFlat.new()
+	hover_style.bg_color = Color(0.5, 0.46, 0.4, 0.14)
+	hover_style.anti_aliasing = false
+	hover_style.content_margin_left = INLINE_CHECKBOX_HIT_PAD_X
+	hover_style.content_margin_right = INLINE_CHECKBOX_HIT_PAD_X
+	hover_style.content_margin_top = INLINE_CHECKBOX_HIT_PAD_Y
+	hover_style.content_margin_bottom = INLINE_CHECKBOX_HIT_PAD_Y
+	for style_name: StringName in [&"normal", &"pressed", &"disabled", &"focus"]:
+		checkbox.add_theme_stylebox_override(style_name, normal_style)
+	for style_name: StringName in [&"hover", &"hover_pressed"]:
+		checkbox.add_theme_stylebox_override(style_name, hover_style)
+
+
+static func bind_option_popup_toggle(anchor: BaseButton, popup: Popup) -> void:
+	if not is_instance_valid(anchor) or not is_instance_valid(popup):
+		return
+	if not bool(popup.get_meta(OPTION_POPUP_HOOKED_META, false)):
+		popup.set_meta(OPTION_POPUP_HOOKED_META, true)
+		popup.popup_hide.connect(
+			func() -> void:
+				if is_instance_valid(popup):
+					popup.set_meta(OPTION_POPUP_LAST_HIDE_FRAME_META, Engine.get_process_frames())
+					popup.set_meta(OPTION_POPUP_LAST_HIDE_MSEC_META, Time.get_ticks_msec())
+		)
+	var bound: Array = anchor.get_meta(OPTION_POPUP_BOUND_META, [])
+	if popup in bound:
+		return
+	bound.append(popup)
+	anchor.set_meta(OPTION_POPUP_BOUND_META, bound)
+	anchor.button_down.connect(
+		func() -> void:
+			if not is_instance_valid(anchor) or not is_instance_valid(popup):
+				return
+			var hid_same_frame := (
+				int(popup.get_meta(OPTION_POPUP_LAST_HIDE_FRAME_META, -99))
+				== Engine.get_process_frames()
+			)
+			var hid_over_anchor := (
+				(
+					(
+						Time.get_ticks_msec()
+						- int(popup.get_meta(OPTION_POPUP_LAST_HIDE_MSEC_META, -9999))
+					)
+					<= 32
+				)
+				and anchor.get_global_rect().has_point(anchor.get_global_mouse_position())
+			)
+			if popup.visible or hid_same_frame or hid_over_anchor:
+				anchor.set_meta(OPTION_POPUP_SUPPRESS_OPEN_META, true)
+				if popup.visible:
+					popup.hide()
+	)
+	anchor.button_up.connect(
+		func() -> void:
+			(
+				(func() -> void:
+					if is_instance_valid(anchor):
+						anchor.set_meta(OPTION_POPUP_SUPPRESS_OPEN_META, false))
+				. call_deferred()
+			)
+	)
+
+
+static func should_close_or_suppress_option_popup(popup: Popup, anchor: BaseButton) -> bool:
+	if not is_instance_valid(popup):
+		return true
+	if is_instance_valid(anchor) and bool(anchor.get_meta(OPTION_POPUP_SUPPRESS_OPEN_META, false)):
+		anchor.set_meta(OPTION_POPUP_SUPPRESS_OPEN_META, false)
+		return true
+	if popup.visible:
+		popup.hide()
+		return true
+	return false
+
+
+static func compute_option_popup_rect(popup: Popup, anchor: Control) -> Rect2i:
+	var content_min := (
+		popup.get_contents_minimum_size() if is_instance_valid(popup) else Vector2.ZERO
+	)
+	var pop_size := (
+		Vector2(popup.size).max(content_min) if is_instance_valid(popup) else Vector2(220, 120)
+	)
+	var anchor_rect := anchor.get_global_rect() if is_instance_valid(anchor) else Rect2()
+	var panel_rect := anchor_rect
+	var cur := anchor.get_parent() if is_instance_valid(anchor) else null
+	while cur is Control:
+		var ctrl := cur as Control
+		var rect := ctrl.get_global_rect()
+		if rect.size.x > OPTION_POPUP_PANEL_MAX_WIDTH:
+			break
+		if rect.size.x >= panel_rect.size.x:
+			panel_rect = rect
+		cur = cur.get_parent()
+	var pos := Vector2(
+		maxf(anchor_rect.end.x, panel_rect.end.x) + OPTION_POPUP_GAP, anchor_rect.position.y
+	)
+	var tree := anchor.get_tree() if is_instance_valid(anchor) else null
+	var vp := tree.root if tree != null else null
+	if vp != null:
+		var vp_rect := vp.get_visible_rect()
+		if vp_rect.size.x > 0.0 and vp_rect.size.y > 0.0:
+			var right_limit := vp_rect.end.x - 8.0
+			if pos.x + pop_size.x > right_limit:
+				var left_x := (
+					minf(anchor_rect.position.x, panel_rect.position.x)
+					- pop_size.x
+					- OPTION_POPUP_GAP
+				)
+				if left_x >= vp_rect.position.x + 8.0:
+					pos.x = left_x
+				else:
+					pos.x = clampf(
+						pos.x,
+						vp_rect.position.x + 8.0,
+						maxf(vp_rect.position.x + 8.0, right_limit - pop_size.x)
+					)
+			pos.y = clampf(
+				pos.y,
+				vp_rect.position.y + 8.0,
+				maxf(vp_rect.position.y + 8.0, vp_rect.end.y - pop_size.y - 8.0)
+			)
+	return Rect2i(Vector2i(pos.round()), Vector2i(pop_size.round()))
+
+
+static func toggle_option_popup_right(popup: Popup, anchor: BaseButton) -> void:
+	if not is_instance_valid(popup) or not is_instance_valid(anchor):
+		return
+	bind_option_popup_toggle(anchor, popup)
+	if should_close_or_suppress_option_popup(popup, anchor):
+		return
+	popup.popup_on_parent(compute_option_popup_rect(popup, anchor))
 
 
 func _apply_checkbox_hit_padding(checkbox: CheckBox) -> void:
@@ -703,9 +873,16 @@ func _rebuild_compact_option_layout() -> void:
 			label.clip_text = false
 			label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		elif control is CheckBox:
-			control.custom_minimum_size = Vector2.ZERO
-			control.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-			control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			if bool(control.get_meta(INLINE_CHECKBOX_META, false)):
+				control.custom_minimum_size = Vector2(
+					COMPACT_OPTION_CONTROL_MIN_WIDTH, maxf(minimum.y, INLINE_CHECKBOX_MIN_HEIGHT)
+				)
+				control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			else:
+				control.custom_minimum_size = Vector2.ZERO
+				control.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+				control.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		else:
 			# UI3 shares UI1/UI4's 54px control footprint. Legacy tool scenes may
 			# request wider minima, which must not stretch the compact column.
@@ -1106,7 +1283,7 @@ func get_3d_node_uvs(pos: Vector2i, camera: Camera3D, max_distance := 100.0) -> 
 
 
 func _get_stabilized_position(normal_pos: Vector2) -> Vector2:
-	if not Tools.stabilizer_enabled:
+	if not Tools.dynamics_enabled or not Tools.stabilizer_enabled:
 		return normal_pos
 	var difference := normal_pos - _stabilizer_center
 	var distance := difference.length() / Tools.stabilizer_value

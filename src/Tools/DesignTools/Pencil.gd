@@ -25,7 +25,8 @@ func _init() -> void:
 
 func _ready() -> void:
 	super._ready()
-	var pattern: OptionButton = $DitherSettings/PatternRow/Pattern
+	BaseTool.bind_option_popup_toggle($DitherSettingsButton, $DitherPopup)
+	var pattern: OptionButton = $DitherPopup/DitherSettings/PatternRow/Pattern
 	if pattern.item_count == 0:
 		for size in DITHER_SIZES:
 			pattern.add_item("%d × %d" % [size, size])
@@ -38,6 +39,11 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if Tools.draw_options_changed.is_connected(_sync_global_draw_options):
 		Tools.draw_options_changed.disconnect(_sync_global_draw_options)
+	if is_instance_valid($DitherPopup) and $DitherPopup.visible:
+		$DitherPopup.hide()
+	var options := _global_draw_options()
+	if is_instance_valid(options) and options.has_method(&"hide_dynamics"):
+		options.call(&"hide_dynamics")
 	super._exit_tree()
 
 
@@ -46,8 +52,26 @@ func _global_draw_options() -> Node:
 
 
 func _sync_global_draw_options() -> void:
+	$Pressure.set_pressed_no_signal(Tools.dynamics_enabled)
+	$PressureSettings.visible = Tools.dynamics_enabled
+	if not Tools.dynamics_enabled and is_inside_tree():
+		var options := _global_draw_options()
+		if is_instance_valid(options) and options.has_method(&"hide_dynamics"):
+			options.call(&"hide_dynamics")
 	$PixelPerfect.set_pressed_no_signal(Tools.pixel_perfect)
 	$TransparentOnly.set_pressed_no_signal(Tools.alpha_locked)
+
+
+func _on_pressure_toggled(enabled: bool) -> void:
+	Tools.dynamics_enabled = enabled
+	Global.config_cache.set_value("tools", "dynamics_enabled", enabled)
+	$PressureSettings.visible = enabled
+	if not enabled and is_inside_tree():
+		var options := _global_draw_options()
+		if is_instance_valid(options) and options.has_method(&"hide_dynamics"):
+			options.call(&"hide_dynamics")
+	Tools.draw_options_changed.emit()
+	Global.dynamics_changed.emit()
 
 
 func _on_pixel_perfect_toggled(enabled: bool) -> void:
@@ -75,9 +99,19 @@ func _on_transparent_only_toggled(enabled: bool) -> void:
 
 
 func _on_pressure_settings_pressed() -> void:
+	if $DitherPopup.visible:
+		$DitherPopup.hide()
 	var options := _global_draw_options()
 	if is_instance_valid(options):
 		options.call(&"show_dynamics_at", $PressureSettings)
+
+
+func _on_dither_settings_pressed() -> void:
+	if is_inside_tree():
+		var options := _global_draw_options()
+		if is_instance_valid(options) and options.has_method(&"hide_dynamics"):
+			options.call(&"hide_dynamics")
+	BaseTool.toggle_option_popup_right($DitherPopup, $DitherSettingsButton)
 
 
 func _on_Opacity_value_changed(value: float) -> void:
@@ -88,6 +122,8 @@ func _on_Opacity_value_changed(value: float) -> void:
 
 func _on_Dither_toggled(button_pressed: bool) -> void:
 	_dither_enabled = button_pressed
+	if not _dither_enabled and $DitherPopup.visible:
+		$DitherPopup.hide()
 	update_config()
 	save_config()
 
@@ -135,12 +171,15 @@ func update_config() -> void:
 	_sync_global_draw_options()
 	$DensityValueSlider.visible = false
 	$Opacity.value = _strength * 100.0
-	$Dither.button_pressed = _dither_enabled
-	$DitherSettings.visible = _dither_enabled
+	$Dither.set_pressed_no_signal(_dither_enabled)
+	$DitherSettingsButton.visible = _dither_enabled
+	if not _dither_enabled and $DitherPopup.visible:
+		$DitherPopup.hide()
+	var pattern: OptionButton = $DitherPopup/DitherSettings/PatternRow/Pattern
 	var dither_index := DITHER_SIZES.find(_dither_size)
-	if dither_index >= 0 and $DitherSettings/PatternRow/Pattern.item_count > dither_index:
-		$DitherSettings/PatternRow/Pattern.select(dither_index)
-	$DitherSettings/Coverage.value = _dither_coverage
+	if dither_index >= 0 and pattern.item_count > dither_index:
+		pattern.select(dither_index)
+	$DitherPopup/DitherSettings/Coverage.value = _dither_coverage
 
 
 func update_brush() -> void:
