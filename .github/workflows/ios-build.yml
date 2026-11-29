@@ -213,6 +213,7 @@ jobs:
 
           cd "${BUILD_ROOT}"
           rm -rf "${BUILD_ROOT}/bin"
+          mkdir -p "${BUILD_ROOT}/bin"
           test -f godot/core/version_generated.gen.h
           test -f godot/core/object/class_db.h
 

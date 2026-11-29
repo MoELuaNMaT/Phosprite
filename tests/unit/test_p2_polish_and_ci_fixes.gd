@@ -176,19 +176,19 @@ func test_p2_03_isometric_box_one_shot_signal_and_grid_single_pass_vertices() ->
 		Global.Grid.new()
 	var prev_size: Vector2i = Global.grids[0].grid_size
 	Global.grids[0].grid_size = Vector2i(16, 8)
-	var capture := GridCaptureCanvas.new()
-	capture._draw_isometric_grid(0, Rect2i(0, 0, 64, 32))
+	var grid_node := GridScript.new()
+	var points: PackedVector2Array = grid_node._build_isometric_grid_points(0, Rect2i(0, 0, 64, 32))
 	Global.grids[0].grid_size = prev_size
-	check_true(capture.captured_points.size() > 0, "isometric grid produces line segments")
+	check_true(points.size() > 0, "isometric grid produces line segments")
 	var seen_segments := {}
 	var duplicate_segments := 0
-	for idx in range(0, capture.captured_points.size(), 2):
-		var seg_key := "%s->%s" % [capture.captured_points[idx], capture.captured_points[idx + 1]]
+	for idx in range(0, points.size(), 2):
+		var seg_key := "%s->%s" % [points[idx], points[idx + 1]]
 		if seen_segments.has(seg_key):
 			duplicate_segments += 1
 		seen_segments[seg_key] = true
 	check_eq(duplicate_segments, 0, "isometric grid must emit zero duplicate line segments")
-	capture.free()
+	grid_node.free()
 
 
 func test_p2_04_gallery_card_touch_index_480ms_long_press_and_inertial_scroll_stop() -> void:

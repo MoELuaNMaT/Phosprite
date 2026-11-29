@@ -30,7 +30,11 @@ func _draw() -> void:
 		var flags: PackedStringArray = Global.grids[grid_idx].special_flags
 		var is_y_separated: bool = flags.has("y_separated")
 		var is_pixelated: bool = Global.grids[grid_idx].is_pixelated
-		var cel := Global.current_project.get_current_cel()
+		var cel: BaseCel = (
+			Global.current_project.get_current_cel()
+			if is_instance_valid(Global.current_project)
+			else null
+		)
 		if cel is CelTileMap and grid_idx == 0:
 			if cel.get_tile_shape() == TileSet.TILE_SHAPE_ISOMETRIC:
 				grid_type = Global.GridTypes.ISOMETRIC
@@ -90,6 +94,13 @@ func _draw_cartesian_grid(grid_index: int, target_rect: Rect2i) -> void:
 
 
 func _draw_isometric_grid(grid_index: int, target_rect: Rect2i) -> void:
+	var grid := Global.grids[grid_index]
+	var grid_multiline_points := _build_isometric_grid_points(grid_index, target_rect)
+	if not grid_multiline_points.is_empty():
+		draw_multiline(grid_multiline_points, grid.grid_color)
+
+
+func _build_isometric_grid_points(grid_index: int, target_rect: Rect2i) -> PackedVector2Array:
 	var grid := Global.grids[grid_index]
 	var grid_multiline_points := PackedVector2Array()
 
@@ -153,8 +164,7 @@ func _draw_isometric_grid(grid_index: int, target_rect: Rect2i) -> void:
 			grid_multiline_points.push_back(end)
 		x += cell_size.x
 
-	if not grid_multiline_points.is_empty():
-		draw_multiline(grid_multiline_points, grid.grid_color)
+	return grid_multiline_points
 
 
 func _draw_pixelated_isometric_grid(grid_index: int, target_rect: Rect2i, stacked := false) -> void:
