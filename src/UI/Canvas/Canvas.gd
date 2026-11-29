@@ -526,10 +526,6 @@ func _compute_layer_state_signature(project: Project) -> int:
 		project.size,
 		project.ordered_layers,
 		Global.display_layer_effects,
-		project.auto_outline_enabled,
-		project.auto_outline_color,
-		project.auto_outline_width,
-		project.auto_outline_diagonals,
 		_preview_only_layer_index,
 	]
 	var has_indexed_cel := false
@@ -567,6 +563,10 @@ func _compute_layer_state_signature(project: Project) -> int:
 					layer.clipping_mask,
 					parent_idx,
 					layer.effects_enabled,
+					layer.auto_outline_enabled,
+					layer.auto_outline_color,
+					layer.auto_outline_width,
+					layer.auto_outline_diagonals,
 					cel.opacity if cel != null else 0.0,
 					cel.z_index if cel != null else 0,
 					fx_state,

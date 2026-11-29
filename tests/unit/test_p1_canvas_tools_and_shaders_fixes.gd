@@ -995,10 +995,10 @@ func test_p1_21_canvas_dirty_tracking_skips_zoom_pan_and_refreshes_all_mutations
 	canvas.move_preview_location = Vector2i.ZERO
 	canvas.draw_layers(false)
 
-	# 5. Project Auto Outline & Layer blend/opacity changes mark dirty via signature immediately.
+	# 5. Layer Auto Outline & Layer blend/opacity changes mark dirty via signature immediately.
 	var before_outline_uploads := canvas.get_layer_upload_count()
-	project.auto_outline_enabled = true
-	project.auto_outline_color = Color.BLACK
+	project.layers[0].auto_outline_enabled = true
+	project.layers[0].auto_outline_color = Color.BLACK
 	canvas.draw_layers(false)
 	check_eq(
 		canvas.get_layer_upload_count(),

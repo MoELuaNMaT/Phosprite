@@ -8,6 +8,7 @@ signal visibility_changed  ## Emits when [member visible] is changed.
 signal locked_changed  ## Emits when [member locked] is changed.
 signal effects_added_removed  ## Emits when an effect is added or removed to/from [member effects].
 signal ui_color_changed  ## Emits when [member ui_color] is changed.
+signal auto_outline_changed  ## Emits when layer auto outline settings change.
 
 ## All currently supported layer blend modes between two layers. The upper layer
 ## is the blend layer, and the bottom layer is the base layer.
@@ -65,6 +66,15 @@ var opacity := 1.0  ## The opacity of the layer, affects all frames that belong 
 var cel_link_sets: Array[Dictionary] = []  ## Each Dictionary represents a cel's "link set"
 var effects: Array[LayerEffect]  ## An array for non-destructive effects of the layer.
 var effects_enabled := true  ## If [code]true[/code], the effects are being applied.
+var auto_outline_enabled := false:
+	set(value):
+		if auto_outline_enabled == value:
+			return
+		auto_outline_enabled = value
+		_notify_auto_outline_changed()
+var auto_outline_color := Color.BLACK
+var auto_outline_width := 1
+var auto_outline_diagonals := false
 var user_data := ""  ## User defined data, set in the layer properties.
 ## The color of the layer's button in the timeline. By default, it's the theme button color.
 var ui_color := Color(0, 0, 0, 0):
@@ -277,7 +287,7 @@ func display_effects(cel: BaseCel, image_override: Image = null) -> Image:
 		image = Image.new()
 		image.copy_from(cel_image)
 	if not effects_enabled:
-		_apply_project_auto_outline(image)
+		_apply_layer_auto_outline(image)
 		return image
 	var image_size := image.get_size()
 	var frame := cel.get_frame(project)
@@ -306,19 +316,52 @@ func display_effects(cel: BaseCel, image_override: Image = null) -> Image:
 			interpol_params["PXO_layer_index"] = index
 			var shader_image_effect := ShaderImageEffect.new()
 			shader_image_effect.generate_image(image, effect.shader, interpol_params, image_size)
-	_apply_project_auto_outline(image)
+	_apply_layer_auto_outline(image)
 	return image
 
 
-## Project-wide Auto Outline is independent of a particular layer's effect list.
-## Every pixel layer uses the same settings; group and non-pixel layers do not.
-func _apply_project_auto_outline(image: Image) -> void:
-	if self is not PixelLayer or not project.auto_outline_enabled:
+func set_auto_outline_settings(color: Color, width: int, diagonals: bool) -> void:
+	var clamped_width := clampi(width, 1, 4)
+	if (
+		auto_outline_color == color
+		and auto_outline_width == clamped_width
+		and auto_outline_diagonals == diagonals
+	):
+		return
+	auto_outline_color = color
+	auto_outline_width = clamped_width
+	auto_outline_diagonals = diagonals
+	if auto_outline_enabled:
+		_notify_auto_outline_changed()
+	else:
+		auto_outline_changed.emit()
+		if is_instance_valid(project):
+			project.auto_outline_changed.emit()
+
+
+func _notify_auto_outline_changed() -> void:
+	auto_outline_changed.emit()
+	if not is_instance_valid(project):
+		return
+	project.auto_outline_changed.emit()
+	if Global.current_project == project:
+		if is_instance_valid(Global.canvas):
+			Global.canvas.update_all_layers = true
+			Global.canvas.queue_redraw()
+		if is_instance_valid(Global.get_tree()):
+			for canvas_preview in Global.get_tree().get_nodes_in_group("CanvasPreviews"):
+				if is_instance_valid(canvas_preview) and canvas_preview is CanvasItem:
+					canvas_preview.queue_redraw()
+
+
+## Layer-bound Auto Outline applies non-destructively to this PixelLayer only.
+func _apply_layer_auto_outline(image: Image) -> void:
+	if self is not PixelLayer or not auto_outline_enabled:
 		return
 	var params := {
-		"outline_color": project.auto_outline_color,
-		"outline_width": project.auto_outline_width,
-		"include_diagonals": project.auto_outline_diagonals,
+		"outline_color": auto_outline_color,
+		"outline_width": auto_outline_width,
+		"include_diagonals": auto_outline_diagonals,
 	}
 	AutoOutlineRenderer.apply(image, params)
 
@@ -357,6 +400,10 @@ func serialize() -> Dictionary:
 		"ui_color": ui_color,
 		"parent": parent.index if is_instance_valid(parent) else -1,
 		"effects": effect_data,
+		"auto_outline_enabled": auto_outline_enabled,
+		"auto_outline_color": auto_outline_color.to_html(),
+		"auto_outline_width": auto_outline_width,
+		"auto_outline_diagonals": auto_outline_diagonals,
 		"animated_params": var_to_str(animated_params),
 	}
 	if not user_data.is_empty():
@@ -382,6 +429,10 @@ func deserialize(dict: Dictionary) -> void:
 	clipping_mask = dict.get("clipping_mask", false)
 	opacity = dict.get("opacity", 1.0)
 	user_data = dict.get("user_data", user_data)
+	auto_outline_color = Color(str(dict.get("auto_outline_color", Color.BLACK.to_html())))
+	auto_outline_width = clampi(int(dict.get("auto_outline_width", 1)), 1, 4)
+	auto_outline_diagonals = bool(dict.get("auto_outline_diagonals", false))
+	auto_outline_enabled = bool(dict.get("auto_outline_enabled", false))
 	if dict.has("ui_color"):
 		var tmp_ui_color = dict.ui_color
 		if typeof(tmp_ui_color) == TYPE_STRING:

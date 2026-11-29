@@ -210,3 +210,74 @@ static func _make_pixel_grabber(surface: Color, ink: Color) -> ImageTexture:
 	img.set_pixel(4, 4, Color.WHITE)
 	img.set_pixel(5, 4, Color.WHITE)
 	return ImageTexture.create_from_image(img)
+
+
+static func make_large_pixel_checkbox(
+	checked: bool, surface: Color, accent: Color, ink: Color, size_px := 22
+) -> ImageTexture:
+	var side := maxi(size_px, 16)
+	var img := Image.create_empty(side, side, false, Image.FORMAT_RGBA8)
+	img.fill(Color.TRANSPARENT)
+	var fill := accent if checked else surface
+	var border_color := accent.darkened(0.25) if checked else ink
+	for y in range(side):
+		for x in range(side):
+			var corner_dist := mini(x, side - 1 - x) + mini(y, side - 1 - y)
+			if corner_dist < 2:
+				continue
+			var is_border := x <= 1 or x >= side - 2 or y <= 1 or y >= side - 2 or corner_dist == 2
+			img.set_pixel(x, y, border_color if is_border else fill)
+	if checked:
+		var mid_x := int(round(side * 0.42))
+		var bottom_y := int(round(side * 0.72))
+		var left_x := int(round(side * 0.23))
+		var right_x := int(round(side * 0.77))
+		for x in range(left_x, mid_x + 1):
+			var y := bottom_y - (mid_x - x)
+			for dy in range(-1, 2):
+				if y + dy >= 2 and y + dy < side - 2:
+					img.set_pixel(x, y + dy, Color.WHITE)
+		for x in range(mid_x, right_x + 1):
+			var y := bottom_y - (x - mid_x)
+			for dy in range(-1, 2):
+				if y + dy >= 2 and y + dy < side - 2:
+					img.set_pixel(x, y + dy, Color.WHITE)
+	return ImageTexture.create_from_image(img)
+
+
+static func apply_large_checkbox_to_popup(popup: PopupMenu, mode: StringName) -> void:
+	if not is_instance_valid(popup):
+		return
+	var surface := (
+		Tokens.color(mode, &"elevated_surface")
+		if mode != Tokens.LEGACY
+		else Color(0.22, 0.22, 0.24, 1.0)
+	)
+	var accent := (
+		Tokens.color(mode, &"accent_primary")
+		if mode != Tokens.LEGACY
+		else Color(0.91, 0.36, 0.25, 1.0)
+	)
+	var border := (
+		Tokens.color(mode, &"checkbox_border")
+		if mode != Tokens.LEGACY
+		else Color(0.75, 0.75, 0.78, 1.0)
+	)
+	var chk_off := make_large_pixel_checkbox(false, surface, accent, border, 22)
+	var chk_on := make_large_pixel_checkbox(true, surface, accent, border, 22)
+	popup.add_theme_icon_override(&"unchecked", chk_off)
+	popup.add_theme_icon_override(&"checked", chk_on)
+	popup.add_theme_icon_override(&"unchecked_disabled", chk_off)
+	popup.add_theme_icon_override(&"checked_disabled", chk_on)
+	popup.add_theme_constant_override(&"h_separation", 8)
+	popup.add_theme_constant_override(&"v_separation", 8)
+
+
+static func find_popup_menu_items_control(node: Node) -> Control:
+	for child in node.get_children(true):
+		if child.get_class() == "PopupMenuItems" and child is Control:
+			return child as Control
+		var found := find_popup_menu_items_control(child)
+		if is_instance_valid(found):
+			return found
+	return null

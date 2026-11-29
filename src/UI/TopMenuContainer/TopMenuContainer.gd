@@ -17,9 +17,11 @@ const SETTINGS_TOPBAR_ICON := preload("res://assets/graphics/ui/tabler/settings.
 const Tokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 const Chrome := preload("res://src/UI/DesignSystem/PhospriteStage2Chrome.gd")
 const Icons := preload("res://src/UI/DesignSystem/PhospriteStage2Icons.gd")
+const ThemeBridge := preload("res://src/UI/DesignSystem/PhospriteThemeBridge.gd")
 const TOPBAR_ICON_BUTTON_SIZE := Vector2(32, 32)
 const STAGE2_PROFILE_ID_BASE := 10000
 const EFFECTS_AUTO_OUTLINE_ID := 1000
+const EFFECTS_CHECKBOX_HIT_WIDTH := 38.0
 
 var recent_projects := []
 var selected_layout := 0
@@ -53,7 +55,9 @@ var rotate_image_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/RotateI
 var isometric_image_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/flat_to_isometric.tscn")
 var invert_colors_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/InvertColorsDialog.tscn")
 var desaturate_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/DesaturateDialog.tscn")
-var auto_outline_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/AutoOutlineDialog.tscn")
+var auto_outline_dialog := Dialog.new(
+	"res://src/UI/Dialogs/ImageEffects/AutoOutlineDialog.tscn", false
+)
 var outline_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/OutlineDialog.tscn")
 var drop_shadow_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/DropShadowDialog.tscn")
 var hsv_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/HSVDialog.tscn")
@@ -84,6 +88,9 @@ var _ipad_panels_actions: PopupMenu
 var _ipad_layouts_actions: PopupMenu
 var _ipad_snap_actions: PopupMenu
 var _ipad_tile_actions: PopupMenu
+var _effects_pointer_active := false
+var _effects_pointer_local_x := -1.0
+var _effects_items_control: Control
 
 @onready var main := $"../.." as Control
 @onready var main_ui := main.find_child("DockableContainer") as DockableContainer
@@ -112,17 +119,20 @@ class Dialog:
 	## reduce Pixelorama's initial loading time, by only loading each dialog
 	## scene when it's actually needed.
 	var scene_path := ""
+	var dim_background := true
 	var node: Window
 
-	func _init(_scene_path: String) -> void:
+	func _init(_scene_path: String, _dim_background := true) -> void:
 		scene_path = _scene_path
+		dim_background = _dim_background
 
 	func popup(dialog_size := Vector2i.ZERO) -> void:
 		if not is_instance_valid(node):
 			instantiate_scene()
 		node.popup_centered_clamped(dialog_size)
-		var is_file_dialog := node is FileDialog
-		Global.dialog_open(true, is_file_dialog)
+		if dim_background:
+			var is_file_dialog := node is FileDialog
+			Global.dialog_open(true, is_file_dialog)
 
 	func instantiate_scene() -> void:
 		var scene := load(scene_path)
@@ -144,6 +154,8 @@ func _ready() -> void:
 	Global.collapse_main_menu_changed.connect(handle_main_menu_collapse)
 	Global.project_about_to_switch.connect(_on_project_about_to_switch)
 	Global.project_switched.connect(_on_project_switched)
+	if not Global.cel_switched.is_connected(_sync_effects_auto_outline_item):
+		Global.cel_switched.connect(_sync_effects_auto_outline_item)
 	OpenSave.shader_copied.connect(_load_shader_file)
 	_setup_file_menu()
 	_setup_edit_menu()
@@ -316,6 +328,7 @@ func _set_ipad_topbar_icons(ipad_editor: bool) -> void:
 func _refresh_stage2_topbar() -> void:
 	if not is_node_ready() or not is_instance_valid(return_home_button):
 		return
+	_apply_effects_menu_checkbox_theme()
 	var ipad_editor := _is_ipad_editor()
 	var mode := Chrome.active_mode() if ipad_editor else Tokens.LEGACY
 	if mode == Tokens.LEGACY:
@@ -1102,9 +1115,12 @@ func _setup_effects_menu() -> void:
 	_set_menu_shortcut(&"reapply_last_effect", effects_menu, 0, "Re-apply last effect")
 	effects_menu.set_item_disabled(0, true)
 	effects_menu.add_separator()
+	effects_menu.hide_on_checkable_item_selection = false
 	effects_menu.add_check_item(tr("Auto Outline"), EFFECTS_AUTO_OUTLINE_ID)
-	if not effects_menu.about_to_popup.is_connected(_sync_effects_auto_outline_item):
-		effects_menu.about_to_popup.connect(_sync_effects_auto_outline_item)
+	_apply_effects_menu_checkbox_theme()
+	_bind_effects_menu_pointer_tracking()
+	if not effects_menu.about_to_popup.is_connected(_on_effects_menu_about_to_popup):
+		effects_menu.about_to_popup.connect(_on_effects_menu_about_to_popup)
 	if is_instance_valid(Global.current_project):
 		if not Global.current_project.auto_outline_changed.is_connected(
 			_sync_effects_auto_outline_item
@@ -1746,6 +1762,40 @@ func project_menu_id_pressed(id: int) -> void:
 			_handle_metadata(id, project_menu)
 
 
+func _apply_effects_menu_checkbox_theme() -> void:
+	ThemeBridge.apply_large_checkbox_to_popup(effects_menu, Chrome.active_mode())
+
+
+func _bind_effects_menu_pointer_tracking() -> void:
+	if not is_instance_valid(effects_menu) or is_instance_valid(_effects_items_control):
+		return
+	_effects_items_control = ThemeBridge.find_popup_menu_items_control(effects_menu)
+	if is_instance_valid(_effects_items_control):
+		if not _effects_items_control.gui_input.is_connected(_on_effects_items_gui_input):
+			_effects_items_control.gui_input.connect(_on_effects_items_gui_input)
+
+
+func _on_effects_menu_about_to_popup() -> void:
+	_effects_pointer_active = false
+	_effects_pointer_local_x = -1.0
+	_bind_effects_menu_pointer_tracking()
+	_sync_effects_auto_outline_item()
+
+
+func _on_effects_items_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_effects_pointer_active = true
+			_effects_pointer_local_x = mb.position.x
+	elif event is InputEventMouseMotion and _effects_pointer_active:
+		_effects_pointer_local_x = (event as InputEventMouseMotion).position.x
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		_effects_pointer_active = true
+		_effects_pointer_local_x = st.position.x
+
+
 func _sync_effects_auto_outline_item() -> void:
 	if not is_instance_valid(effects_menu):
 		return
@@ -1753,10 +1803,31 @@ func _sync_effects_auto_outline_item() -> void:
 	if idx < 0:
 		return
 	var project := Global.current_project
-	var has_project := is_instance_valid(project)
+	var active_layer := project.get_active_pixel_layer() if is_instance_valid(project) else null
+	var has_pixel_layer := is_instance_valid(active_layer)
 	effects_menu.set_item_text(idx, tr("Auto Outline"))
-	effects_menu.set_item_disabled(idx, not has_project)
-	effects_menu.set_item_checked(idx, has_project and project.auto_outline_enabled)
+	effects_menu.set_item_disabled(idx, not has_pixel_layer)
+	effects_menu.set_item_checked(idx, has_pixel_layer and active_layer.auto_outline_enabled)
+
+
+func toggle_active_layer_auto_outline() -> void:
+	var project := Global.current_project
+	var layer := project.get_active_pixel_layer() if is_instance_valid(project) else null
+	if not is_instance_valid(project) or not is_instance_valid(layer):
+		_sync_effects_auto_outline_item()
+		return
+	var next_enabled := not layer.auto_outline_enabled
+	if is_instance_valid(project.undo_redo):
+		project.undo_redo.create_action("Toggle Layer Auto Outline")
+		project.undo_redo.add_do_property(layer, "auto_outline_enabled", next_enabled)
+		project.undo_redo.add_undo_property(layer, "auto_outline_enabled", not next_enabled)
+		project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
+		project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
+		project.undo_redo.commit_action()
+	else:
+		layer.auto_outline_enabled = next_enabled
+		project.has_changed = true
+	_sync_effects_auto_outline_item()
 
 
 func effects_menu_id_pressed(id: int) -> void:
@@ -1765,6 +1836,19 @@ func effects_menu_id_pressed(id: int) -> void:
 			if last_applied_effect.has_signal("confirmed"):
 				last_applied_effect.confirmed.emit()
 	elif id == EFFECTS_AUTO_OUTLINE_ID:
+		var clicked_checkbox := (
+			_effects_pointer_active
+			and _effects_pointer_local_x >= 0.0
+			and _effects_pointer_local_x <= EFFECTS_CHECKBOX_HIT_WIDTH
+		)
+		_effects_pointer_active = false
+		_effects_pointer_local_x = -1.0
+		if clicked_checkbox:
+			toggle_active_layer_auto_outline()
+			return
+		_sync_effects_auto_outline_item()
+		if effects_menu.visible:
+			effects_menu.hide()
 		auto_outline_dialog.popup()
 		return
 	_handle_metadata(id, effects_menu)

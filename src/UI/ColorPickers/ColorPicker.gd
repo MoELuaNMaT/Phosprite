@@ -166,6 +166,7 @@ func _ready() -> void:
 	color_picker.sliders_visible = false
 	color_picker.presets_visible = false
 	_on_shape_popup_menu_id_pressed(color_picker.picker_shape)
+	_patch_color_picker_modulate_shaders(color_picker)
 	_sync_active_color_buttons()
 
 
@@ -347,6 +348,9 @@ func _open_color_options_popup() -> void:
 	_color_options_picker.color_mode = color_picker.color_mode
 	_color_options_picker.color = Tools._slots[Tools.picking_color_for].color
 	_color_options_popup.add_child(_color_options_picker)
+	if is_instance_valid(Global.control):
+		_color_options_popup.modulate = Global.control.modulate
+	_patch_color_picker_modulate_shaders(_color_options_picker)
 	_color_options_picker.color_changed.connect(_on_popup_color_changed)
 	_finalize_color_options_popup.call_deferred()
 	expand_button.set_pressed_no_signal(true)
@@ -804,6 +808,7 @@ func _on_shape_popup_menu_id_pressed(id: ColorPicker.PickerShapeType) -> void:
 	elif id == ColorPicker.SHAPE_OK_HL_RECTANGLE and not is_instance_valid(ok_hl_rectangle):
 		ok_hl_rectangle = shapes_container.get_child(-2, true)
 		_modify_color_shapes(ok_hl_rectangle, true)
+	_patch_color_picker_modulate_shaders(color_picker)
 
 
 func _modify_color_shapes(node: Control, rectangle: bool) -> void:
@@ -925,3 +930,35 @@ func _refresh_warm_cartridge_chrome() -> void:
 				expand_button.icon = gear
 		else:
 			expand_button.icon = SETTINGS_ICON
+
+
+static func _inject_modulate_into_picker_shader(code: String) -> String:
+	if code.is_empty() or code.contains("phosprite_vertex_modulate"):
+		return code
+	var frag_idx := code.find("void fragment()")
+	if frag_idx < 0:
+		return code
+	var brace_open := code.find("{", frag_idx)
+	var brace_close := code.rfind("}")
+	if brace_open < 0 or brace_close <= brace_open:
+		return code
+	return (
+		code.substr(0, brace_open + 1)
+		+ "\n\tvec4 phosprite_vertex_modulate = COLOR;\n"
+		+ code.substr(brace_open + 1, brace_close - brace_open - 1)
+		+ "\n\tCOLOR *= phosprite_vertex_modulate;\n"
+		+ code.substr(brace_close)
+	)
+
+
+func _patch_color_picker_modulate_shaders(root_node: Node) -> void:
+	if not is_instance_valid(root_node):
+		return
+	if root_node is CanvasItem and root_node.material is ShaderMaterial:
+		var sm := root_node.material as ShaderMaterial
+		if is_instance_valid(sm.shader):
+			var patched := _inject_modulate_into_picker_shader(sm.shader.code)
+			if patched != sm.shader.code:
+				sm.shader.code = patched
+	for child in root_node.get_children(true):
+		_patch_color_picker_modulate_shaders(child)

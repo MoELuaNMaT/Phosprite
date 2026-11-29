@@ -12,6 +12,7 @@ uniform bool follow_movement = false;
 uniform bool follow_scale = false;
 
 void fragment() {
+	vec4 vertex_modulate = COLOR;
 	vec2 ref_pos = FRAGCOORD.xy;
 	if (follow_scale) {
 		if (!follow_movement)
@@ -28,4 +29,5 @@ void fragment() {
 	float c = c1 && c2 ? 1.0: 0.0;
 	COLOR = mix(color1, color2, c);
 	COLOR.a = alpha;
+	COLOR *= vertex_modulate;
 }
