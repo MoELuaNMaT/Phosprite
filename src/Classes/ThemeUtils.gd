@@ -71,10 +71,15 @@ static var theme_properties: Dictionary[String, Array] = {
 		),
 		ThemeProperty.new(&"progress_color", &"ValueSlider"),
 		ThemeProperty.new(&"hover", &"Button", Theme.DATA_TYPE_STYLEBOX, false, _halve_alpha),
-		ThemeProperty.new(&"hover", &"CheckBox", Theme.DATA_TYPE_STYLEBOX, false, _halve_alpha),
-		ThemeProperty.new(&"hover", &"CheckButton", Theme.DATA_TYPE_STYLEBOX, false, _halve_alpha),
+		ThemeProperty.new(&"hover", &"CheckBox", Theme.DATA_TYPE_STYLEBOX, false, _zero_alpha),
+		ThemeProperty.new(
+			&"hover_pressed", &"CheckBox", Theme.DATA_TYPE_STYLEBOX, false, _zero_alpha
+		),
+		ThemeProperty.new(&"hover", &"CheckButton", Theme.DATA_TYPE_STYLEBOX, false, _zero_alpha),
+		ThemeProperty.new(
+			&"hover_pressed", &"CheckButton", Theme.DATA_TYPE_STYLEBOX, false, _zero_alpha
+		),
 		ThemeProperty.new(&"hover", &"CelButton", Theme.DATA_TYPE_STYLEBOX, false, _halve_alpha),
-		ThemeProperty.new(&"hover", &"PopupMenu", Theme.DATA_TYPE_STYLEBOX, false, _halve_alpha),
 		ThemeProperty.new(&"hover", &"PopupMenu", Theme.DATA_TYPE_STYLEBOX, false, _halve_alpha),
 		ThemeProperty.new(
 			&"title_hover_panel",
@@ -137,14 +142,28 @@ static var theme_properties: Dictionary[String, Array] = {
 	[
 		ThemeProperty.new(&"font_color", &"Button"),
 		ThemeProperty.new(&"font_color", &"CheckBox"),
+		ThemeProperty.new(&"font_hover_color", &"CheckBox"),
+		ThemeProperty.new(&"font_pressed_color", &"CheckBox"),
+		ThemeProperty.new(&"font_hover_pressed_color", &"CheckBox"),
+		ThemeProperty.new(&"font_focus_color", &"CheckBox"),
 		ThemeProperty.new(&"font_color", &"CheckButton"),
+		ThemeProperty.new(&"font_hover_color", &"CheckButton"),
+		ThemeProperty.new(&"font_pressed_color", &"CheckButton"),
+		ThemeProperty.new(&"font_hover_pressed_color", &"CheckButton"),
+		ThemeProperty.new(&"font_focus_color", &"CheckButton"),
 		ThemeProperty.new(&"font_color", &"MenuButton"),
+		ThemeProperty.new(&"font_focus_color", &"MenuButton"),
 		ThemeProperty.new(&"font_color", &"MenuBar"),
 		ThemeProperty.new(&"font_color", &"PopupMenu"),
 		ThemeProperty.new(&"font_color", &"OptionButton"),
+		ThemeProperty.new(&"font_hover_color", &"OptionButton"),
+		ThemeProperty.new(&"font_pressed_color", &"OptionButton"),
+		ThemeProperty.new(&"font_hover_pressed_color", &"OptionButton"),
+		ThemeProperty.new(&"font_focus_color", &"OptionButton"),
 		ThemeProperty.new(&"font_color", &"ProgressBar"),
 		ThemeProperty.new(&"font_color", &"Label"),
 		ThemeProperty.new(&"font_color", &"LineEdit"),
+		ThemeProperty.new(&"font_selected_color", &"LineEdit"),
 		ThemeProperty.new(
 			&"font_placeholder_color",
 			&"LineEdit",
@@ -153,6 +172,7 @@ static var theme_properties: Dictionary[String, Array] = {
 			_set_alpha.bind(0.6)
 		),
 		ThemeProperty.new(&"font_color", &"TextEdit"),
+		ThemeProperty.new(&"font_selected_color", &"TextEdit"),
 		ThemeProperty.new(
 			&"font_placeholder_color",
 			&"TextEdit",
@@ -164,7 +184,12 @@ static var theme_properties: Dictionary[String, Array] = {
 			&"font_readonly_color", &"TextEdit", Theme.DATA_TYPE_COLOR, false, _set_alpha.bind(0.6)
 		),
 		ThemeProperty.new(&"font_color", &"ItemList"),
+		ThemeProperty.new(&"font_selected_color", &"ItemList"),
+		ThemeProperty.new(&"font_hovered_selected_color", &"ItemList"),
 		ThemeProperty.new(&"font_color", &"Tree"),
+		ThemeProperty.new(&"font_hovered_color", &"Tree"),
+		ThemeProperty.new(&"font_selected_color", &"Tree"),
+		ThemeProperty.new(&"font_hovered_selected_color", &"Tree"),
 		ThemeProperty.new(&"font_color", &"FoldableContainer"),
 		ThemeProperty.new(&"collapsed_font_color", &"FoldableContainer"),
 		ThemeProperty.new(&"font_selected_color", &"TabBar"),
@@ -210,9 +235,6 @@ static var theme_properties: Dictionary[String, Array] = {
 		),
 		ThemeProperty.new(
 			&"font_disabled_color", &"OptionButton", Theme.DATA_TYPE_COLOR, false, _halve_alpha
-		),
-		ThemeProperty.new(
-			&"font_disabled_color", &"PopupMenu", Theme.DATA_TYPE_COLOR, false, _halve_alpha
 		),
 		ThemeProperty.new(
 			&"font_uneditable_color", &"LineEdit", Theme.DATA_TYPE_COLOR, false, _halve_alpha
@@ -366,6 +388,10 @@ static func _set_alpha(color: Color, alpha: float) -> Color:
 	var new_color := color
 	new_color.a = alpha
 	return new_color
+
+
+static func _zero_alpha(color: Color) -> Color:
+	return _set_alpha(color, 0.0)
 
 
 static func _halve_alpha(color: Color) -> Color:

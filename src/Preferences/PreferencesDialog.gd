@@ -520,7 +520,8 @@ func preference_update(require_restart := false) -> void:
 
 func _on_PreferencesDialog_about_to_show() -> void:
 	add_tabs(false)
-	list.grab_focus.call_deferred()
+	if OS.get_name() != "iOS":
+		list.grab_focus.call_deferred()
 
 
 func add_tabs(changed_language := false) -> void:
@@ -721,6 +722,14 @@ func _setup_ipad_settings_pages() -> void:
 	_ipad_add_category("Files & Backup", ["Image", "Backup", "iPadBackupActions"])
 	_ipad_add_category("Advanced & System", ["Performance", "Extensions", "Reset"])
 	_ipad_add_category("Help & About", ["iPadHelp"])
+	_disable_ipad_button_focus(right_side)
+
+
+func _disable_ipad_button_focus(node: Node) -> void:
+	for child in node.get_children():
+		if child is BaseButton:
+			(child as BaseButton).focus_mode = Control.FOCUS_NONE
+		_disable_ipad_button_focus(child)
 
 
 func _new_ipad_settings_page(page_name: String) -> VBoxContainer:
@@ -1022,6 +1031,7 @@ func _refresh_ipad_workspace_settings() -> void:
 		if module_id == &"":
 			continue
 		var toggle := CheckBox.new()
+		toggle.focus_mode = Control.FOCUS_NONE
 		toggle.text = panels.get_item_text(i)
 		toggle.set_meta(&"module_id", module_id)
 		toggle.set_pressed_no_signal(migration.is_panel_visible(module_id))

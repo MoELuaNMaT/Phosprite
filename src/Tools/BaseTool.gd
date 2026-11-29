@@ -89,6 +89,9 @@ func _ready() -> void:
 	# Runtime tools prepare their option labels before entering the scene tree.
 	# Keep this fallback for scenes created outside Tools.set_tool().
 	prepare_stacked_option_layout()
+	if not Themes.theme_switched.is_connected(_refresh_option_theme_colors):
+		Themes.theme_switched.connect(_refresh_option_theme_colors)
+	_refresh_option_theme_colors()
 	load_config()
 
 
@@ -112,6 +115,9 @@ func _apply_stacked_option_layout(root: Node) -> void:
 			continue
 		if child is CheckBox:
 			_stack_checkbox(child)
+			continue
+		if child is CheckButton:
+			(child as CheckButton).focus_mode = Control.FOCUS_NONE
 			continue
 		if child is OptionButton:
 			_configure_sidebar_option_button(child)
@@ -151,8 +157,18 @@ func _apply_stacked_option_layout(root: Node) -> void:
 			)
 			_apply_stacked_option_layout(child)
 			continue
+		if child is Popup:
+			_disable_popup_button_focus(child)
+			continue
 		if child is Container:
 			_apply_stacked_option_layout(child)
+
+
+func _disable_popup_button_focus(node: Node) -> void:
+	for child in node.get_children():
+		if child is BaseButton:
+			(child as BaseButton).focus_mode = Control.FOCUS_NONE
+		_disable_popup_button_focus(child)
 
 
 func _configure_sidebar_value_slider(slider: ValueSlider) -> void:
@@ -183,6 +199,7 @@ func _configure_sidebar_vector_slider(slider: ValueSliderV2) -> void:
 
 
 func _configure_sidebar_option_button(option: OptionButton) -> void:
+	option.focus_mode = Control.FOCUS_NONE
 	option.fit_to_longest_item = false
 	option.clip_text = true
 	option.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -199,6 +216,7 @@ func _configure_sidebar_option_button(option: OptionButton) -> void:
 
 
 func _configure_sidebar_color_picker_button(button: ColorPickerButton) -> void:
+	button.focus_mode = Control.FOCUS_NONE
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var target_width := (
 		SUB_OPTION_CONTROL_WIDTH if _is_inside_sub_option_panel(button) else SIDEBAR_CONTROL_WIDTH
@@ -315,6 +333,7 @@ func _insert_divider_before(container: Container, target: Control) -> void:
 
 
 func _configure_sidebar_button(button: Button) -> void:
+	button.focus_mode = Control.FOCUS_NONE
 	# Keep embedded brush/pattern preview buttons centered at their exact 32x32 square size.
 	if (
 		button.text.is_empty()
@@ -397,6 +416,7 @@ func _stack_value_slider(slider: ValueSlider) -> void:
 
 
 func _stack_checkbox(checkbox: CheckBox) -> void:
+	checkbox.focus_mode = Control.FOCUS_NONE
 	if bool(checkbox.get_meta(INLINE_CHECKBOX_META, false)):
 		_configure_inline_checkbox(checkbox)
 		return
@@ -415,6 +435,7 @@ func _stack_checkbox(checkbox: CheckBox) -> void:
 
 
 func _configure_inline_checkbox(checkbox: CheckBox) -> void:
+	checkbox.focus_mode = Control.FOCUS_NONE
 	checkbox.text = _format_option_label(checkbox.text)
 	checkbox.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	checkbox.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -428,22 +449,50 @@ func _configure_inline_checkbox(checkbox: CheckBox) -> void:
 	checkbox.custom_minimum_size = Vector2(
 		SIDEBAR_CONTROL_WIDTH, maxf(checkbox.custom_minimum_size.y, INLINE_CHECKBOX_MIN_HEIGHT)
 	)
-	var normal_style := StyleBoxEmpty.new()
-	normal_style.content_margin_left = INLINE_CHECKBOX_HIT_PAD_X
-	normal_style.content_margin_right = INLINE_CHECKBOX_HIT_PAD_X
-	normal_style.content_margin_top = INLINE_CHECKBOX_HIT_PAD_Y
-	normal_style.content_margin_bottom = INLINE_CHECKBOX_HIT_PAD_Y
-	var hover_style := StyleBoxFlat.new()
-	hover_style.bg_color = Color(0.5, 0.46, 0.4, 0.14)
-	hover_style.anti_aliasing = false
-	hover_style.content_margin_left = INLINE_CHECKBOX_HIT_PAD_X
-	hover_style.content_margin_right = INLINE_CHECKBOX_HIT_PAD_X
-	hover_style.content_margin_top = INLINE_CHECKBOX_HIT_PAD_Y
-	hover_style.content_margin_bottom = INLINE_CHECKBOX_HIT_PAD_Y
-	for style_name: StringName in [&"normal", &"pressed", &"disabled", &"focus"]:
-		checkbox.add_theme_stylebox_override(style_name, normal_style)
-	for style_name: StringName in [&"hover", &"hover_pressed"]:
-		checkbox.add_theme_stylebox_override(style_name, hover_style)
+	var hit_style := StyleBoxEmpty.new()
+	hit_style.content_margin_left = INLINE_CHECKBOX_HIT_PAD_X
+	hit_style.content_margin_right = INLINE_CHECKBOX_HIT_PAD_X
+	hit_style.content_margin_top = INLINE_CHECKBOX_HIT_PAD_Y
+	hit_style.content_margin_bottom = INLINE_CHECKBOX_HIT_PAD_Y
+	for style_name: StringName in [
+		&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"
+	]:
+		checkbox.add_theme_stylebox_override(style_name, hit_style)
+	_sync_checkbox_text_colors(checkbox)
+	_sync_checkbox_text_colors(checkbox)
+
+
+func _sync_checkbox_text_colors(checkbox: CheckBox) -> void:
+	var mode := PhospriteStage4Chrome.active_mode()
+	var keys: Array[StringName] = [
+		&"font_color",
+		&"font_hover_color",
+		&"font_pressed_color",
+		&"font_hover_pressed_color",
+		&"font_focus_color",
+	]
+	if mode != PhospriteTokens.LEGACY:
+		var ink := PhospriteTokens.color(mode, &"text_primary")
+		for key in keys:
+			checkbox.add_theme_color_override(key, ink)
+		checkbox.add_theme_color_override(
+			&"font_disabled_color", PhospriteTokens.color(mode, &"text_muted")
+		)
+	else:
+		for key in keys:
+			checkbox.remove_theme_color_override(key)
+		checkbox.remove_theme_color_override(&"font_disabled_color")
+
+
+func _refresh_option_theme_colors() -> void:
+	_refresh_option_theme_colors_in(self)
+
+
+func _refresh_option_theme_colors_in(node: Node) -> void:
+	for child in node.get_children():
+		if child is CheckBox:
+			_sync_checkbox_text_colors(child as CheckBox)
+		_refresh_option_theme_colors_in(child)
 
 
 static func bind_option_popup_toggle(anchor: BaseButton, popup: Popup) -> void:

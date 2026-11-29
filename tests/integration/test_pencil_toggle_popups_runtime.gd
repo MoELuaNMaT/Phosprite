@@ -20,7 +20,8 @@ func test_pencil_inline_toggles_and_right_popups_runtime() -> void:
 
 	var host := Control.new()
 	host.size = Vector2(1200.0, 800.0)
-	tree.root.add_child(host)
+	var mount_parent: Node = Global.control if is_instance_valid(Global.control) else tree.root
+	mount_parent.add_child(host)
 
 	var spawned_global_options: PanelContainer = null
 	var global_options := tree.get_first_node_in_group(&"GlobalDrawOptions")
@@ -85,6 +86,27 @@ func test_pencil_inline_toggles_and_right_popups_runtime() -> void:
 			"%s row must provide a generous full-row hit box (got %s)" % [cb_name, str(cb.size)]
 		)
 		check_true(not cb.button_pressed, "%s must default to off" % cb_name)
+		check_eq(
+			cb.focus_mode,
+			Control.FOCUS_NONE,
+			"%s must not retain persistent focus after touch on iPad" % cb_name
+		)
+		for st in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
+			check_true(
+				cb.get_theme_stylebox(st) is StyleBoxEmpty,
+				"%s %s stylebox must stay transparent without dark selected fill" % [cb_name, st]
+			)
+		for col in [
+			&"font_color",
+			&"font_hover_color",
+			&"font_pressed_color",
+			&"font_hover_pressed_color",
+			&"font_focus_color",
+		]:
+			check_true(
+				not cb.get_theme_color(col).is_equal_approx(Color.WHITE),
+				"%s %s must never flip to unreadable white on Warm Paper" % [cb_name, col]
+			)
 
 	check_true(not dither_btn.visible, "Dither Settings button must be hidden when Dither is off")
 	check_true(
@@ -116,6 +138,16 @@ func test_pencil_inline_toggles_and_right_popups_runtime() -> void:
 
 	# Modify settings inside DitherPopup
 	var pattern_opt := dither_popup.get_node("DitherSettings/PatternRow/Pattern") as OptionButton
+	check_eq(dither_btn.focus_mode, Control.FOCUS_NONE, "DitherSettingsButton has no sticky focus")
+	check_eq(pressure_btn.focus_mode, Control.FOCUS_NONE, "PressureSettings has no sticky focus")
+	check_eq(pattern_opt.focus_mode, Control.FOCUS_NONE, "Dither Pattern OptionButton has no focus")
+	var stabilizer_btn := dynamics_panel.find_child("EnableStabilizer", true, false) as BaseButton
+	if stabilizer_btn != null:
+		check_eq(
+			stabilizer_btn.focus_mode,
+			Control.FOCUS_NONE,
+			"DynamicsPanel EnableStabilizer has no sticky focus"
+		)
 	var coverage_slider := dither_popup.get_node("DitherSettings/Coverage") as ValueSlider
 	pattern_opt.select(2)
 	pattern_opt.item_selected.emit(2)

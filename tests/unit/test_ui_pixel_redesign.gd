@@ -233,3 +233,58 @@ func test_topbar_timeline_and_dock_host_pixel_contracts() -> void:
 		INF,
 		"sub-minimum dummy window height does not prematurely clamp timeline height"
 	)
+
+
+func test_config_controls_keep_readable_ink_and_no_persistent_touch_selection() -> void:
+	for mode in [Tokens.SUNNY, Tokens.TWILIGHT]:
+		var text_ink := Tokens.color(mode, &"text_primary")
+		var on_accent := Tokens.color(mode, &"text_on_accent")
+		var t := Theme.new()
+		ThemeBridge.apply_to_theme(t, mode, 2, true)
+		for ctype in [&"CheckBox", &"CheckButton"]:
+			for st in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
+				check_true(
+					t.get_stylebox(st, ctype) is StyleBoxEmpty,
+					"%s/%s must stay StyleBoxEmpty without dark selected strip" % [ctype, st]
+				)
+			for col in [
+				&"font_color",
+				&"font_hover_color",
+				&"font_pressed_color",
+				&"font_hover_pressed_color",
+				&"font_focus_color",
+			]:
+				check_eq(
+					t.get_color(col, ctype),
+					text_ink,
+					"%s/%s must use readable text_primary ink in %s" % [ctype, col, mode]
+				)
+		for btype in [&"Button", &"MenuButton", &"OptionButton"]:
+			check_eq(
+				t.get_stylebox(&"hover", btype),
+				t.get_stylebox(&"normal", btype),
+				"iPad touch %s hover matches normal to avoid stuck post-tap highlight" % btype
+			)
+			check_true(
+				t.get_stylebox(&"focus", btype) is StyleBoxEmpty,
+				"iPad touch %s focus stays empty to avoid persistent selected ring" % btype
+			)
+			check_eq(t.get_color(&"font_focus_color", btype), text_ink, "%s focus ink" % btype)
+			check_eq(t.get_color(&"font_pressed_color", btype), on_accent, "%s pressed ink" % btype)
+			check_eq(
+				t.get_color(&"font_hover_pressed_color", btype),
+				on_accent,
+				"%s hover_pressed ink" % btype
+			)
+		for ltype in [&"ItemList", &"Tree"]:
+			for col in [
+				&"font_color",
+				&"font_hovered_color",
+				&"font_selected_color",
+				&"font_hovered_selected_color",
+			]:
+				check_eq(
+					t.get_color(col, ltype),
+					text_ink,
+					"%s/%s must keep readable text_primary ink in %s" % [ltype, col, mode]
+				)

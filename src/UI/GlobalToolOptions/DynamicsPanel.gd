@@ -18,6 +18,7 @@ var recommended_max_velocity: int = Tools.mouse_velocity_max
 
 
 func _ready() -> void:
+	_disable_button_focus(self)
 	max_velocity_slider.set_value_no_signal(Tools.mouse_velocity_max)
 	alpha_pressure_button.toggled.connect(
 		_on_dynamics_toggled.bind(alpha_pressure_button, ALPHA, Tools.Dynamics.PRESSURE)
@@ -34,6 +35,13 @@ func _ready() -> void:
 	for child: Control in $VBoxContainer.get_children():
 		## Resets the y-size to an appropriate value
 		child.visibility_changed.connect(_recalculate_size)
+
+
+func _disable_button_focus(node: Node) -> void:
+	for child in node.get_children():
+		if child is BaseButton:
+			(child as BaseButton).focus_mode = Control.FOCUS_NONE
+		_disable_button_focus(child)
 
 
 func _recalculate_size():
@@ -62,7 +70,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _on_dynamics_toggled(
-	button_pressed: bool, button: BaseButton, property: int, dynamic: Tools.Dynamics
+	_button_pressed: bool, button: BaseButton, property: int, dynamic: Tools.Dynamics
 ) -> void:
 	var final_dynamic := dynamic
 	if not button.button_pressed:

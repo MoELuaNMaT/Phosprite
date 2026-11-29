@@ -12,7 +12,13 @@ const QIcons := preload("res://src/UI/DesignSystem/PhospriteQIcons.gd")
 const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
 
 
-static func apply_to_theme(theme: Theme, mode: StringName, pixel_unit := 2) -> void:
+static func is_touch_ui() -> bool:
+	return OS.get_name() in ["iOS", "Android"]
+
+
+static func apply_to_theme(
+	theme: Theme, mode: StringName, pixel_unit := 2, touch_mode := is_touch_ui()
+) -> void:
 	if theme == null or mode == Tokens.LEGACY:
 		return
 	var u := clampi(pixel_unit, 1, 3)
@@ -23,6 +29,7 @@ static func apply_to_theme(theme: Theme, mode: StringName, pixel_unit := 2) -> v
 	var soft := Tokens.color(mode, &"accent_soft")
 	var accent := Tokens.color(mode, &"accent_primary")
 	var text := Tokens.color(mode, &"text_primary")
+	var on_accent := Tokens.color(mode, &"text_on_accent")
 	var muted := Tokens.color(mode, &"text_muted")
 
 	var panel_l := PixelStyle.make_style(Tokens.TIER_L, surface, ink, shadow, true, u)
@@ -31,11 +38,13 @@ static func apply_to_theme(theme: Theme, mode: StringName, pixel_unit := 2) -> v
 	var well_m := PixelStyle.make_style(Tokens.TIER_M, well, border_sub, shadow, false, 1)
 	var focus_m := PixelStyle.make_style(Tokens.TIER_M, well, accent, shadow, false, u)
 	var hover_s := PixelStyle.make_style(Tokens.TIER_S, soft, ink, shadow, false, u)
-	var btn_normal := Stage4.button_style(mode, &"normal")
-	var btn_hover := Stage4.button_style(mode, &"hover")
-	var btn_pressed := Stage4.button_style(mode, &"pressed")
-	var btn_disabled := Stage4.button_style(mode, &"disabled")
-	var btn_focus := Stage4.button_style(mode, &"focus")
+	var btn_normal := Stage4.button_style(mode, &"normal", touch_mode)
+	var btn_hover := btn_normal if touch_mode else Stage4.button_style(mode, &"hover", false)
+	var btn_pressed := Stage4.button_style(mode, &"pressed", touch_mode)
+	var btn_disabled := Stage4.button_style(mode, &"disabled", touch_mode)
+	var btn_focus := (
+		StyleBoxEmpty.new() if touch_mode else Stage4.button_style(mode, &"focus", false)
+	)
 
 	# Keep unreplaced monochrome SVG/PNG icons crisp against Sunny Cream & Twilight Berry.
 	theme.set_color(&"modulate_color", &"Icons", text)
@@ -51,23 +60,25 @@ static func apply_to_theme(theme: Theme, mode: StringName, pixel_unit := 2) -> v
 		theme.set_stylebox(&"focus", btype, btn_focus)
 		theme.set_color(&"font_color", btype, text)
 		theme.set_color(&"font_hover_color", btype, text)
-		theme.set_color(&"font_pressed_color", btype, Color.WHITE)
-		theme.set_color(&"font_hover_pressed_color", btype, Color.WHITE)
+		theme.set_color(&"font_focus_color", btype, text)
+		theme.set_color(&"font_pressed_color", btype, on_accent)
+		theme.set_color(&"font_hover_pressed_color", btype, on_accent)
 		theme.set_color(&"font_disabled_color", btype, muted)
 		theme.set_color(&"icon_normal_color", btype, text)
 		theme.set_color(&"icon_hover_color", btype, text)
 		theme.set_color(&"icon_focus_color", btype, text)
-		theme.set_color(&"icon_pressed_color", btype, Color.WHITE)
-		theme.set_color(&"icon_hover_pressed_color", btype, Color.WHITE)
+		theme.set_color(&"icon_pressed_color", btype, on_accent)
+		theme.set_color(&"icon_hover_pressed_color", btype, on_accent)
 		theme.set_color(&"icon_disabled_color", btype, Color(muted, 0.55))
 
 	var chevron := QIcons.compact_icon_1x(&"chevron_down")
 	if chevron != null:
 		theme.set_icon(&"arrow", &"OptionButton", chevron)
-		# Tint monochrome pixel chevron with theme ink for crisp light/dark contrast.
 		theme.set_color(&"icon_normal_color", &"OptionButton", text)
 		theme.set_color(&"icon_hover_color", &"OptionButton", text)
 		theme.set_color(&"icon_focus_color", &"OptionButton", text)
+		theme.set_color(&"icon_pressed_color", &"OptionButton", on_accent)
+		theme.set_color(&"icon_hover_pressed_color", &"OptionButton", on_accent)
 
 	# Pixel CheckBox & Radio icons (crisp integer squares, zero vector curves)
 	var chk_border := Tokens.color(mode, &"checkbox_border")
@@ -78,8 +89,12 @@ static func apply_to_theme(theme: Theme, mode: StringName, pixel_unit := 2) -> v
 	for ctype in [&"CheckBox", &"PopupMenu"]:
 		theme.set_icon(&"unchecked", ctype, chk_off)
 		theme.set_icon(&"checked", ctype, chk_on)
+		theme.set_icon(&"unchecked_disabled", ctype, chk_off)
+		theme.set_icon(&"checked_disabled", ctype, chk_on)
 		theme.set_icon(&"radio_unchecked", ctype, rad_off)
 		theme.set_icon(&"radio_checked", ctype, rad_on)
+		theme.set_icon(&"radio_unchecked_disabled", ctype, rad_off)
+		theme.set_icon(&"radio_checked_disabled", ctype, rad_on)
 	var empty_chk := StyleBoxEmpty.new()
 	for ctype in [&"CheckBox", &"CheckButton"]:
 		for st in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
@@ -87,6 +102,8 @@ static func apply_to_theme(theme: Theme, mode: StringName, pixel_unit := 2) -> v
 		theme.set_color(&"font_color", ctype, text)
 		theme.set_color(&"font_hover_color", ctype, text)
 		theme.set_color(&"font_pressed_color", ctype, text)
+		theme.set_color(&"font_hover_pressed_color", ctype, text)
+		theme.set_color(&"font_focus_color", ctype, text)
 		theme.set_color(&"font_disabled_color", ctype, muted)
 		theme.set_color(&"icon_normal_color", ctype, Color.WHITE)
 		theme.set_color(&"icon_hover_color", ctype, Color.WHITE)
@@ -94,13 +111,18 @@ static func apply_to_theme(theme: Theme, mode: StringName, pixel_unit := 2) -> v
 		theme.set_color(&"icon_hover_pressed_color", ctype, Color.WHITE)
 		theme.set_color(&"icon_focus_color", ctype, Color.WHITE)
 
-	# 2. Popups, Dialogs, Panels, Tooltips, Tabs
+	# 2. Popups, Dialogs, Panels, Tooltips, Lists, Trees, Tabs
 	for ptype in [&"PopupMenu", &"PopupPanel", &"AcceptDialog", &"TooltipPanel"]:
 		theme.set_stylebox(&"panel", ptype, panel_l)
 	theme.set_stylebox(&"hover", &"PopupMenu", hover_s)
 	theme.set_color(&"font_color", &"PopupMenu", text)
 	theme.set_color(&"font_hover_color", &"PopupMenu", text)
+	theme.set_color(&"font_disabled_color", &"PopupMenu", muted)
+	theme.set_color(&"font_accelerator_color", &"PopupMenu", muted)
+	theme.set_color(&"font_separator_color", &"PopupMenu", muted)
 	theme.set_color(&"font_color", &"TooltipLabel", text)
+
+	_apply_list_and_tree_theme(theme, well_m, hover_s, soft, text, ink, touch_mode)
 
 	# Inner layout containers (Panel / PanelContainer) must remain flat and borderless
 	# so WorkspaceModule windows do not render nested double/triple black frames
@@ -118,19 +140,29 @@ static func apply_to_theme(theme: Theme, mode: StringName, pixel_unit := 2) -> v
 	for cpanel in [&"TabContainer", &"FoldableContainer"]:
 		theme.set_stylebox(&"panel", cpanel, panel_m)
 
+	var empty_focus := StyleBoxEmpty.new()
 	for ttype in [&"TabBar", &"TabContainer"]:
 		theme.set_stylebox(&"tab_selected", ttype, btn_pressed)
-		theme.set_stylebox(&"tab_hovered", ttype, btn_hover)
+		theme.set_stylebox(&"tab_hovered", ttype, well_m if touch_mode else btn_hover)
 		theme.set_stylebox(&"tab_unselected", ttype, well_m)
-		theme.set_color(&"font_selected_color", ttype, Color.WHITE)
+		theme.set_stylebox(&"tab_focus", ttype, empty_focus)
+		theme.set_color(&"font_selected_color", ttype, on_accent)
+		theme.set_color(&"font_hovered_color", ttype, text)
 		theme.set_color(&"font_unselected_color", ttype, muted)
 
-	# 3. LineEdit & TextEdit
+	# 3. LineEdit, TextEdit & ValueSlider
 	for itype in [&"LineEdit", &"TextEdit"]:
 		theme.set_stylebox(&"normal", itype, well_m)
 		theme.set_stylebox(&"focus", itype, focus_m)
 		theme.set_stylebox(&"read_only", itype, btn_disabled)
 		theme.set_color(&"font_color", itype, text)
+		theme.set_color(&"font_selected_color", itype, text)
+		theme.set_color(&"selection_color", itype, Color(accent, 0.28))
+		theme.set_color(&"caret_color", itype, text)
+		theme.set_color(&"font_placeholder_color", itype, muted)
+		theme.set_color(&"font_uneditable_color", itype, muted)
+	theme.set_color(&"under_color", &"ValueSlider", well)
+	theme.set_color(&"progress_color", &"ValueSlider", Color(accent, 0.28))
 
 	# 4. Pixel Sliders & ScrollBars & Separators
 	var track_s := PixelStyle.make_style(Tokens.TIER_S, well, ink, shadow, false, 1)
@@ -162,6 +194,45 @@ static func apply_to_theme(theme: Theme, mode: StringName, pixel_unit := 2) -> v
 	v_sep.content_margin_left = float(u)
 	v_sep.anti_aliasing = false
 	theme.set_stylebox(&"separator", &"VSeparator", v_sep)
+
+
+static func _apply_list_and_tree_theme(
+	theme: Theme,
+	well_m: StyleBox,
+	hover_s: StyleBox,
+	soft: Color,
+	text: Color,
+	ink: Color,
+	touch_mode: bool
+) -> void:
+	var empty := StyleBoxEmpty.new()
+	var row_hover: StyleBox = empty
+	if not touch_mode:
+		var flat_hover := StyleBoxFlat.new()
+		flat_hover.bg_color = Color(soft, 0.55)
+		flat_hover.anti_aliasing = false
+		flat_hover.content_margin_left = 4.0
+		flat_hover.content_margin_right = 4.0
+		flat_hover.content_margin_top = 2.0
+		flat_hover.content_margin_bottom = 2.0
+		row_hover = flat_hover
+	for ltype in [&"ItemList", &"Tree"]:
+		theme.set_stylebox(&"panel", ltype, well_m)
+		theme.set_stylebox(&"focus", ltype, empty)
+		theme.set_stylebox(&"cursor", ltype, empty)
+		theme.set_stylebox(&"cursor_unfocused", ltype, empty)
+		theme.set_stylebox(&"selected", ltype, hover_s)
+		theme.set_stylebox(&"selected_focus", ltype, hover_s)
+		theme.set_stylebox(&"hovered", ltype, row_hover)
+		theme.set_stylebox(&"hovered_selected", ltype, hover_s)
+		theme.set_stylebox(&"hovered_selected_focus", ltype, hover_s)
+		theme.set_color(&"font_color", ltype, text)
+		theme.set_color(&"font_hovered_color", ltype, text)
+		theme.set_color(&"font_selected_color", ltype, text)
+		theme.set_color(&"font_hovered_selected_color", ltype, text)
+		theme.set_color(&"guide_color", ltype, Color(ink, 0.08))
+	theme.set_color(&"title_button_color", &"Tree", text)
+	theme.set_color(&"custom_button_font_highlight", &"Tree", text)
 
 
 static func _make_pixel_checkbox(

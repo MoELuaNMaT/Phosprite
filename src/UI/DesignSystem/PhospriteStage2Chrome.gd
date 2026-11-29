@@ -8,18 +8,20 @@ extends RefCounted
 const Tokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 const PixelStyle := preload("res://src/UI/DesignSystem/PhospritePixelStyle.gd")
 
-const BUTTON_STYLES := [&"normal", &"hover", &"pressed", &"disabled", &"focus"]
+const BUTTON_STYLES := [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]
 const BUTTON_COLORS := [
 	&"font_color",
 	&"font_hover_color",
 	&"font_pressed_color",
+	&"font_hover_pressed_color",
 	&"font_disabled_color",
 	&"font_focus_color",
 	&"icon_normal_color",
 	&"icon_hover_color",
 	&"icon_pressed_color",
+	&"icon_hover_pressed_color",
 	&"icon_disabled_color",
-	&"icon_focus_color"
+	&"icon_focus_color",
 ]
 
 static var _panel_cache: Dictionary = {}
@@ -34,6 +36,10 @@ static func active_mode() -> StringName:
 	if Global.theme_preset_index == Themes.CUSTOM_THEME_INDEX:
 		return Tokens.LEGACY
 	return Tokens.detect_mode(Global.theme_base_color, Global.theme_accent_color)
+
+
+static func is_touch_ui() -> bool:
+	return OS.get_name() in ["iOS", "Android"]
 
 
 ## Chunkier pixel outline unit for unmistakable Neo-Y2K pixel art feel (3px when default unit=2).
@@ -309,7 +315,8 @@ static func _make_clean_btn_box(
 
 static func _button_styles(mode: StringName, variant: StringName, on_topbar := false) -> Dictionary:
 	var unit := clampi(Global.pixel_ui_unit, 1, 3)
-	var key := "btn_clean|%s|%d|%s|%d" % [mode, unit, variant, int(on_topbar)]
+	var touch := is_touch_ui()
+	var key := "btn_clean_v2|%s|%d|%s|%d|%d" % [mode, unit, variant, int(on_topbar), int(touch)]
 	if _button_cache.has(key):
 		return _button_cache[key] as Dictionary
 	var pad_x := 14.0
@@ -327,28 +334,20 @@ static func _button_styles(mode: StringName, variant: StringName, on_topbar := f
 	)
 	var pressed_bg := Tokens.color(mode, &"accent_primary")
 	var disabled_bg := Tokens.color(mode, &"topbar_pill_surface" if on_topbar else &"well_surface")
-	var border := (
-		Tokens.color(mode, &"topbar_btn_border")
-		if on_topbar
-		else Tokens.color(mode, &"outline_ink")
-	)
 
 	match variant:
 		&"cta":
 			normal_bg = Tokens.color(mode, &"accent_cta_coral")
 			hover_bg = Tokens.color(mode, &"accent_cta_coral_hover")
 			pressed_bg = Tokens.color(mode, &"accent_cta_coral").darkened(0.1)
-			border = Color.TRANSPARENT
 		&"active":
 			normal_bg = Tokens.color(mode, &"accent_primary")
 			hover_bg = Tokens.color(mode, &"accent_primary").lightened(0.08)
 			pressed_bg = Tokens.color(mode, &"accent_primary").darkened(0.1)
-			border = Color.TRANSPARENT
 		&"danger":
 			normal_bg = Tokens.color(mode, &"danger_primary")
 			hover_bg = Tokens.color(mode, &"danger_primary").lightened(0.08)
 			pressed_bg = Tokens.color(mode, &"danger_primary").darkened(0.12)
-			border = Color.TRANSPARENT
 		&"subtle":
 			normal_bg = (
 				Tokens.color(mode, &"topbar_btn_surface")
@@ -364,21 +363,28 @@ static func _button_styles(mode: StringName, variant: StringName, on_topbar := f
 
 	var is_latched := variant == &"active"
 	var lip_normal := Tokens.color(mode, &"outline_ink")
-	var lip_hover := Tokens.color(mode, &"accent_primary")
+	var lip_hover := lip_normal if touch else Tokens.color(mode, &"accent_primary")
+	if touch:
+		hover_bg = normal_bg
 	var lip_pressed := Tokens.color(mode, &"outline_ink")
+	var pressed_box := _make_clean_btn_box(pressed_bg, lip_pressed, pad_x, pad_y, 0, true)
+	var normal_box := _make_clean_btn_box(
+		normal_bg, lip_normal, pad_x, pad_y, 0 if is_latched else 2, is_latched
+	)
 	var styles := {
-		&"normal":
-		_make_clean_btn_box(
-			normal_bg, lip_normal, pad_x, pad_y, 0 if is_latched else 2, is_latched
-		),
+		&"normal": normal_box,
 		&"hover":
-		_make_clean_btn_box(hover_bg, lip_hover, pad_x, pad_y, 0 if is_latched else 2, is_latched),
-		&"pressed": _make_clean_btn_box(pressed_bg, lip_pressed, pad_x, pad_y, 0, true),
-		&"disabled": _make_clean_btn_box(disabled_bg, disabled_bg, pad_x, pad_y, 0, false),
-		&"focus":
-		_make_clean_btn_box(
-			normal_bg, lip_normal, pad_x, pad_y, 0 if is_latched else 2, is_latched
+		(
+			normal_box
+			if touch
+			else _make_clean_btn_box(
+				hover_bg, lip_hover, pad_x, pad_y, 0 if is_latched else 2, is_latched
+			)
 		),
+		&"pressed": pressed_box,
+		&"hover_pressed": pressed_box,
+		&"disabled": _make_clean_btn_box(disabled_bg, disabled_bg, pad_x, pad_y, 0, false),
+		&"focus": normal_box,
 	}
 	_button_cache[key] = styles
 	return styles
@@ -409,7 +415,6 @@ static func style_button_variant(
 	var primary_text := Tokens.color(mode, &"text_primary")
 	var on_accent := Tokens.color(mode, &"text_on_accent")
 	var muted := Tokens.color(mode, &"text_muted")
-	var danger := Tokens.color(mode, &"danger_primary")
 
 	var normal_font := (
 		primary_text if (mode == Tokens.SUNNY) else Tokens.color(mode, &"topbar_btn_text")
@@ -426,6 +431,7 @@ static func style_button_variant(
 		&"font_color": normal_font,
 		&"font_hover_color": hover_font,
 		&"font_pressed_color": pressed_font,
+		&"font_hover_pressed_color": pressed_font,
 		&"font_focus_color": normal_font,
 		&"font_disabled_color": muted,
 	}
@@ -439,6 +445,7 @@ static func style_button_variant(
 		&"icon_normal_color": normal_font,
 		&"icon_hover_color": hover_font,
 		&"icon_pressed_color": pressed_font,
+		&"icon_hover_pressed_color": pressed_font,
 		&"icon_focus_color": normal_font,
 	}
 	for key in icon_map:

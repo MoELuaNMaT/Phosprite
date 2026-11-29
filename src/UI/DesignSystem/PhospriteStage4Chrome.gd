@@ -10,11 +10,12 @@ const Tokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 const PixelStyle := preload("res://src/UI/DesignSystem/PhospritePixelStyle.gd")
 const Stage2 := preload("res://src/UI/DesignSystem/PhospriteStage2Chrome.gd")
 
-const STYLE_KEYS := [&"normal", &"hover", &"pressed", &"disabled", &"focus"]
+const STYLE_KEYS := [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]
 const COLOR_KEYS := [
 	&"font_color",
 	&"font_hover_color",
 	&"font_pressed_color",
+	&"font_hover_pressed_color",
 	&"font_disabled_color",
 	&"font_focus_color",
 ]
@@ -22,6 +23,7 @@ const ICON_COLOR_KEYS := [
 	&"icon_normal_color",
 	&"icon_hover_color",
 	&"icon_pressed_color",
+	&"icon_hover_pressed_color",
 	&"icon_disabled_color",
 	&"icon_focus_color",
 ]
@@ -35,22 +37,33 @@ static func active_mode() -> StringName:
 	return Stage2.active_mode()
 
 
-static func button_style(mode: StringName, state: StringName) -> StyleBox:
+static func is_touch_ui() -> bool:
+	return OS.get_name() in ["iOS", "Android"]
+
+
+static func button_style(
+	mode: StringName, state: StringName, touch_mode := is_touch_ui()
+) -> StyleBox:
 	if mode == Tokens.LEGACY:
 		return null
+	var effective_state := state
+	if effective_state == &"hover_pressed":
+		effective_state = &"pressed"
+	elif touch_mode and effective_state == &"hover":
+		effective_state = &"normal"
 	var unit := clampi(Global.pixel_ui_unit, 1, 3)
-	var cache_key := "s4_v3|%s/%d/%s" % [mode, unit, state]
+	var cache_key := "s4_v4|%s/%d/%s/%d" % [mode, unit, effective_state, int(touch_mode)]
 	if _styles.has(cache_key):
 		return _styles[cache_key] as StyleBox
 
 	var is_light := mode == Tokens.SUNNY
 	var bg := Tokens.color(mode, &"panel_surface")
 	var border := Tokens.color(mode, &"outline_ink")
-	var is_pressed := state in [&"pressed", &"selected"]
-	var is_well := state == &"well"
-	var has_lip := state in [&"normal", &"hover", &"guide"]
+	var is_pressed := effective_state in [&"pressed", &"selected"]
+	var is_well := effective_state == &"well"
+	var has_lip := effective_state in [&"normal", &"hover", &"guide"]
 
-	match state:
+	match effective_state:
 		&"normal":
 			bg = Tokens.color(mode, &"elevated_surface")
 		&"hover", &"guide":
@@ -63,12 +76,14 @@ static func button_style(mode: StringName, state: StringName) -> StyleBox:
 			border = Color(border, 0.6)
 		&"focus":
 			bg = Color.TRANSPARENT
-			border = Tokens.color(mode, &"accent_primary")
+			border = Color.TRANSPARENT if touch_mode else Tokens.color(mode, &"accent_primary")
 		&"well":
 			bg = Tokens.color(mode, &"well_surface")
 
 	var lip_col := Tokens.color(mode, &"outline_ink")
-	if is_pressed or is_well:
+	if effective_state == &"focus" and touch_mode:
+		lip_col = Color.TRANSPARENT
+	elif is_pressed or is_well:
 		lip_col = bg.darkened(0.24 if is_light else 0.38)
 	var style := PixelStyle.make_single_layer_button_style(
 		bg, border, lip_col, has_lip, is_pressed or is_well, 4.0, 3.0
@@ -103,18 +118,20 @@ static func style_button(button: Button, mode: StringName, guide := false) -> vo
 	if button.texture_filter != CanvasItem.TEXTURE_FILTER_NEAREST:
 		button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	for key in STYLE_KEYS:
-		var target := button_style(mode, &"guide" if guide and key == &"normal" else key)
+		var style_state: StringName = &"guide" if guide and key in [&"normal", &"hover"] else key
+		var target := button_style(mode, style_state)
 		if not button.has_theme_stylebox_override(key) or button.get_theme_stylebox(key) != target:
 			button.add_theme_stylebox_override(key, target)
 	var foreground := Tokens.color(mode, &"text_primary")
+	var on_accent := Tokens.color(mode, &"text_on_accent")
 	var muted := Tokens.color(mode, &"text_muted")
 	for key in COLOR_KEYS:
 		var target_c := (
 			muted
 			if key == &"font_disabled_color"
 			else (
-				Tokens.color(mode, &"text_on_accent")
-				if key == &"font_pressed_color"
+				on_accent
+				if key in [&"font_pressed_color", &"font_hover_pressed_color"]
 				else foreground
 			)
 		)
@@ -149,6 +166,7 @@ static func set_q_icon_colors(button: Button, enabled: bool) -> void:
 			&"icon_normal_color": fg,
 			&"icon_hover_color": fg,
 			&"icon_pressed_color": on_acc,
+			&"icon_hover_pressed_color": on_acc,
 			&"icon_focus_color": fg,
 		}
 		for key in icon_map:
