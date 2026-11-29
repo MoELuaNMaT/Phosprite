@@ -18,7 +18,6 @@ const OPTION_DIVIDER_MARGIN_X := 7
 const OPTION_DIVIDER_META := &"_phosprite_option_divider"
 const SUB_OPTION_PANEL_NAMES: Array[StringName] = [
 	&"DitherSettings",
-	&"AutoOutlineSettings",
 	&"HueShiftingOptions",
 	&"ColorReplaceOptions",
 	&"FillOptions",

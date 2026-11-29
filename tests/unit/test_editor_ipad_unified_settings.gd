@@ -3,35 +3,20 @@ extends "res://tests/test_base.gd"
 const TOP_MENU := preload("res://src/UI/TopMenuContainer/TopMenuContainer.gd")
 
 
-func test_ipad_effects_menu_matches_project_and_settings_vertical_alignment() -> void:
-	var menu := TOP_MENU.new()
-	var bar := MenuBar.new()
-	menu.set("menu_bar", bar)
-	menu._set_effects_menu_vertical_alignment(true)
-	check_eq(
-		bar.size_flags_vertical,
-		Control.SIZE_SHRINK_CENTER,
-		"iPad Effects menu is centered in the same topbar row as Projects and Settings",
-	)
-	menu._set_effects_menu_vertical_alignment(false)
-	check_eq(
-		bar.size_flags_vertical,
-		Control.SIZE_FILL,
-		"non-iPad layouts preserve the original MenuBar fill behavior",
-	)
-	bar.free()
-	menu.free()
-
-
-func test_ipad_topbar_keeps_only_project_effects_and_settings() -> void:
+func test_ipad_topbar_keeps_only_projects_and_settings_while_timeline_opens_effects() -> void:
 	var source := FileAccess.get_file_as_string("res://src/UI/TopMenuContainer/TopMenuContainer.gd")
 	check_has(source, 'OS.get_name() == "iOS"', "iPad-only layout gate is retained")
 	check_has(source, "main_menu_button.visible = false", "iPad Main Menu is hidden")
 	check_has(source, "ui_layout_button.visible = false", "iPad UI menu uses Settings")
 	check_has(
 		source,
-		"menu_bar.set_menu_hidden(index, menu_bar.get_menu_popup(index) != effects_menu)",
-		"only Effects remains visible from the original MenuBar on iPad",
+		"menu_bar.set_menu_hidden(index, true)",
+		"all MenuBar headers are hidden on iPad after Effects moved to the timeline",
+	)
+	check_has(
+		source,
+		"func popup_effects_menu(anchor_control: Control) -> void:",
+		"TopMenuContainer exposes clamped Effects popup for the timeline button",
 	)
 	check_has(source, 'tr("More Settings…")', "advanced settings remain reachable")
 	check_has(

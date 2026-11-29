@@ -21,6 +21,7 @@ const BUTTON_ICON_MAP := {
 	"CloneLayer": &"copy_item",
 	"MergeDownLayer": &"merge_down",
 	"LayerFX": &"effects",
+	"EffectsIconButton": &"effects",
 	"KeyframeTimelineButton": &"more_tools",
 	"AddFrame": &"new_item",
 	"DeleteFrame": &"remove_item",

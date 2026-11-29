@@ -18,6 +18,7 @@ var _move_down_layer: Button
 var _clone_layer: Button
 var _merge_down_layer: Button
 var _layer_fx: Button
+var _effects_button: Button
 var _keyframe_timeline: Button
 
 
@@ -47,6 +48,7 @@ func _install_ios_layer_toolbar() -> void:
 	_clone_layer = _layer_buttons.get_node_or_null("CloneLayer") as Button
 	_merge_down_layer = _layer_buttons.get_node_or_null("MergeDownLayer") as Button
 	_layer_fx = _layer_buttons.get_node_or_null("LayerFX") as Button
+	_effects_button = _layer_buttons.get_node_or_null("EffectsIconButton") as Button
 	_keyframe_timeline = _layer_buttons.get_node_or_null("KeyframeTimelineButton") as Button
 	if not _all_toolbar_nodes_valid():
 		return
@@ -71,6 +73,8 @@ func _all_toolbar_nodes_valid() -> bool:
 func _configure_touch_geometry() -> void:
 	_layer_buttons.add_theme_constant_override("separation", IOS_LAYER_TOOLBAR_SEPARATION)
 	_remove_layer.custom_minimum_size = Vector2(IOS_TOUCH_TARGET_PX, IOS_TOUCH_TARGET_PX)
+	if is_instance_valid(_effects_button):
+		_effects_button.custom_minimum_size = Vector2(IOS_TOUCH_TARGET_PX, IOS_TOUCH_TARGET_PX)
 	_keyframe_timeline.custom_minimum_size = Vector2(IOS_TOUCH_TARGET_PX, IOS_TOUCH_TARGET_PX)
 
 	if _add_layer_list.get_parent() == _add_layer:

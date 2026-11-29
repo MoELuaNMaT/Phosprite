@@ -14,12 +14,12 @@ const PIXELORAMA_ICON := preload("res://assets/graphics/icons/icon_16x16.png")
 const HEART_ICON := preload("res://assets/graphics/misc/heart.svg")
 const PROJECTS_TOPBAR_ICON := preload("res://assets/graphics/ui/tabler/folders.svg")
 const SETTINGS_TOPBAR_ICON := preload("res://assets/graphics/ui/tabler/settings.svg")
-const EFFECTS_TOPBAR_ICON := preload("res://assets/graphics/ui/tabler/wand.svg")
 const Tokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 const Chrome := preload("res://src/UI/DesignSystem/PhospriteStage2Chrome.gd")
 const Icons := preload("res://src/UI/DesignSystem/PhospriteStage2Icons.gd")
 const TOPBAR_ICON_BUTTON_SIZE := Vector2(32, 32)
 const STAGE2_PROFILE_ID_BASE := 10000
+const EFFECTS_AUTO_OUTLINE_ID := 1000
 
 var recent_projects := []
 var selected_layout := 0
@@ -53,6 +53,7 @@ var rotate_image_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/RotateI
 var isometric_image_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/flat_to_isometric.tscn")
 var invert_colors_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/InvertColorsDialog.tscn")
 var desaturate_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/DesaturateDialog.tscn")
+var auto_outline_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/AutoOutlineDialog.tscn")
 var outline_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/OutlineDialog.tscn")
 var drop_shadow_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/DropShadowDialog.tscn")
 var hsv_dialog := Dialog.new("res://src/UI/Dialogs/ImageEffects/HSVDialog.tscn")
@@ -71,7 +72,6 @@ var last_applied_effect: Window
 var window_opacity_dialog := Dialog.new("res://src/UI/Dialogs/WindowOpacityDialog.tscn")
 var about_dialog := Dialog.new("res://src/UI/Dialogs/AboutDialog.tscn")
 var backup_dialog := Dialog.new("res://src/UI/Dialogs/BackupRestoreDialog.tscn")
-var _effects_icon_button: Button
 var _compact_edit_menu: PopupMenu
 var _compact_view_menu: PopupMenu
 var _ipad_settings_populated := false
@@ -269,7 +269,6 @@ func _is_ipad_editor() -> bool:
 
 func _apply_ipad_topbar_visibility() -> void:
 	var ipad_editor := _is_ipad_editor()
-	_set_effects_menu_vertical_alignment(ipad_editor)
 	_set_ipad_topbar_icons(ipad_editor)
 	menu_bar.visible = not ipad_editor
 	if not ipad_editor:
@@ -278,23 +277,11 @@ func _apply_ipad_topbar_visibility() -> void:
 	if is_instance_valid(ui_layout_button):
 		ui_layout_button.visible = false
 	for index in menu_bar.get_menu_count():
-		menu_bar.set_menu_hidden(index, menu_bar.get_menu_popup(index) != effects_menu)
+		menu_bar.set_menu_hidden(index, true)
 
 
-## MenuBar draws its menu text at the top of its own bounds. Button and
-## MenuButton center theirs. Center the compact Effects MenuBar vertically
-## without replacing the original PopupMenu, shortcuts or action handlers.
-func _set_effects_menu_vertical_alignment(ipad_editor: bool) -> void:
-	if not is_instance_valid(menu_bar):
-		return
-	menu_bar.size_flags_vertical = (
-		Control.SIZE_SHRINK_CENTER if ipad_editor else Control.SIZE_FILL
-	)
-
-
-## iPad uses three real 32 px buttons. A separate Effects button opens the
-## original PopupMenu, so its commands and shortcut handlers stay unchanged.
-## Never use spaces as a MenuBar icon placeholder: font metrics change its width.
+## iPad keeps only Gallery and Settings in the topbar. The Effects menu stays
+## owned by MenuBar for shortcuts/extensions and is opened from the timeline.
 func _set_ipad_topbar_icons(ipad_editor: bool) -> void:
 	if not is_instance_valid(menu_bar) or not is_instance_valid(return_home_button):
 		return
@@ -321,11 +308,6 @@ func _set_ipad_topbar_icons(ipad_editor: bool) -> void:
 			TOPBAR_ICON_BUTTON_SIZE if ipad_editor else Vector2.ZERO
 		)
 	menu_bar.custom_minimum_size = Vector2.ZERO
-	if ipad_editor:
-		_ensure_effects_icon_button()
-	if is_instance_valid(_effects_icon_button):
-		_effects_icon_button.visible = ipad_editor
-		_effects_icon_button.tooltip_text = tr("Effects")
 	_refresh_stage2_topbar()
 
 
@@ -339,7 +321,7 @@ func _refresh_stage2_topbar() -> void:
 	if mode == Tokens.LEGACY:
 		custom_minimum_size.y = 0.0
 		remove_theme_stylebox_override(&"panel")
-		for button in [return_home_button, settings_button, _effects_icon_button]:
+		for button in [return_home_button, settings_button]:
 			Chrome.clear_button(button)
 		if ipad_editor:
 			return_home_button.text = ""
@@ -351,14 +333,10 @@ func _refresh_stage2_topbar() -> void:
 				settings_button.icon = SETTINGS_TOPBAR_ICON
 				settings_button.flat = true
 				settings_button.custom_minimum_size = TOPBAR_ICON_BUTTON_SIZE
-			if is_instance_valid(_effects_icon_button):
-				_effects_icon_button.icon = EFFECTS_TOPBAR_ICON
-				_effects_icon_button.flat = true
-				_effects_icon_button.custom_minimum_size = TOPBAR_ICON_BUTTON_SIZE
 		return
 	custom_minimum_size.y = 48.0
 	add_theme_stylebox_override(&"panel", Chrome.make_topbar_style(mode))
-	for button in [return_home_button, settings_button, _effects_icon_button]:
+	for button in [return_home_button, settings_button]:
 		if not is_instance_valid(button):
 			continue
 		Chrome.style_button_variant(button, mode, &"secondary", true)
@@ -374,35 +352,27 @@ func _refresh_stage2_topbar() -> void:
 	return_home_button.custom_minimum_size = Vector2(36, 36)
 	if is_instance_valid(settings_button):
 		settings_button.icon = Icons.icon_1x(&"settings")
-	if is_instance_valid(_effects_icon_button):
-		_effects_icon_button.icon = Icons.icon_1x(&"effects")
 
 
-func _ensure_effects_icon_button() -> void:
-	if is_instance_valid(_effects_icon_button):
+func popup_effects_menu(anchor_control: Control) -> void:
+	if not is_instance_valid(effects_menu):
 		return
-	var row := return_home_button.get_parent() as HBoxContainer
-	if row == null:
+	_sync_effects_auto_outline_item()
+	if not is_instance_valid(anchor_control):
+		effects_menu.popup_centered_clamped()
 		return
-	_effects_icon_button = Button.new()
-	_effects_icon_button.name = &"EffectsIconButton"
-	_effects_icon_button.custom_minimum_size = TOPBAR_ICON_BUTTON_SIZE
-	_effects_icon_button.focus_mode = Control.FOCUS_NONE
-	_effects_icon_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_effects_icon_button.flat = true
-	_effects_icon_button.icon = EFFECTS_TOPBAR_ICON
-	_effects_icon_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_effects_icon_button.tooltip_text = tr("Effects")
-	_effects_icon_button.pressed.connect(_on_effects_icon_button_pressed)
-	row.add_child(_effects_icon_button)
-
-
-func _on_effects_icon_button_pressed() -> void:
-	if not is_instance_valid(_effects_icon_button) or not is_instance_valid(effects_menu):
-		return
-	var popup_position := _effects_icon_button.global_position
-	popup_position.y += _effects_icon_button.size.y
-	effects_menu.popup_on_parent(Rect2i(Vector2i(popup_position), Vector2i.ONE))
+	effects_menu.reset_size()
+	var min_size := effects_menu.get_contents_minimum_size()
+	var desired := Vector2i(
+		maxi(effects_menu.size.x, ceili(min_size.x)),
+		maxi(effects_menu.size.y, ceili(min_size.y)),
+	)
+	var safe_bounds := TimelineHeaderControls.resolve_control_safe_bounds(anchor_control)
+	var clamped := TimelineHeaderControls.clamp_anchored_popup_rect(
+		anchor_control.get_global_rect(), desired, safe_bounds, false
+	)
+	effects_menu.popup_on_parent(Rect2i(clamped.position, Vector2i.ONE))
+	effects_menu.position = clamped.position
 
 
 func _new_ipad_submenu(parent: PopupMenu, title: String) -> PopupMenu:
@@ -618,6 +588,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED:
 		if is_node_ready():
 			_apply_ipad_topbar_visibility()
+			_sync_effects_auto_outline_item()
 		if Global.current_project != null:
 			_update_file_menu_buttons(Global.current_project)
 
@@ -661,9 +632,7 @@ func _arrange_topbar_menu_buttons() -> void:
 	if _is_ipad_editor() and is_instance_valid(settings_button):
 		row.move_child(return_home_button, 0)
 		row.move_child(settings_button, 1)
-		if is_instance_valid(_effects_icon_button):
-			row.move_child(_effects_icon_button, 2)
-		row.move_child(menu_bar, 3)
+		row.move_child(menu_bar, 2)
 		return
 	if (
 		Global.collapse_main_menu
@@ -791,17 +760,22 @@ func _on_project_about_to_switch() -> void:
 	var project := Global.current_project
 	if project.selection_changed.is_connected(_on_project_selection_changed):
 		project.selection_changed.disconnect(_on_project_selection_changed)
+	if project.auto_outline_changed.is_connected(_sync_effects_auto_outline_item):
+		project.auto_outline_changed.disconnect(_sync_effects_auto_outline_item)
 
 
 func _on_project_switched() -> void:
 	var project := Global.current_project
 	if not project.selection_changed.is_connected(_on_project_selection_changed):
 		project.selection_changed.connect(_on_project_selection_changed)
+	if not project.auto_outline_changed.is_connected(_sync_effects_auto_outline_item):
+		project.auto_outline_changed.connect(_sync_effects_auto_outline_item)
 	_on_project_selection_changed()
 	_update_file_menu_buttons(project)
 	for j in Tiles.MODE.values():
 		tile_mode_submenu.set_item_checked(j, j == project.tiles.mode)
 	_check_color_mode_submenu_item(project)
+	_sync_effects_auto_outline_item()
 
 
 func _on_project_selection_changed() -> void:
@@ -1127,6 +1101,16 @@ func _setup_color_mode_submenu(item: String) -> void:
 func _setup_effects_menu() -> void:
 	_set_menu_shortcut(&"reapply_last_effect", effects_menu, 0, "Re-apply last effect")
 	effects_menu.set_item_disabled(0, true)
+	effects_menu.add_separator()
+	effects_menu.add_check_item(tr("Auto Outline"), EFFECTS_AUTO_OUTLINE_ID)
+	if not effects_menu.about_to_popup.is_connected(_sync_effects_auto_outline_item):
+		effects_menu.about_to_popup.connect(_sync_effects_auto_outline_item)
+	if is_instance_valid(Global.current_project):
+		if not Global.current_project.auto_outline_changed.is_connected(
+			_sync_effects_auto_outline_item
+		):
+			Global.current_project.auto_outline_changed.connect(_sync_effects_auto_outline_item)
+	_sync_effects_auto_outline_item()
 	_set_menu_shortcut(&"offset_image", effects_transform_submenu, 0, "Offset & Scale Image")
 	_set_menu_shortcut(&"mirror_image", effects_transform_submenu, 1, "Mirror Image")
 	_set_menu_shortcut(&"rotate_image", effects_transform_submenu, 2, "Rotate Image")
@@ -1762,11 +1746,27 @@ func project_menu_id_pressed(id: int) -> void:
 			_handle_metadata(id, project_menu)
 
 
+func _sync_effects_auto_outline_item() -> void:
+	if not is_instance_valid(effects_menu):
+		return
+	var idx := effects_menu.get_item_index(EFFECTS_AUTO_OUTLINE_ID)
+	if idx < 0:
+		return
+	var project := Global.current_project
+	var has_project := is_instance_valid(project)
+	effects_menu.set_item_text(idx, tr("Auto Outline"))
+	effects_menu.set_item_disabled(idx, not has_project)
+	effects_menu.set_item_checked(idx, has_project and project.auto_outline_enabled)
+
+
 func effects_menu_id_pressed(id: int) -> void:
 	if id == 0:  # Re-apply
 		if is_instance_valid(last_applied_effect):
 			if last_applied_effect.has_signal("confirmed"):
 				last_applied_effect.confirmed.emit()
+	elif id == EFFECTS_AUTO_OUTLINE_ID:
+		auto_outline_dialog.popup()
+		return
 	_handle_metadata(id, effects_menu)
 
 

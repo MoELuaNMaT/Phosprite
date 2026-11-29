@@ -70,3 +70,74 @@ func test_new_pixel_layer_inherits_project_outline_and_switching_layers_keeps_st
 	project.set_auto_outline_settings(old_color, old_width, old_diagonals)
 	project.auto_outline_enabled = old_enabled
 	project.has_changed = old_changed
+
+
+func test_effects_menu_auto_outline_dialog_and_timeline_button_end_to_end() -> void:
+	var project := Global.current_project
+	var top := Global.top_menu_container
+	var timeline := Global.animation_timeline
+	check_true(is_instance_valid(project), "active project exists")
+	check_true(is_instance_valid(top), "TopMenuContainer exists")
+	check_true(is_instance_valid(timeline), "AnimationTimeline exists")
+	if not is_instance_valid(project) or not is_instance_valid(top):
+		return
+
+	var anim_fx := (
+		timeline.get_node_or_null(
+			(
+				"TimelineContainer/TimelineButtons/LayerTools/MarginContainer/"
+				+ "LayerSettingsContainer/LayerButtons/EffectsIconButton"
+			)
+		)
+		as Button
+	)
+	check_true(anim_fx != null, "AnimationTimeline LayerButtons exposes EffectsIconButton")
+	var strip := timeline.get_node_or_null("%SingleFrameLayerStrip") as Control
+	var strip_fx := (
+		strip.get_node_or_null("%EffectsIconButton") as Button if strip != null else null
+	)
+	check_true(strip_fx != null, "SingleFrameLayerStrip exposes EffectsIconButton next to Normal")
+
+	var old_enabled := project.auto_outline_enabled
+	var old_color := project.auto_outline_color
+	var old_width := project.auto_outline_width
+	var old_diag := project.auto_outline_diagonals
+	var old_changed := project.has_changed
+	project.auto_outline_enabled = false
+
+	var effects_menu := top.effects_menu as PopupMenu
+	var outline_id: int = top.EFFECTS_AUTO_OUTLINE_ID
+	var item_idx := effects_menu.get_item_index(outline_id)
+	check_true(item_idx >= 0, "Auto Outline item is registered in Effects menu")
+	check_true(not effects_menu.is_item_checked(item_idx), "Effects checkmark starts unchecked")
+
+	top.effects_menu_id_pressed(outline_id)
+	await tree.process_frame
+	var dlg := top.auto_outline_dialog.node as AcceptDialog
+	check_true(dlg != null and dlg.visible, "selecting Auto Outline in Effects opens dialog")
+	if dlg != null:
+		var toggle := dlg.get_node("%AutoOutline") as CheckBox
+		dlg.call("_on_auto_outline_toggled", true)
+		check_true(project.auto_outline_enabled, "dialog enables project Auto Outline")
+		check_true(
+			effects_menu.is_item_checked(item_idx),
+			"Effects menu checkmark tracks enabled project Auto Outline",
+		)
+		project.undo_redo.undo()
+		check_true(not project.auto_outline_enabled, "undo disables project Auto Outline")
+		check_true(not toggle.button_pressed, "dialog checkbox updates after undo")
+		check_true(
+			not effects_menu.is_item_checked(item_idx),
+			"Effects menu checkmark updates after undo",
+		)
+		dlg.call("_on_auto_outline_color_changed", Color(0.2, 0.8, 0.4, 1.0))
+		dlg.call("_on_auto_outline_width_changed", 3.0)
+		dlg.call("_on_auto_outline_shape_selected", 1)
+		check_eq(project.auto_outline_width, 3, "dialog updates project outline width")
+		check_true(project.auto_outline_diagonals, "dialog updates 8-way neighbor mode")
+		dlg.hide()
+		await tree.process_frame
+
+	project.set_auto_outline_settings(old_color, old_width, old_diag)
+	project.auto_outline_enabled = old_enabled
+	project.has_changed = old_changed

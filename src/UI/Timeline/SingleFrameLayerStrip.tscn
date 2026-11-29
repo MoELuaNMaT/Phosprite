@@ -1,9 +1,11 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://src/UI/Timeline/SingleFrameLayerStrip.gd" id="1_script"]
 [ext_resource type="Texture2D" path="res://assets/graphics/layers/new.png" id="2_new"]
 [ext_resource type="PackedScene" path="res://src/UI/Nodes/Sliders/ValueSlider.tscn" id="3_value_slider"]
 [ext_resource type="Texture2D" path="res://assets/graphics/layers/layer_visible.png" id="4_eye"]
+[ext_resource type="Texture2D" path="res://assets/graphics/ui/tabler/wand.svg" id="5_fx_icon"]
+[ext_resource type="Script" path="res://src/UI/Timeline/TimelineEffectsButton.gd" id="6_fx_btn"]
 
 [node name="SingleFrameLayerStrip" type="PanelContainer"]
 size_flags_horizontal = 3
@@ -28,7 +30,7 @@ theme_override_constants/separation = 8
 
 [node name="LayerSettingsPanel" type="PanelContainer" parent="MarginContainer/SingleFrameBody"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(180, 126)
+custom_minimum_size = Vector2(204, 126)
 layout_mode = 2
 size_flags_horizontal = 0
 size_flags_vertical = 0
@@ -96,7 +98,11 @@ allow_text_input = false
 show_drag_arrows = true
 show_arrows = false
 
-[node name="LayerStyle" type="OptionButton" parent="MarginContainer/SingleFrameBody/LayerSettingsPanel/MarginContainer/SettingsColumn"]
+[node name="LayerStyleRow" type="HBoxContainer" parent="MarginContainer/SingleFrameBody/LayerSettingsPanel/MarginContainer/SettingsColumn"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="LayerStyle" type="OptionButton" parent="MarginContainer/SingleFrameBody/LayerSettingsPanel/MarginContainer/SettingsColumn/LayerStyleRow"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
@@ -104,6 +110,36 @@ size_flags_horizontal = 3
 focus_mode = 0
 mouse_default_cursor_shape = 2
 tooltip_text = "Layer blend mode"
+clip_text = true
+
+[node name="EffectsIconButton" type="Button" parent="MarginContainer/SingleFrameBody/LayerSettingsPanel/MarginContainer/SettingsColumn/LayerStyleRow" groups=["UIButtons"]]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(40, 40)
+layout_mode = 2
+size_flags_horizontal = 0
+size_flags_vertical = 4
+tooltip_text = "Effects"
+focus_mode = 0
+mouse_default_cursor_shape = 2
+script = ExtResource("6_fx_btn")
+
+[node name="TextureRect" type="TextureRect" parent="MarginContainer/SingleFrameBody/LayerSettingsPanel/MarginContainer/SettingsColumn/LayerStyleRow/EffectsIconButton"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -10.0
+offset_top = -10.0
+offset_right = 10.0
+offset_bottom = 10.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("5_fx_icon")
+expand_mode = 1
+stretch_mode = 5
 
 [node name="LayerScroll" type="ScrollContainer" parent="MarginContainer/SingleFrameBody"]
 unique_name_in_owner = true

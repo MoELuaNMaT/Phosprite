@@ -54,6 +54,7 @@ var _reorder_preview: Control = null
 @onready var layer_visibility_button := %OpacityEye as Button
 @onready var layer_visibility_icon := %OpacityEyeIcon as TextureRect
 @onready var layer_style_button := %LayerStyle as OptionButton
+@onready var effects_button := get_node_or_null("%EffectsIconButton") as Button
 @onready var layer_content := %LayerContent as Control
 @onready var group_bracket_lane := %GroupBracketLane as Control
 @onready var layer_row := %LayerRow as HBoxContainer
@@ -103,6 +104,28 @@ func _refresh_stage4_visuals() -> void:
 	Stage4.style_option(layer_style_button, mode)
 	Stage4.style_button(layer_visibility_button, mode)
 	Stage4.style_button(add_layer_button, mode)
+	if is_instance_valid(effects_button):
+		Stage4.style_button(effects_button, mode)
+		var fx_icon := effects_button.get_node_or_null(^"TextureRect") as TextureRect
+		if fx_icon != null:
+			if mode != PhospriteTokens.LEGACY:
+				if not fx_icon.has_meta(&"phosprite_legacy_strip_fx"):
+					fx_icon.set_meta(&"phosprite_legacy_strip_fx", fx_icon.texture)
+					fx_icon.set_meta(&"phosprite_legacy_strip_fx_mod", fx_icon.modulate)
+				var q_fx := QIcons.standard_icon_1x(&"effects")
+				if q_fx != null:
+					fx_icon.set_meta(&"phosprite_q_icon_active", true)
+					fx_icon.texture = q_fx
+					fx_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+					fx_icon.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+					fx_icon.modulate = Stage4.icon_tint_for_button(mode, effects_button)
+					fx_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			elif fx_icon.has_meta(&"phosprite_legacy_strip_fx"):
+				fx_icon.texture = fx_icon.get_meta(&"phosprite_legacy_strip_fx") as Texture2D
+				fx_icon.modulate = fx_icon.get_meta(&"phosprite_legacy_strip_fx_mod") as Color
+				fx_icon.remove_meta(&"phosprite_legacy_strip_fx")
+				fx_icon.remove_meta(&"phosprite_legacy_strip_fx_mod")
+				fx_icon.remove_meta(&"phosprite_q_icon_active")
 	var add_icon := add_layer_button.get_node_or_null(^"TextureRect") as TextureRect
 	if add_icon != null:
 		if mode != PhospriteTokens.LEGACY:

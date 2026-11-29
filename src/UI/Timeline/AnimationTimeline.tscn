@@ -32,6 +32,8 @@
 [ext_resource type="Texture2D" uid="uid://dinubfua8gqhw" path="res://assets/graphics/timeline/expandable.png" id="30"]
 [ext_resource type="Texture2D" uid="uid://fbwld5ofmocm" path="res://assets/graphics/timeline/loop.png" id="31"]
 [ext_resource type="PackedScene" path="res://src/UI/Timeline/SingleFrameLayerStrip.tscn" id="32_single"]
+[ext_resource type="Texture2D" path="res://assets/graphics/ui/tabler/wand.svg" id="33_fx_icon"]
+[ext_resource type="Script" path="res://src/UI/Timeline/TimelineEffectsButton.gd" id="34_fx_btn"]
 
 [sub_resource type="InputEventAction" id="InputEventAction_r3l7p"]
 action = &"new_layer"
@@ -400,6 +402,34 @@ size_flags_horizontal = 0
 size_flags_vertical = 0
 texture = ExtResource("9_yphnd")
 stretch_mode = 3
+
+[node name="EffectsIconButton" type="Button" parent="TimelineContainer/TimelineButtons/LayerTools/MarginContainer/LayerSettingsContainer/LayerButtons" groups=["UIButtons"]]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(24, 24)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Effects"
+focus_mode = 0
+mouse_default_cursor_shape = 2
+script = ExtResource("34_fx_btn")
+
+[node name="TextureRect" type="TextureRect" parent="TimelineContainer/TimelineButtons/LayerTools/MarginContainer/LayerSettingsContainer/LayerButtons/EffectsIconButton"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -10.0
+offset_top = -10.0
+offset_right = 10.0
+offset_bottom = 10.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("33_fx_icon")
+expand_mode = 1
+stretch_mode = 5
 
 [node name="KeyframeTimelineButton" type="Button" parent="TimelineContainer/TimelineButtons/LayerTools/MarginContainer/LayerSettingsContainer/LayerButtons" unique_id=1561368505 groups=["UIButtons"]]
 unique_name_in_owner = true

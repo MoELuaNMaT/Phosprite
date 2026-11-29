@@ -18,7 +18,7 @@ const LAYER_BUTTONS_PATH := (
 	"TimelineContainer/TimelineButtons/LayerTools/MarginContainer/"
 	+ "LayerSettingsContainer/LayerButtons"
 )
-const IOS_BLEND_MODE_WIDTH := 148.0
+const IOS_BLEND_MODE_WIDTH := 124.0
 const IOS_LAYER_MENU_WIDTH := 40.0
 const GROUP_LAYER_ICON := preload("res://assets/graphics/layers/group_new.png")
 
@@ -30,6 +30,7 @@ var _remove_layer_button: Button
 var _layer_type_menu: MenuButton
 var _group_layer_button: Button
 var _blend_modes: OptionButton
+var _effects_button: Button
 var _frame_buttons: HBoxContainer
 var _playback_buttons: HBoxContainer
 var _loop_buttons: HBoxContainer
@@ -114,6 +115,7 @@ func _install_ios_timeline_toolbar() -> void:
 	if is_instance_valid(_layer_buttons):
 		_pixel_layer_button = _layer_buttons.get_node_or_null("AddLayer") as Button
 		_remove_layer_button = _layer_buttons.get_node_or_null("RemoveLayer") as Button
+		_effects_button = _layer_buttons.get_node_or_null("EffectsIconButton") as Button
 	_layer_type_menu = _timeline.get("add_layer_list") as MenuButton
 	_blend_modes = _timeline.get("blend_modes_button") as OptionButton
 	_frame_buttons = _timeline.get_node_or_null(FRAME_BUTTONS_PATH) as HBoxContainer
@@ -253,8 +255,14 @@ func _configure_compact_layer_toolbar() -> void:
 	_blend_modes.reparent(_layer_buttons)
 	_layer_buttons.move_child(_blend_modes, _remove_layer_button.get_index() + 1)
 	_blend_modes.custom_minimum_size = Vector2(IOS_BLEND_MODE_WIDTH, IOS_TOUCH_TARGET_PX)
+	_blend_modes.clip_text = true
 	_blend_modes.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_blend_modes.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if is_instance_valid(_effects_button):
+		_effects_button.custom_minimum_size = Vector2(IOS_TOUCH_TARGET_PX, IOS_TOUCH_TARGET_PX)
+		_effects_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_effects_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_layer_buttons.move_child(_effects_button, _blend_modes.get_index() + 1)
 	_animation_buttons.add_theme_constant_override("separation", IOS_TOOLBAR_SEPARATION)
 
 

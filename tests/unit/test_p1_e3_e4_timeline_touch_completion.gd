@@ -159,6 +159,16 @@ func test_ios_timeline_toolbar_places_blend_modes_after_remove_layer() -> void:
 		"Vector2(IOS_BLEND_MODE_WIDTH, IOS_TOUCH_TARGET_PX)",
 		"BlendModes height matches one finger-sized toolbar row",
 	)
+	check_has(
+		src,
+		'_effects_button = _layer_buttons.get_node_or_null("EffectsIconButton") as Button',
+		"iPad layer toolbar binds EffectsIconButton",
+	)
+	check_has(
+		src,
+		"_layer_buttons.move_child(_effects_button, _blend_modes.get_index() + 1)",
+		"EffectsIconButton sits immediately to the right of Normal (between Normal and Keyframe)",
+	)
 
 
 func test_empty_ios_tag_lane_collapses_and_restores_with_tags() -> void:

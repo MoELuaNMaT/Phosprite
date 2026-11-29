@@ -23,6 +23,7 @@ SCENE_FILES = (
     "src/UI/GlobalToolOptions/GlobalToolOptions.tscn",
     "src/Tools/DesignTools/Pencil.tscn",
     "src/UI/Timeline/SingleFrameLayerStrip.tscn",
+    "src/UI/Dialogs/ImageEffects/AutoOutlineDialog.tscn",
 )
 SCRIPT_FILES = (
     "src/UI/TopMenuContainer/TopMenuContainer.gd",
@@ -35,6 +36,8 @@ SCRIPT_FILES = (
     "src/UI/Timeline/CelButton.gd",
     "src/UI/Timeline/TimelinePanelTouchManager.gd",
     "src/UI/Workspace/WorkspaceWindowMenuBridge.gd",
+    "src/UI/Dialogs/ImageEffects/AutoOutlineDialog.gd",
+    "src/UI/Timeline/TimelineEffectsButton.gd",
 )
 UNTRANSLATED_BY_DESIGN = {
     "Phosprite", "px", "RGBA", "RGBA8", "RGB", "FPS", "UI%d",

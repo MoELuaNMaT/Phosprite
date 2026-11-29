@@ -2,10 +2,12 @@ extends "res://tests/test_base.gd"
 
 const TOP_MENU := preload("res://src/UI/TopMenuContainer/TopMenuContainer.gd")
 const PREVIEW_SCENE := preload("res://src/UI/CanvasPreviewContainer/CanvasPreviewContainer.tscn")
+const TIMELINE_SCENE := "res://src/UI/Timeline/AnimationTimeline.tscn"
+const SINGLE_FRAME_SCENE := "res://src/UI/Timeline/SingleFrameLayerStrip.tscn"
 const ICON_ROOT := "res://assets/graphics/ui/tabler/"
 
 
-func test_ipad_topbar_uses_equal_size_buttons_and_original_effects_menu() -> void:
+func test_ipad_topbar_uses_equal_size_buttons_and_timeline_hosts_effects_button() -> void:
 	var menu := TOP_MENU.new()
 	var row := HBoxContainer.new()
 	var home := Button.new()
@@ -24,30 +26,37 @@ func test_ipad_topbar_uses_equal_size_buttons_and_original_effects_menu() -> voi
 	menu.set("effects_menu", effects)
 
 	menu._set_ipad_topbar_icons(true)
-	var fx := row.get_node_or_null("EffectsIconButton") as Button
-	check_true(is_instance_valid(fx), "Effects uses a real button")
+	check_true(
+		row.get_node_or_null("EffectsIconButton") == null,
+		"iPad topbar no longer creates EffectsIconButton",
+	)
 	check_eq(row.get_theme_constant("separation"), 4, "all topbar gaps are equal")
-	for button in [home, settings, fx]:
-		if not is_instance_valid(button):
-			continue
+	for button in [home, settings]:
 		check_eq(button.text, "", "topbar button has no visible text")
 		check_eq(button.custom_minimum_size, Vector2(32, 32), "topbar target is 32 square")
 		check_true(button.icon != null, "topbar icon exists")
 	check_eq(bar.get_menu_count(), 1, "the original MenuBar still owns Effects")
 	check_eq(bar.get_menu_popup(0), effects, "FX has no duplicate popup")
-	if is_instance_valid(fx):
-		check_true(
-			fx.pressed.is_connected(Callable(menu, "_on_effects_icon_button_pressed")),
-			"FX button opens the original Effects popup",
-		)
+	check_true(menu.has_method(&"popup_effects_menu"), "TopMenuContainer exposes timeline FX popup")
 
 	menu._set_ipad_topbar_icons(false)
 	check_true(not row.has_theme_constant_override("separation"), "desktop spacing is restored")
 	check_true(home.icon == null, "desktop Projects restores its text mode")
 	check_true(settings.icon == null, "desktop Settings restores its text mode")
-	if is_instance_valid(fx):
-		check_true(not fx.visible, "FX icon button hides outside iPad editor")
 	menu.free()
+
+	var timeline_tscn := FileAccess.get_file_as_string(TIMELINE_SCENE)
+	var fx_pos := timeline_tscn.find('[node name="EffectsIconButton"')
+	var kf_pos := timeline_tscn.find('[node name="KeyframeTimelineButton"')
+	check_true(fx_pos > 0 and kf_pos > fx_pos, "EffectsIconButton precedes KeyframeTimelineButton")
+
+	var strip_tscn := FileAccess.get_file_as_string(SINGLE_FRAME_SCENE)
+	var style_pos := strip_tscn.find('[node name="LayerStyle"')
+	var strip_fx_pos := strip_tscn.find('[node name="EffectsIconButton"')
+	check_true(
+		style_pos > 0 and strip_fx_pos > style_pos,
+		"SingleFrameLayerStrip places EffectsIconButton to the right of LayerStyle (Normal)",
+	)
 
 
 func test_preview_buttons_keep_icon_and_short_label_in_same_control() -> void:
