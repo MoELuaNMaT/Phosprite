@@ -18,6 +18,7 @@ const EditorEntryTrace := preload("res://src/AppShell/EditorEntryTrace.gd")
 
 const MODE_TRANSITION_DURATION := 0.16
 const MODE_TRANSITION_OFFSET := 10.0
+const MODE_TRANSITION_START_ALPHA := 0.72
 
 var managed_mode := false
 var mode := Mode.EDITOR
@@ -701,7 +702,7 @@ func _set_mode(next_mode: Mode, animate := true) -> void:
 
 	var target: Control = editor_root if mode == Mode.EDITOR else gallery_root
 	if animate and is_instance_valid(target):
-		target.modulate = Color(1.0, 1.0, 1.0, 0.0)
+		target.modulate = Color(1.0, 1.0, 1.0, MODE_TRANSITION_START_ALPHA)
 		var base_position := (
 			_editor_base_position if mode == Mode.EDITOR else _gallery_base_position
 		)

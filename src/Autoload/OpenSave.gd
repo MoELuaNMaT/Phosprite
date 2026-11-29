@@ -15,6 +15,7 @@ const ProjectIdentityScript := preload("res://src/ProjectLibrary/ProjectIdentity
 const ProjectLibraryScript := preload("res://src/ProjectLibrary/ProjectLibrary.gd")
 const ProjectRecoveryStore := preload("res://src/ProjectLibrary/ProjectRecoveryStore.gd")
 const StoragePolicy := preload("res://src/PlatformServices/StoragePolicy.gd")
+const MAX_CACHED_SAVE_PREVIEWS := 8
 
 var current_session_backup := ""
 var had_backups_on_startup := false
@@ -29,6 +30,10 @@ var custom_importer_scenes := {}  ## Contains ids keys and import option preload
 
 # custom open callbacks for extensions, with file extension as key and callback function as value
 var custom_open_callbacks: Dictionary = {}
+var _save_revision_counter := 0
+var _pending_project_previews: Dictionary = {}
+var _saved_preview_cache: Dictionary = {}
+var _saved_preview_order: Array[String] = []
 
 
 func _ready() -> void:
@@ -568,6 +573,10 @@ func save_pxo_file(
 				tr("File failed to save. Error code %s (%s)") % [err, error_string(err)]
 			)
 		return false
+	var default_zip_level := (
+		ZIPPacker.COMPRESSION_FAST if autosave else ZIPPacker.COMPRESSION_DEFAULT
+	)
+	zip_packer.compression_level = default_zip_level
 	zip_packer.start_file("data.json")
 	zip_packer.write_file(to_save.to_utf8_buffer())
 	zip_packer.close_file()
@@ -579,6 +588,7 @@ func save_pxo_file(
 	zip_packer.write_file(JSON.stringify(gallery_data).to_utf8_buffer())
 	zip_packer.close_file()
 
+	zip_packer.compression_level = ZIPPacker.COMPRESSION_NONE
 	zip_packer.start_file("mimetype")
 	zip_packer.write_file("application/x-pixelorama".to_utf8_buffer())
 	zip_packer.close_file()
@@ -600,9 +610,11 @@ func save_pxo_file(
 	var scaled_preview := Image.new()
 	scaled_preview.copy_from(preview)
 	scaled_preview.resize(new_width, new_height, Image.INTERPOLATE_NEAREST)
+	_remember_pending_preview(project, scaled_preview)
 	zip_packer.start_file("preview.png")
 	zip_packer.write_file(scaled_preview.save_png_to_buffer())
 	zip_packer.close_file()
+	zip_packer.compression_level = default_zip_level
 
 	var frame_index := 1
 	for frame in project.frames:
@@ -622,11 +634,12 @@ func save_pxo_file(
 				zip_packer.start_file("image_data/frames/%s/layer_%s" % [frame_index, cel_index])
 				zip_packer.write_file(cel_image.get_data())
 				zip_packer.close_file()
-				zip_packer.start_file(
-					"image_data/frames/%s/indices_layer_%s" % [frame_index, cel_index]
-				)
-				zip_packer.write_file(cel_image.indices_image.get_data())
-				zip_packer.close_file()
+				if project.is_indexed() and is_instance_valid(cel_image.indices_image):
+					zip_packer.start_file(
+						"image_data/frames/%s/indices_layer_%s" % [frame_index, cel_index]
+					)
+					zip_packer.write_file(cel_image.indices_image.get_data())
+					zip_packer.close_file()
 			cel_index += 1
 		frame_index += 1
 	var brush_index := 0
@@ -718,6 +731,7 @@ func finalize_project_save(
 ) -> void:
 	var first_managed_path := project.save_path.is_empty()
 	project.save_path = path
+	_commit_saved_preview(path, project)
 	if clear_dirty and project.has_changed:
 		project.has_changed = false
 	if announce_save:
@@ -726,11 +740,16 @@ func finalize_project_save(
 		get_window().title = (
 			project.name + " - " + Global.PRODUCT_NAME + " " + Global.current_version
 		)
-	Global.config_cache.set_value("data", "current_dir", path.get_base_dir())
-	Global.config_cache.set_value("data", "last_project_path", path)
-	Global.config_cache.save(Global.CONFIG_PATH)
+	var next_dir := path.get_base_dir()
+	var config_changed := (
+		str(Global.config_cache.get_value("data", "current_dir", "")) != next_dir
+		or str(Global.config_cache.get_value("data", "last_project_path", "")) != path
+	)
+	if config_changed:
+		Global.config_cache.set_value("data", "current_dir", next_dir)
+		Global.config_cache.set_value("data", "last_project_path", path)
 	if project.export_directory_path.is_empty():
-		project.export_directory_path = path.get_base_dir()
+		project.export_directory_path = next_dir
 	if project == Global.current_project and is_instance_valid(Global.top_menu_container):
 		Global.top_menu_container.file_menu.set_item_text(
 			Global.FileMenu.SAVE, tr("Save") + " %s" % path.uri_decode().get_file()
@@ -743,6 +762,8 @@ func finalize_project_save(
 		save_project_to_recent_list(path)
 	elif first_managed_path:
 		save_project_to_recent_list(path)
+	if config_changed or announce_save or first_managed_path:
+		Global.config_cache.save(Global.CONFIG_PATH)
 
 
 func open_image_as_new_tab(path: String, image: Image) -> void:
@@ -1567,3 +1588,81 @@ func persist_file_read_write_permissions(path: String) -> void:
 		var android_runtime: Object = Engine.get_singleton(&"AndroidRuntime")
 		if is_instance_valid(android_runtime):
 			android_runtime.updatePersistableUriPermission(path, true)
+
+
+func get_save_revision(path: String, modified_time := -1, file_size := -2) -> int:
+	var norm_path := _normalized_save_path(path)
+	if norm_path.is_empty() or not _saved_preview_cache.has(norm_path):
+		return 0
+	var record := _saved_preview_cache[norm_path] as Dictionary
+	if modified_time >= 0 and int(record.get("modified_time", -1)) != modified_time:
+		invalidate_cached_preview(path)
+		return 0
+	if file_size >= 0 and int(record.get("file_size", -2)) != file_size:
+		invalidate_cached_preview(path)
+		return 0
+	return int(record.get("revision", 0))
+
+
+func get_cached_preview_if_fresh(path: String, modified_time: int, file_size: int) -> Image:
+	var norm_path := _normalized_save_path(path)
+	if norm_path.is_empty() or not _saved_preview_cache.has(norm_path):
+		return null
+	var record := _saved_preview_cache[norm_path] as Dictionary
+	if int(record.get("modified_time", -1)) != modified_time:
+		invalidate_cached_preview(path)
+		return null
+	if file_size >= 0 and int(record.get("file_size", -2)) != file_size:
+		invalidate_cached_preview(path)
+		return null
+	return record.get("image") as Image
+
+
+func invalidate_cached_preview(path: String) -> void:
+	var norm_path := _normalized_save_path(path)
+	if norm_path.is_empty():
+		return
+	_saved_preview_cache.erase(norm_path)
+	_saved_preview_order.erase(norm_path)
+
+
+func _remember_pending_preview(project: Project, preview_image: Image) -> void:
+	if project == null or preview_image == null or preview_image.is_empty():
+		return
+	if _pending_project_previews.size() >= MAX_CACHED_SAVE_PREVIEWS:
+		var oldest_key: Variant = _pending_project_previews.keys()[0]
+		_pending_project_previews.erase(oldest_key)
+	_pending_project_previews[project.get_instance_id()] = preview_image
+
+
+func _commit_saved_preview(path: String, project: Project) -> void:
+	var norm_path := _normalized_save_path(path)
+	if norm_path.is_empty():
+		return
+	var preview_image: Image = null
+	if project != null and _pending_project_previews.has(project.get_instance_id()):
+		preview_image = _pending_project_previews[project.get_instance_id()] as Image
+		_pending_project_previews.erase(project.get_instance_id())
+	_save_revision_counter += 1
+	var fsize := -1
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f != null:
+		fsize = f.get_length()
+		f.close()
+	_saved_preview_cache[norm_path] = {
+		"revision": _save_revision_counter,
+		"image": preview_image,
+		"modified_time": FileAccess.get_modified_time(path),
+		"file_size": fsize,
+	}
+	_saved_preview_order.erase(norm_path)
+	_saved_preview_order.append(norm_path)
+	while _saved_preview_order.size() > MAX_CACHED_SAVE_PREVIEWS:
+		var evicted: String = _saved_preview_order.pop_front()
+		_saved_preview_cache.erase(evicted)
+
+
+func _normalized_save_path(path: String) -> String:
+	if path.is_empty():
+		return ""
+	return ProjectSettings.globalize_path(path).replace("\\", "/").simplify_path()

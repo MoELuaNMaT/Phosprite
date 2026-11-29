@@ -73,6 +73,13 @@ func load_thumbnail(entry: ProjectLibraryEntry) -> Image:
 		return null
 	if entry.thumbnail != null:
 		return entry.thumbnail
+	if is_instance_valid(OpenSave):
+		var warm_preview := OpenSave.get_cached_preview_if_fresh(
+			entry.path, entry.modified_time, entry.file_size
+		)
+		if warm_preview != null:
+			entry.thumbnail = warm_preview
+			return warm_preview
 	var reader := ZIPReader.new()
 	if reader.open(entry.path) != OK:
 		return null
@@ -131,6 +138,9 @@ func rename_project(path: String, requested_name: String) -> Dictionary:
 	_sync_renamed_export_file_name(target_path, base_name)
 	_invalidate_cache_path(path)
 	_invalidate_cache_path(target_path)
+	if is_instance_valid(OpenSave):
+		OpenSave.invalidate_cached_preview(path)
+		OpenSave.invalidate_cached_preview(target_path)
 	return {"ok": true, "error": OK, "path": target_path, "name": base_name}
 
 
@@ -172,6 +182,8 @@ func delete_project(path: String, project_uuid := "") -> Error:
 	if error != OK:
 		return error
 	_invalidate_cache_path(path)
+	if is_instance_valid(OpenSave):
+		OpenSave.invalidate_cached_preview(path)
 	if ProjectIdentityScript.is_valid_uuid(project_uuid):
 		RecoveryStore.remove_staging(project_uuid)
 		RecoveryStore.discard(project_uuid, true)
@@ -191,6 +203,7 @@ func _read_entry_cached(path: String, include_thumbnail := true) -> ProjectLibra
 			last_scan_cache_hits += 1
 			var cached_entry := Entry.new(path)
 			cached_entry.modified_time = modified_time
+			cached_entry.file_size = file_size
 			cached_entry.health_state = (
 				int(cached.get("health_state", Entry.HealthState.CORRUPTED))
 				as ProjectLibraryEntry.HealthState
@@ -205,7 +218,7 @@ func _read_entry_cached(path: String, include_thumbnail := true) -> ProjectLibra
 			return cached_entry
 
 	last_scan_cache_misses += 1
-	var entry := _read_entry(path, include_thumbnail)
+	var entry := _read_entry(path, include_thumbnail, file_size)
 	_store_cache_entry(path, entry, file_size)
 	return entry
 
@@ -322,9 +335,12 @@ func _sync_renamed_export_file_name(path: String, new_name: String) -> bool:
 	return true
 
 
-func _read_entry(path: String, include_thumbnail := true) -> ProjectLibraryEntry:
+func _read_entry(
+	path: String, include_thumbnail := true, precomputed_size := -2
+) -> ProjectLibraryEntry:
 	var entry := Entry.new(path)
 	entry.modified_time = FileAccess.get_modified_time(path)
+	entry.file_size = precomputed_size if precomputed_size >= -1 else _get_file_size(path)
 
 	var reader := ZIPReader.new()
 	if reader.open(path) != OK:
@@ -424,7 +440,8 @@ func _repair_duplicate_uuids(entries: Array[ProjectLibraryEntry]) -> void:
 				continue
 			entry.uuid = replacement_uuid
 			entry.modified_time = FileAccess.get_modified_time(entry.path)
-			_store_cache_entry(entry.path, entry)
+			entry.file_size = _get_file_size(entry.path)
+			_store_cache_entry(entry.path, entry, entry.file_size)
 			reserved_uuids[replacement_uuid] = true
 
 

@@ -16,6 +16,7 @@ const STATUS_ERROR_COLOR := Color(1.0, 0.45, 0.42, 1.0)
 
 var entry: ProjectLibraryEntry
 var thumbnail_loaded := false
+var thumbnail_signature := ""
 var selected := false
 var multiselect_active := false
 var interaction_enabled := true
@@ -26,6 +27,9 @@ var _last_touch_msec := -1
 var _last_touch_position := Vector2.ZERO
 var _pixel_mode: StringName = Tokens.LEGACY
 var _display_title := ""
+var _cached_modified_unix := -999
+var _cached_modified_text := ""
+var _applied_selection_state: Dictionary = {}
 var _legacy_styles: Dictionary = {}
 var _legacy_colors: Dictionary = {}
 var _legacy_thumbnail_filter := CanvasItem.TEXTURE_FILTER_PARENT_NODE
@@ -69,12 +73,16 @@ func _ready() -> void:
 
 
 func set_display_title(value: String) -> void:
+	if _display_title == value and is_instance_valid(title_label) and title_label.text == value:
+		return
 	_display_title = value
 	if is_instance_valid(title_label):
 		title_label.text = value
 
 
 func set_multiselect_mode(enabled: bool) -> void:
+	if multiselect_active == enabled and _is_selection_style_current():
+		return
 	multiselect_active = enabled
 	_sync_stage2_selection()
 
@@ -129,7 +137,32 @@ func apply_stage2_theme(mode: StringName) -> void:
 			label.add_theme_stylebox_override(&"normal", _tight_label_style)
 		title_strip.add_theme_stylebox_override(&"panel", _empty_style)
 		selection_check.visible = false
+	_applied_selection_state.clear()
 	_sync_stage2_selection()
+
+
+func _is_selection_style_current() -> bool:
+	if not is_node_ready() or _applied_selection_state.is_empty():
+		return false
+	var unit := clampi(Global.pixel_ui_unit, 1, 3)
+	return (
+		_applied_selection_state.get("mode") == _pixel_mode
+		and int(_applied_selection_state.get("unit", -1)) == unit
+		and bool(_applied_selection_state.get("selected", not selected)) == selected
+		and (
+			bool(_applied_selection_state.get("multiselect", not multiselect_active))
+			== multiselect_active
+		)
+	)
+
+
+func _record_selection_style_state() -> void:
+	_applied_selection_state = {
+		"mode": _pixel_mode,
+		"unit": clampi(Global.pixel_ui_unit, 1, 3),
+		"selected": selected,
+		"multiselect": multiselect_active,
+	}
 
 
 func _sync_stage2_selection() -> void:
@@ -138,6 +171,7 @@ func _sync_stage2_selection() -> void:
 	if _pixel_mode == Tokens.LEGACY:
 		selection_check.visible = selected
 		selection_badge.visible = false
+		_record_selection_style_state()
 		return
 
 	# Keep outer card container visually transparent (no heavy tile/card shell) while retaining
@@ -201,10 +235,14 @@ func _sync_stage2_selection() -> void:
 		selection_badge_mark.add_theme_color_override(
 			&"font_color", Tokens.color(_pixel_mode, &"text_on_accent")
 		)
+	_record_selection_style_state()
 
 
 func _notification(what: int) -> void:
-	if what != NOTIFICATION_TRANSLATION_CHANGED or not is_node_ready() or entry == null:
+	if what != NOTIFICATION_TRANSLATION_CHANGED:
+		return
+	_cached_modified_unix = -999
+	if not is_node_ready() or entry == null:
 		return
 	if entry.health_state == Entry.HealthState.CORRUPTED:
 		_set_thumbnail_status(tr("Corrupted"), true)
@@ -218,6 +256,7 @@ func _notification(what: int) -> void:
 
 func bind(project_entry: ProjectLibraryEntry) -> void:
 	entry = project_entry
+	thumbnail_signature = ""
 	thumbnail_loaded = false
 	thumbnail_rect.texture = null
 	set_selected(false)
@@ -232,16 +271,55 @@ func bind(project_entry: ProjectLibraryEntry) -> void:
 	modified_label.text = _format_modified_time(entry.modified_time)
 
 
+## Updates metadata in-place and preserves the existing GPU thumbnail texture
+## whenever next_signature matches the already-loaded version. Returns true if
+## the card's thumbnail state is already up to date.
+func rebind_preserving_thumbnail(
+	project_entry: ProjectLibraryEntry, next_signature: String
+) -> bool:
+	entry = project_entry
+	var next_modified := _format_modified_time(entry.modified_time)
+	if modified_label.text != next_modified:
+		modified_label.text = next_modified
+	if entry.health_state == Entry.HealthState.CORRUPTED:
+		thumbnail_rect.texture = null
+		_set_thumbnail_status(tr("Corrupted"), true)
+		var corrupt_text := tr("Unreadable project")
+		if size_label.text != corrupt_text:
+			size_label.text = corrupt_text
+		thumbnail_loaded = true
+		thumbnail_signature = next_signature
+		return true
+	var next_size := "%d × %d px" % [entry.canvas_size.x, entry.canvas_size.y]
+	if size_label.text != next_size:
+		size_label.text = next_size
+	if thumbnail_loaded and thumbnail_signature == next_signature:
+		return true
+	thumbnail_signature = next_signature
+	thumbnail_loaded = false
+	thumbnail_rect.texture = null
+	_set_thumbnail_status(tr("Loading preview…"), false)
+	return false
+
+
 func set_card_width(card_width: float) -> void:
 	var width := maxf(card_width, 1.0)
 	if _pixel_mode == Tokens.LEGACY:
 		var legacy_thumb := maxf(width - 16.0, 1.0)
-		custom_minimum_size = Vector2(width, width + 54.0)
-		thumbnail_frame.custom_minimum_size = Vector2(legacy_thumb, legacy_thumb)
+		var legacy_min := Vector2(width, width + 54.0)
+		var legacy_thumb_min := Vector2(legacy_thumb, legacy_thumb)
+		if not custom_minimum_size.is_equal_approx(legacy_min):
+			custom_minimum_size = legacy_min
+		if not thumbnail_frame.custom_minimum_size.is_equal_approx(legacy_thumb_min):
+			thumbnail_frame.custom_minimum_size = legacy_thumb_min
 		return
 	# Clean grid item: 1:1 preview + 4px gap + tight title/size/time (~52px) = width + 58
-	custom_minimum_size = Vector2(width, width + 58.0)
-	thumbnail_frame.custom_minimum_size = Vector2(width, width)
+	var target_min := Vector2(width, width + 58.0)
+	var target_thumb_min := Vector2(width, width)
+	if not custom_minimum_size.is_equal_approx(target_min):
+		custom_minimum_size = target_min
+	if not thumbnail_frame.custom_minimum_size.is_equal_approx(target_thumb_min):
+		thumbnail_frame.custom_minimum_size = target_thumb_min
 
 
 func set_thumbnail(image: Image) -> void:
@@ -312,6 +390,12 @@ static func should_suppress_mouse_after_touch(
 
 
 func set_selected(value: bool) -> void:
+	if selected == value and _is_selection_style_current():
+		if is_instance_valid(selection_outline):
+			selection_outline.visible = value
+		if is_instance_valid(selection_check):
+			selection_check.visible = value and _pixel_mode == Tokens.LEGACY
+		return
 	selected = value
 	if is_instance_valid(selection_outline):
 		selection_outline.visible = value
@@ -419,10 +503,13 @@ func _set_thumbnail_status(message: String, is_error: bool) -> void:
 func _format_modified_time(unix_time: int) -> String:
 	if unix_time <= 0:
 		return tr("Unknown date")
+	if unix_time == _cached_modified_unix and not _cached_modified_text.is_empty():
+		return _cached_modified_text
 	var time_zone := Time.get_time_zone_from_system()
 	var local_unix_time := unix_time + int(time_zone.get("bias", 0)) * 60
 	var value := Time.get_datetime_dict_from_unix_time(local_unix_time)
-	return (
+	_cached_modified_unix = unix_time
+	_cached_modified_text = (
 		"%04d-%02d-%02d  %02d:%02d"
 		% [
 			int(value.get("year", 0)),
@@ -432,3 +519,4 @@ func _format_modified_time(unix_time: int) -> String:
 			int(value.get("minute", 0)),
 		]
 	)
+	return _cached_modified_text

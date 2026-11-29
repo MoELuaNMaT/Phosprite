@@ -37,6 +37,7 @@ var entries: Array[ProjectLibraryEntry] = []
 var refresh_count := 0
 var scroll_reset_count := 0
 var reflow_animation_count := 0
+var card_instantiation_count := 0
 var multiselect_mode := false
 
 var _cards: Array[ProjectGalleryCard] = []
@@ -66,6 +67,8 @@ var _batch_export_button: Button
 var _batch_delete_button: Button
 var _last_observed_scroll_y := 0.0
 var _scroll_velocity_px_per_sec := 0.0
+var _layout_update_queued := false
+var _thumbnail_load_queued := false
 
 @onready var background := $Background as ColorRect
 @onready var top_bar := $Shell/TopBar as PanelContainer
@@ -95,6 +98,7 @@ var _scroll_velocity_px_per_sec := 0.0
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
 		_sync_multiselect_button_presentation()
+		_refresh_card_display_titles()
 		if _stage2_mode != Tokens.LEGACY:
 			import_button.text = tr("Import")
 			new_button.text = tr("New")
@@ -532,6 +536,15 @@ func refresh() -> Array[ProjectLibraryEntry]:
 	refresh_count += 1
 	_prune_selection()
 	_rebuild_cards()
+	if not visible:
+		var expected_cols := columns_for_viewport_size(_current_orientation_size())
+		var live_width := _current_layout_width()
+		if (
+			_current_columns == 0
+			or expected_cols != _current_columns
+			or absf(live_width - _last_layout_width) > 0.5
+		):
+			_update_layout()
 	return entries
 
 
@@ -542,7 +555,7 @@ func reset_scroll_position() -> void:
 	scroll_container.scroll_vertical = 0
 	scroll_reset_count += 1
 	call_deferred("_apply_scroll_top_after_layout", scroll_reset_count)
-	call_deferred("_load_visible_thumbnails")
+	_queue_visible_thumbnail_load()
 
 
 func set_interaction_locked(reason: StringName, locked: bool) -> void:
@@ -644,39 +657,142 @@ func delete_projects(paths: PackedStringArray) -> Dictionary:
 	return {"deleted": deleted, "errors": errors}
 
 
-func _rebuild_cards() -> void:
-	for child in grid.get_children():
-		grid.remove_child(child)
-		child.queue_free()
-	_cards.clear()
+func _entry_signature(entry: ProjectLibraryEntry) -> String:
+	var save_rev := 0
+	if is_instance_valid(OpenSave):
+		save_rev = OpenSave.get_save_revision(entry.path, entry.modified_time, entry.file_size)
+	return (
+		"%d:%d:%d:%dx%d:%d"
+		% [
+			entry.modified_time,
+			entry.file_size,
+			int(entry.health_state),
+			entry.canvas_size.x,
+			entry.canvas_size.y,
+			save_rev,
+		]
+	)
 
+
+func _refresh_card_display_titles() -> void:
 	var untitled_number := 0
-	for entry: ProjectLibraryEntry in entries:
-		var card := CARD_SCENE.instantiate() as ProjectGalleryCard
-		if card == null:
+	for card: ProjectGalleryCard in _cards:
+		if not is_instance_valid(card) or card.entry == null:
 			continue
-		grid.add_child(card)
-		card.bind(entry)
-		var display_name := entry.path.get_file().get_basename()
+		var display_name := card.entry.path.get_file().get_basename()
 		if ProjectFactoryScript.is_generated_untitled_name(display_name):
 			untitled_number += 1
 			display_name = "%s %d" % [tr("Untitled"), untitled_number]
 		card.set_display_title(display_name)
-		card.apply_stage2_theme(_stage2_mode)
-		card.set_multiselect_mode(multiselect_mode)
-		card.set_selected(_selected_paths.has(_normalized_path(entry.path)))
-		card.pointer_down.connect(_on_card_pointer_down)
-		card.pointer_up.connect(_on_card_pointer_up)
-		card.pointer_cancel.connect(_on_card_pointer_cancel)
-		_cards.append(card)
 
-	empty_state.visible = entries.is_empty()
-	_sync_interaction_state()
+
+func _queue_layout_update() -> void:
+	if _layout_update_queued:
+		return
+	_layout_update_queued = true
 	call_deferred("_update_layout")
+
+
+func _queue_visible_thumbnail_load() -> void:
+	if _thumbnail_load_queued:
+		return
+	_thumbnail_load_queued = true
 	call_deferred("_load_visible_thumbnails")
 
 
+func _rebuild_cards() -> void:
+	var existing_by_path: Dictionary = {}
+	for existing_card: ProjectGalleryCard in _cards:
+		if is_instance_valid(existing_card) and existing_card.entry != null:
+			existing_by_path[_normalized_path(existing_card.entry.path)] = existing_card
+
+	var target_keys: Dictionary = {}
+	for entry: ProjectLibraryEntry in entries:
+		target_keys[_normalized_path(entry.path)] = true
+
+	var kept_nodes: Dictionary = {}
+	for key: String in existing_by_path.keys():
+		var candidate := existing_by_path[key] as ProjectGalleryCard
+		if target_keys.has(key) and candidate.get_parent() == grid:
+			kept_nodes[candidate] = true
+		else:
+			if candidate.get_parent() == grid:
+				grid.remove_child(candidate)
+			candidate.queue_free()
+			existing_by_path.erase(key)
+
+	for child in grid.get_children():
+		if not kept_nodes.has(child):
+			grid.remove_child(child)
+			child.queue_free()
+
+	var cached_card_width := 0.0
+	if _current_columns > 0 and _last_layout_width > 0.0:
+		var side_margin := GRID_SIDE_MARGIN if _stage2_mode != Tokens.LEGACY else 32.0
+		var available_width := maxf(_last_layout_width - side_margin * 2.0, 1.0)
+		var separators := GRID_SEPARATION * float(_current_columns - 1)
+		cached_card_width = maxf(
+			floorf((available_width - separators) / float(_current_columns)), 1.0
+		)
+
+	var next_cards: Array[ProjectGalleryCard] = []
+	var untitled_number := 0
+	for idx in entries.size():
+		var entry: ProjectLibraryEntry = entries[idx]
+		var key := _normalized_path(entry.path)
+		var signature := _entry_signature(entry)
+		var display_name := entry.path.get_file().get_basename()
+		if ProjectFactoryScript.is_generated_untitled_name(display_name):
+			untitled_number += 1
+			display_name = "%s %d" % [tr("Untitled"), untitled_number]
+		var card := existing_by_path.get(key) as ProjectGalleryCard
+		var needs_warm_thumb := false
+		if card != null:
+			card.clear_transient_press_state()
+			card.reset_visual_transform()
+			needs_warm_thumb = not card.rebind_preserving_thumbnail(entry, signature)
+			card.set_display_title(display_name)
+			if card._pixel_mode != _stage2_mode:
+				card.apply_stage2_theme(_stage2_mode)
+			card.set_multiselect_mode(multiselect_mode)
+			card.set_selected(_selected_paths.has(key))
+		else:
+			card = CARD_SCENE.instantiate() as ProjectGalleryCard
+			if card == null:
+				continue
+			card_instantiation_count += 1
+			grid.add_child(card)
+			card.bind(entry)
+			card.thumbnail_signature = signature
+			needs_warm_thumb = not card.thumbnail_loaded
+			card.set_display_title(display_name)
+			card.apply_stage2_theme(_stage2_mode)
+			card.set_multiselect_mode(multiselect_mode)
+			card.set_selected(_selected_paths.has(key))
+			card.pointer_down.connect(_on_card_pointer_down)
+			card.pointer_up.connect(_on_card_pointer_up)
+			card.pointer_cancel.connect(_on_card_pointer_cancel)
+		if cached_card_width > 0.0:
+			card.set_card_width(cached_card_width)
+		if needs_warm_thumb and is_instance_valid(OpenSave):
+			var warm_preview := OpenSave.get_cached_preview_if_fresh(
+				entry.path, entry.modified_time, entry.file_size
+			)
+			if warm_preview != null:
+				card.set_thumbnail(warm_preview)
+		if card.get_index() != idx:
+			grid.move_child(card, idx)
+		next_cards.append(card)
+
+	_cards = next_cards
+	empty_state.visible = entries.is_empty()
+	_sync_interaction_state()
+	_queue_layout_update()
+	_queue_visible_thumbnail_load()
+
+
 func _update_layout() -> void:
+	_layout_update_queued = false
 	if not is_instance_valid(grid) or not is_instance_valid(scroll_container):
 		return
 	var columns := columns_for_viewport_size(_current_orientation_size())
@@ -721,7 +837,7 @@ func _update_layout() -> void:
 		set_interaction_locked(&"reflow", false)
 	if _pending_scroll_fraction >= 0.0:
 		call_deferred("_restore_scroll_fraction_after_layout", scroll_generation)
-	call_deferred("_load_visible_thumbnails")
+	_queue_visible_thumbnail_load()
 
 
 func _current_scroll_fraction() -> float:
@@ -753,6 +869,7 @@ func _restore_scroll_fraction_after_layout(generation: int) -> void:
 
 
 func _load_visible_thumbnails() -> void:
+	_thumbnail_load_queued = false
 	if not visible or library == null or not is_instance_valid(scroll_container):
 		return
 	var visible_rect := scroll_container.get_global_rect().grow(THUMBNAIL_PRELOAD_MARGIN)
@@ -1043,12 +1160,12 @@ func _report_action_errors(result: Dictionary) -> void:
 
 
 func _on_gallery_resized() -> void:
-	call_deferred("_update_layout")
+	_queue_layout_update()
 	call_deferred("_place_open_popover")
 
 
 func _on_scroll_changed(_value: float) -> void:
-	call_deferred("_load_visible_thumbnails")
+	_queue_visible_thumbnail_load()
 	call_deferred("_place_open_popover")
 
 
