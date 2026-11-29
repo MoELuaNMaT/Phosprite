@@ -56,6 +56,7 @@ func test_animation_tag_places_start_center_right_and_end_center_left_without_ov
 	var tag_a := AnimationTag.new("Intro", Color.WHITE, 1, 3)
 	var tag_b := AnimationTag.new("Loop", Color.WHITE, 3, 7)
 	var single_tag := AnimationTag.new("Hit", Color.WHITE, 3, 3)
+	var next_single_tag := AnimationTag.new("Recover", Color.WHITE, 4, 4)
 	var cel_w: float = float(
 		Global.animation_timeline.cel_size if is_instance_valid(Global.animation_timeline) else 36
 	)
@@ -79,8 +80,15 @@ func test_animation_tag_places_start_center_right_and_end_center_left_without_ov
 		"Tags sharing Frame 3 (1..3 and 3..7) never cross or overlap on Frame 3",
 	)
 	check_true(
-		single_tag.get_minimum_size() >= 8,
-		"single-frame tag (from == to) remains valid and non-inverted",
+		single_tag.get_minimum_size() >= int(cel_w) - 8,
+		"single-frame tag (from == to) spans almost the full frame cell width",
+	)
+	check_true(
+		(
+			single_tag.get_position().x + float(single_tag.get_minimum_size())
+			< next_single_tag.get_position().x
+		),
+		"consecutive single-frame tags (3..3 and 4..4) keep a clean visual gap",
 	)
 
 	var tl_source := FileAccess.get_file_as_string("res://src/Classes/AnimationTag.gd")

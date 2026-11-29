@@ -87,9 +87,8 @@ static func compute_span_for_frame_bounds(
 	from_frame: int, to_frame: int, start_left: float, start_w: float, end_left: float, end_w: float
 ) -> Vector2:
 	if to_frame <= from_frame:
-		var single_mid := start_left + start_w * 0.5
-		var half_w := maxf(4.0, roundf(start_w * 0.28))
-		return Vector2(single_mid - half_w, maxf(4.0, half_w * 2.0))
+		var inset := clampf(roundf(start_w * 0.06), 2.0, 4.0)
+		return Vector2(start_left + inset, maxf(8.0, start_w - inset * 2.0))
 	var start_mid := start_left + start_w * 0.5
 	var end_mid := end_left + end_w * 0.5
 	var left_x := start_mid + center_split_offset(start_w)

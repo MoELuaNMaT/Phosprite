@@ -139,6 +139,73 @@ func test_ipad_wide_layer_toolbar_keeps_frame_tags_aligned_and_non_overlapping()
 		"Tag(3..7) end stays aligned after cel_size change and Keyframe toggle round-trip",
 	)
 
+	# Single-frame (1-cell) tag label visibility: must never collapse/fold when space exists,
+	# must shift away from TagClip's left edge on Frame 1, and must avoid overlapping neighbors.
+	tl.cel_size = 36
+	var single_tags: Array[AnimationTag] = [
+		AnimationTag.new("待机", Color.ORANGE, 1, 1),
+		AnimationTag.new("攻击前摇事件", Color.ORANGE, 2, 2),
+		AnimationTag.new("HitReaction", Color.ORANGE, 6, 6),
+	]
+	test_project.animation_tags = single_tags
+	tl.tag_scroll_container.visible = true
+	await tree.process_frame
+	await tree.process_frame
+	tl.adjust_scroll_container()
+	await tree.process_frame
+
+	var single_ui_1 := tl.tag_container.get_child(0) as Control
+	var single_ui_2 := tl.tag_container.get_child(1) as Control
+	var single_ui_6 := tl.tag_container.get_child(2) as Control
+	var btn_1 := single_ui_1.get_node("Button") as Button
+	var btn_2 := single_ui_2.get_node("Button") as Button
+	var btn_6 := single_ui_6.get_node("Button") as Button
+	var font_2 := btn_2.get_theme_font(&"font")
+	var fsize_2 := btn_2.get_theme_font_size(&"font_size")
+	var expected_w_2 := font_2.get_string_size(btn_2.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize_2).x
+	var expected_w_6 := font_2.get_string_size(btn_6.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize_2).x
+
+	check_true(not btn_1.clip_text, "1-cell CJK tag '待机' on Frame 1 is not clipped/folded")
+	check_true(
+		not btn_2.clip_text and btn_2.size.x >= expected_w_2,
+		"1-cell tag '攻击前摇事件' on Frame 2 expands into open right lane without folding",
+	)
+	check_true(
+		not btn_6.clip_text and btn_6.size.x >= expected_w_6,
+		"isolated 1-cell tag 'HitReaction' on Frame 6 renders full label width without folding",
+	)
+	check_true(
+		btn_1.global_position.x >= tag_clip.global_position.x,
+		"Frame 1 single-cell tag label stays inside TagClip left boundary",
+	)
+	check_true(
+		btn_1.global_position.x + btn_1.size.x <= btn_2.global_position.x + 0.5,
+		"adjacent 1-cell tag labels (Frame 1 and Frame 2) never overlap each other",
+	)
+
+	# Long name on Frame 1 (1..1) with no right neighbor shifts right instead of clipping left.
+	var frame1_long_tags: Array[AnimationTag] = [
+		AnimationTag.new("Animation 1", Color.ORANGE, 1, 1),
+	]
+	test_project.animation_tags = frame1_long_tags
+	await tree.process_frame
+	await tree.process_frame
+	tl.adjust_scroll_container()
+	await tree.process_frame
+	var long_ui_1 := tl.tag_container.get_child(0) as Control
+	var long_btn_1 := long_ui_1.get_node("Button") as Button
+	var expected_long_w := (
+		font_2.get_string_size(long_btn_1.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize_2).x
+	)
+	check_true(
+		not long_btn_1.clip_text and long_btn_1.size.x >= expected_long_w,
+		"long 1-cell tag 'Animation 1' on Frame 1 is never folded",
+	)
+	check_true(
+		long_btn_1.global_position.x >= tag_clip.global_position.x,
+		"long 1-cell tag 'Animation 1' on Frame 1 shifts right rather than clipping against divider",
+	)
+
 	# Cleanup and restore shared editor state.
 	layer_tools.custom_minimum_size = prev_layer_tools_min
 	tl.cel_size = prev_cel_size
