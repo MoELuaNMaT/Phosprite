@@ -448,6 +448,7 @@ func _ready() -> void:
 			is_default = value.is_equal_approx(pref.default_value)
 		restore_default_button.set_disabled_status(is_default)
 	_on_theme_switched()
+	_hide_legacy_custom_theme_controls()
 	if OS.get_name() == "iOS":
 		_hide_ipad_desktop_only_controls()
 	SteamManager.set_achievement("ACH_PREFERENCES")
@@ -485,11 +486,16 @@ func _add_fonts() -> void:
 
 func _update_themes(_theme: Theme = null) -> void:
 	theme_preset_option_button.clear()
-	for theme_var in Themes.themes:
-		theme_preset_option_button.add_item(theme_var.get_name())
-	theme_preset_option_button.add_item("Custom", Themes.CUSTOM_THEME_INDEX)
+	for i in Themes.themes.size():
+		if not Themes.is_phosprite_theme_index(i):
+			continue
+		var theme_var := Themes.themes[i]
+		theme_preset_option_button.add_item(tr(theme_var.get_name()), i)
 	var idx := theme_preset_option_button.get_item_index(Global.theme_preset_index)
-	theme_preset_option_button.select(idx)
+	if idx < 0 and theme_preset_option_button.item_count > 0:
+		idx = 0
+	if idx >= 0:
+		theme_preset_option_button.select(idx)
 
 
 func _on_theme_switched() -> void:
@@ -704,13 +710,7 @@ func _setup_ipad_settings_pages() -> void:
 	_ipad_workspace_panels = VBoxContainer.new()
 	workspace_page.add_child(_ipad_workspace_panels)
 
-	var backup_page := _new_ipad_settings_page("iPadBackupActions")
-	_ipad_add_action(backup_page, tr("Restore Backup"), _ipad_restore_backup)
 	var help_page := _new_ipad_settings_page("iPadHelp")
-	_ipad_add_action(help_page, tr("View Welcome Screen"), _ipad_show_welcome)
-	_ipad_add_action(help_page, tr("Online Documentation"), _ipad_open_documentation)
-	_ipad_add_action(help_page, tr("Report an Issue"), _ipad_report_issue)
-	_ipad_add_action(help_page, tr("Changelog"), _ipad_open_changelog)
 	_ipad_add_action(help_page, tr("About Phosprite"), _ipad_show_about)
 
 	_ipad_add_category("Project", ["CurrentProjectSettings", "Attribution"])
@@ -719,8 +719,7 @@ func _setup_ipad_settings_pages() -> void:
 	_ipad_add_category("Tools & Input", ["Tools", "Selection", "Shortcuts"])
 	_ipad_add_category("Animation & Layers", ["Timeline"])
 	_ipad_add_category("Interface & Appearance", ["iPadPixelUISettings", "Interface", "Language"])
-	_ipad_add_category("Files & Backup", ["Image", "Backup", "iPadBackupActions"])
-	_ipad_add_category("Advanced & System", ["Performance", "Extensions", "Reset"])
+	_ipad_add_category("Advanced & System", ["Performance", "Reset"])
 	_ipad_add_category("Help & About", ["iPadHelp"])
 	_disable_ipad_button_focus(right_side)
 
@@ -1039,65 +1038,55 @@ func _refresh_ipad_workspace_settings() -> void:
 		_ipad_workspace_panels.add_child(toggle)
 
 
-func _ipad_restore_backup() -> void:
-	_ipad_invoke_top_menu(&"help_menu_id_pressed", Global.HelpMenu.RESTORE_BACKUP)
-
-
-func _ipad_show_welcome() -> void:
-	_ipad_invoke_top_menu(&"help_menu_id_pressed", Global.HelpMenu.VIEW_SPLASH_SCREEN)
-
-
-func _ipad_open_documentation() -> void:
-	_ipad_invoke_top_menu(&"help_menu_id_pressed", Global.HelpMenu.ONLINE_DOCS)
-
-
-func _ipad_report_issue() -> void:
-	_ipad_invoke_top_menu(&"help_menu_id_pressed", Global.HelpMenu.ISSUE_TRACKER)
-
-
-func _ipad_open_changelog() -> void:
-	_ipad_invoke_top_menu(&"help_menu_id_pressed", Global.HelpMenu.CHANGELOG)
-
-
 func _ipad_show_about() -> void:
 	_ipad_invoke_top_menu(&"help_menu_id_pressed", Global.HelpMenu.ABOUT_PIXELORAMA)
 
 
+func _hide_grid_preference_row(control_rel_path: String) -> void:
+	var node := right_side.get_node_or_null(NodePath(control_rel_path)) as Control
+	if node == null:
+		return
+	var parent := node.get_parent()
+	var index := node.get_index()
+	if index > 0 and parent.get_child(index - 1) is RestoreDefaultButton:
+		(parent.get_child(index - 1) as Control).hide()
+		if index >= 2 and parent.get_child(index - 2) is Control:
+			(parent.get_child(index - 2) as Control).hide()
+	elif index > 0 and parent.get_child(index - 1) is Control:
+		(parent.get_child(index - 1) as Control).hide()
+	node.hide()
+	if index + 1 < parent.get_child_count() and parent.get_child(index + 1) is RestoreDefaultButton:
+		(parent.get_child(index + 1) as Control).hide()
+
+
+func _hide_legacy_custom_theme_controls() -> void:
+	for rel_path in [
+		"Interface/ThemeOptions/BaseColor",
+		"Interface/ThemeOptions/AccentColor",
+		"Interface/ThemeOptions/ContrastSlider",
+	]:
+		_hide_grid_preference_row(rel_path)
+
+
 func _hide_ipad_desktop_only_controls() -> void:
-	# Startup is managed by the iPad project gallery, not the legacy PC menu.
-	var startup := right_side.get_node_or_null(^"Startup") as Control
-	if startup != null:
-		startup.hide()
-	var collapse_label := (
-		right_side.get_node_or_null(^"Interface/InterfaceOptions/CollapseMainMenuLabel") as Control
-	)
-	if collapse_label != null:
-		collapse_label.hide()
-	var collapse_toggle := (
-		right_side.get_node_or_null(^"Interface/InterfaceOptions/CollapseMainMenu") as Control
-	)
-	if collapse_toggle != null:
-		collapse_toggle.hide()
-		var before := collapse_toggle.get_index() - 1
-		if before >= 0:
-			var reset_control := collapse_toggle.get_parent().get_child(before)
-			if reset_control is RestoreDefaultButton:
-				reset_control.hide()
-	for option in ["WindowTransparency", "DummyAudioDriver"]:
-		var node := right_side.get_node_or_null(
-			NodePath("Performance/PerformanceContainer/" + option)
-		)
-		if node == null:
-			continue
-		var parent := node.get_parent()
-		var index := node.get_index()
-		if index > 0:
-			(parent.get_child(index - 1) as Control).hide()
-		node.hide()
-		if index + 1 < parent.get_child_count():
-			var next := parent.get_child(index + 1)
-			if next is RestoreDefaultButton:
-				next.hide()
+	# Startup, Backup, Image defaults, and Extensions are hidden on iPad.
+	for hidden_page in ["Startup", "Backup", "Image", "Extensions"]:
+		var page_node := right_side.get_node_or_null(NodePath(hidden_page)) as Control
+		if page_node != null:
+			page_node.hide()
+	for rel_path in [
+		"Interface/InterfaceOptions/CollapseMainMenu",
+		"Interface/InterfaceOptions/NativeFileDialogs",
+		"Interface/InterfaceOptions/SingleWindowMode",
+		"Performance/PerformanceContainer/WindowTransparency",
+		"Performance/PerformanceContainer/DummyAudioDriver",
+	]:
+		_hide_grid_preference_row(rel_path)
+	_hide_legacy_custom_theme_controls()
+	for reset_child in ["RemoveAllExtensions", "RemoveAllBackups", "ClearRecentFiles"]:
+		var checkbox := right_side.get_node_or_null(NodePath("Reset/" + reset_child)) as Control
+		if checkbox != null:
+			checkbox.hide()
 
 
 func _on_shrink_apply_button_pressed() -> void:

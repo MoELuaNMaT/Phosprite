@@ -748,3 +748,42 @@ msgstr "Lock aspect ratio:"
 
 msgid "Templates:"
 msgstr "Templates:"
+
+msgid "About & Origin"
+msgstr "About & Origin"
+
+msgid "Why Phosprite Was Built"
+msgstr "Why Phosprite Was Built"
+
+msgid "Phosprite started from a simple goal: having a free, comfortable pixel art app on iPad. After my subscription to another pixel art app expired, I found it restricted exports to just once per day. I believe an app can earn paid support by offering richer features, rather than crippling basic usability until users are forced to pay."
+msgstr "Phosprite started from a simple goal: having a free, comfortable pixel art app on iPad. After my subscription to another pixel art app expired, I found it restricted exports to just once per day. I believe an app can earn paid support by offering richer features, rather than crippling basic usability until users are forced to pay."
+
+msgid "Upstream Origin & MIT Credits"
+msgstr "Upstream Origin & MIT Credits"
+
+msgid "Phosprite is developed as a fork of Pixelorama by Orama Interactive and its open-source contributors, redesigned for iPad touch and Apple Pencil workflows. Special thanks to Orama Interactive and all upstream contributors under the MIT License."
+msgstr "Phosprite is developed as a fork of Pixelorama by Orama Interactive and its open-source contributors, redesigned for iPad touch and Apple Pencil workflows. Special thanks to Orama Interactive and all upstream contributors under the MIT License."
+
+msgid "Warm Paper (Phosprite)"
+msgstr "Warm Paper (Phosprite)"
+
+msgid "Dark Cartridge (Phosprite)"
+msgstr "Dark Cartridge (Phosprite)"
+
+msgid "Phosprite Project"
+msgstr "Phosprite Project"
+
+msgid "Phosprite palette"
+msgstr "Phosprite palette"
+
+msgid "You haven't saved or opened any project in Phosprite yet!"
+msgstr "You haven't saved or opened any project in Phosprite yet!"
+
+msgid ""
+"If enabled, the final blended images are also being stored in the pxo, for each frame.\n"
+"This makes the pxo file larger and is useful for importing by third-party software\n"
+"or CLI exporting. Loading pxo files in Phosprite does not need this option to be enabled."
+msgstr ""
+"If enabled, the final blended images are also being stored in the pxo, for each frame.\n"
+"This makes the pxo file larger and is useful for importing by third-party software\n"
+"or CLI exporting. Loading pxo files in Phosprite does not need this option to be enabled."

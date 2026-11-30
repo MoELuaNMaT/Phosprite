@@ -596,7 +596,7 @@ func set_custom_cursor() -> void:
 
 func _show_splash_screen() -> void:
 	if not Global.config_cache.has_section_key("preferences", "startup"):
-		Global.config_cache.set_value("preferences", "startup", true)
+		Global.config_cache.set_value("preferences", "startup", false)
 
 	if Global.config_cache.get_value("preferences", "startup"):
 		# Wait for the window to adjust itself, so the popup is correctly centered

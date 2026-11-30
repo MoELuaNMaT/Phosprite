@@ -38,6 +38,7 @@ SCRIPT_FILES = (
     "src/UI/Workspace/WorkspaceWindowMenuBridge.gd",
     "src/UI/Dialogs/ImageEffects/AutoOutlineDialog.gd",
     "src/UI/Timeline/TimelineEffectsButton.gd",
+    "src/UI/Dialogs/AboutDialog.gd",
 )
 UNTRANSLATED_BY_DESIGN = {
     "Phosprite", "px", "RGBA", "RGBA8", "RGB", "FPS", "UI%d",

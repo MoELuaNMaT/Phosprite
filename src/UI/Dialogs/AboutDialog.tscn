@@ -3,15 +3,14 @@
 [ext_resource type="Script" uid="uid://c7kfwvlkbvt2k" path="res://src/UI/Dialogs/AboutDialog.gd" id="1"]
 [ext_resource type="Texture2D" uid="uid://b47r0c6auaqk6" path="res://assets/graphics/icons/icon.png" id="2"]
 [ext_resource type="FontFile" uid="uid://cvc4lelf6hl7x" path="res://assets/fonts/Roboto-Regular.ttf" id="3_fj1id"]
-[ext_resource type="Texture2D" uid="uid://s25pa611bpvj" path="res://assets/graphics/splash_screen/orama_64x64.png" id="4"]
 
 [sub_resource type="FontVariation" id="FontVariation_dy14o"]
 base_font = ExtResource("3_fj1id")
-variation_transform = Transform2D(1, 0.2, 0, 1, 0, 0)
-spacing_space = -1
+variation_embolden = 0.45
 
 [sub_resource type="LabelSettings" id="LabelSettings_bkh2e"]
 font = SubResource("FontVariation_dy14o")
+font_size = 18
 
 [sub_resource type="LabelSettings" id="LabelSettings_aewb6"]
 font_size = 12
@@ -19,7 +18,7 @@ font_size = 12
 [node name="AboutDialog" type="Window" unique_id=1396398563]
 oversampling_override = 1.0
 position = Vector2i(0, 36)
-size = Vector2i(700, 470)
+size = Vector2i(720, 480)
 visible = false
 wrap_controls = true
 transient = true
@@ -31,51 +30,34 @@ licenses = PackedStringArray("MIT License\n\nCopyright (c) 2022-present Orama In
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 12.0
-offset_top = 4.0
-offset_right = -12.0
-offset_bottom = -8.0
-alignment = 1
+offset_left = 16.0
+offset_top = 12.0
+offset_right = -16.0
+offset_bottom = -12.0
+theme_override_constants/separation = 10
 
-[node name="IconsButtons" type="HBoxContainer" parent="AboutUI" unique_id=1067071370]
+[node name="HeaderBar" type="HBoxContainer" parent="AboutUI" unique_id=1067071370]
 layout_mode = 2
+theme_override_constants/separation = 14
 
-[node name="PixeloramaLogo" type="TextureRect" parent="AboutUI/IconsButtons" unique_id=1419515276]
-custom_minimum_size = Vector2(64, 64)
+[node name="PhospriteLogo" type="TextureRect" parent="AboutUI/HeaderBar" unique_id=1419515276]
+texture_filter = 1
+custom_minimum_size = Vector2(56, 56)
 layout_mode = 2
 texture = ExtResource("2")
 expand_mode = 1
+stretch_mode = 5
 
-[node name="SloganAndLinks" type="CenterContainer" parent="AboutUI/IconsButtons" unique_id=1652993537]
+[node name="HeaderTitles" type="VBoxContainer" parent="AboutUI/HeaderBar" unique_id=484300548]
 layout_mode = 2
 size_flags_horizontal = 3
+alignment = 1
 
-[node name="VBoxContainer" type="VBoxContainer" parent="AboutUI/IconsButtons/SloganAndLinks" unique_id=484300548]
-layout_mode = 2
-
-[node name="PixeloramaSlogan" type="Label" parent="AboutUI/IconsButtons/SloganAndLinks/VBoxContainer" unique_id=1005985297]
+[node name="AppSlogan" type="Label" parent="AboutUI/HeaderBar/HeaderTitles" unique_id=1005985297]
+unique_name_in_owner = true
 layout_mode = 2
 text = "Phosprite - Pixel art, reimagined for iPad"
 label_settings = SubResource("LabelSettings_bkh2e")
-
-[node name="LinkButtons" type="HBoxContainer" parent="AboutUI/IconsButtons/SloganAndLinks/VBoxContainer" unique_id=1020709967]
-layout_mode = 2
-
-[node name="Website" type="Button" parent="AboutUI/IconsButtons/SloganAndLinks/VBoxContainer/LinkButtons" unique_id=969908014]
-layout_mode = 2
-size_flags_horizontal = 3
-mouse_default_cursor_shape = 2
-text = "Website"
-
-[node name="Github" type="Button" parent="AboutUI/IconsButtons/SloganAndLinks/VBoxContainer/LinkButtons" unique_id=12132090]
-layout_mode = 2
-size_flags_horizontal = 3
-mouse_default_cursor_shape = 2
-text = "Source Code"
-
-[node name="OramaLogo" type="TextureRect" parent="AboutUI/IconsButtons" unique_id=676029382]
-layout_mode = 2
-texture = ExtResource("4")
 
 [node name="HSeparator" type="HSeparator" parent="AboutUI" unique_id=1658093981]
 layout_mode = 2
@@ -83,57 +65,52 @@ layout_mode = 2
 [node name="Credits" type="HSplitContainer" parent="AboutUI" unique_id=329794615]
 layout_mode = 2
 size_flags_vertical = 3
+split_offset = 40
 
 [node name="Groups" type="Tree" parent="AboutUI/Credits" unique_id=920698319]
-custom_minimum_size = Vector2(120, 120)
+custom_minimum_size = Vector2(160, 120)
 layout_mode = 2
+focus_mode = 0
 theme_override_constants/item_margin = -2
 hide_root = true
 
-[node name="Authors" type="VBoxContainer" parent="AboutUI/Credits" unique_id=1516447235]
-visible = false
+[node name="AboutStory" type="ScrollContainer" parent="AboutUI/Credits" unique_id=1516447235]
+unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
+horizontal_scroll_mode = 0
 
-[node name="Label" type="Label" parent="AboutUI/Credits/Authors" unique_id=1331462752]
-layout_mode = 2
-text = "Authors"
-
-[node name="AuthorTree" type="Tree" parent="AboutUI/Credits/Authors" unique_id=352099334]
-layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/item_margin = -2
-hide_root = true
-
-[node name="Donors" type="VBoxContainer" parent="AboutUI/Credits" unique_id=64181341]
-visible = false
+[node name="StoryVBox" type="VBoxContainer" parent="AboutUI/Credits/AboutStory" unique_id=1331462752]
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_constants/separation = 10
 
-[node name="Label" type="Label" parent="AboutUI/Credits/Donors" unique_id=751905909]
+[node name="MotivationHeading" type="Label" parent="AboutUI/Credits/AboutStory/StoryVBox" unique_id=352099334]
+unique_name_in_owner = true
 layout_mode = 2
-text = "Donors"
+theme_type_variation = &"HeaderSmall"
+text = "Why Phosprite Was Built"
 
-[node name="DonorTree" type="Tree" parent="AboutUI/Credits/Donors" unique_id=978685847]
+[node name="MotivationBody" type="Label" parent="AboutUI/Credits/AboutStory/StoryVBox" unique_id=64181341]
+unique_name_in_owner = true
 layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/item_margin = -2
-hide_root = true
+text = "Phosprite started from a simple goal: having a free, comfortable pixel art app on iPad. After my subscription to another pixel art app expired, I found it restricted exports to just once per day. I believe an app can earn paid support by offering richer features, rather than crippling basic usability until users are forced to pay."
+autowrap_mode = 3
 
-[node name="Translators" type="VBoxContainer" parent="AboutUI/Credits" unique_id=1436069323]
-visible = false
+[node name="StoryDivider" type="HSeparator" parent="AboutUI/Credits/AboutStory/StoryVBox" unique_id=751905909]
 layout_mode = 2
-size_flags_horizontal = 3
 
-[node name="Label" type="Label" parent="AboutUI/Credits/Translators" unique_id=792692591]
+[node name="OriginHeading" type="Label" parent="AboutUI/Credits/AboutStory/StoryVBox" unique_id=978685847]
+unique_name_in_owner = true
 layout_mode = 2
-text = "Translators"
+theme_type_variation = &"HeaderSmall"
+text = "Upstream Origin & MIT Credits"
 
-[node name="TranslatorTree" type="Tree" parent="AboutUI/Credits/Translators" unique_id=709376459]
+[node name="OriginBody" type="Label" parent="AboutUI/Credits/AboutStory/StoryVBox" unique_id=1436069323]
+unique_name_in_owner = true
 layout_mode = 2
-size_flags_vertical = 3
-theme_override_constants/item_margin = -2
-hide_root = true
+text = "Phosprite is developed as a fork of Pixelorama by Orama Interactive and its open-source contributors, redesigned for iPad touch and Apple Pencil workflows. Special thanks to Orama Interactive and all upstream contributors under the MIT License."
+autowrap_mode = 3
 
 [node name="PixeloramaLicense" type="VBoxContainer" parent="AboutUI/Credits" unique_id=1373022950]
 unique_name_in_owner = true
@@ -191,20 +168,37 @@ wrap_mode = 1
 [node name="HSeparator2" type="HSeparator" parent="AboutUI" unique_id=652202211]
 layout_mode = 2
 
-[node name="MadeBy" type="Label" parent="AboutUI" unique_id=954354376]
+[node name="FooterRow" type="HBoxContainer" parent="AboutUI" unique_id=954354375]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="FooterText" type="VBoxContainer" parent="AboutUI/FooterRow" unique_id=954354374]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 2
+
+[node name="MadeBy" type="Label" parent="AboutUI/FooterRow/FooterText" unique_id=954354376]
 layout_mode = 2
 text = "Built on Pixelorama by Orama Interactive and contributors"
 
-[node name="Copyright" type="Label" parent="AboutUI" unique_id=1672260869]
+[node name="Copyright" type="Label" parent="AboutUI/FooterRow/FooterText" unique_id=1672260869]
 layout_mode = 2
 text = "©2019-present by Orama Interactive and contributors"
 label_settings = SubResource("LabelSettings_aewb6")
 
+[node name="CloseAboutButton" type="Button" parent="AboutUI/FooterRow" unique_id=1672260870]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(96, 38)
+layout_mode = 2
+size_flags_vertical = 4
+focus_mode = 0
+mouse_default_cursor_shape = 2
+text = "Close"
+
 [connection signal="about_to_popup" from="." to="." method="_on_about_to_popup"]
 [connection signal="close_requested" from="." to="." method="_on_close_requested"]
 [connection signal="visibility_changed" from="." to="." method="_on_visibility_changed"]
-[connection signal="pressed" from="AboutUI/IconsButtons/SloganAndLinks/VBoxContainer/LinkButtons/Website" to="." method="_on_website_pressed"]
-[connection signal="pressed" from="AboutUI/IconsButtons/SloganAndLinks/VBoxContainer/LinkButtons/Github" to="." method="_on_github_pressed"]
 [connection signal="item_selected" from="AboutUI/Credits/Groups" to="." method="_on_groups_item_selected"]
 [connection signal="tab_changed" from="AboutUI/Credits/GodotLicenses/GodotLicenseTabs" to="." method="_on_godot_license_tabs_tab_changed"]
 [connection signal="tab_changed" from="AboutUI/Credits/ThirdPartyLicenses/ThirdPartyLicenseTabs" to="." method="_on_third_party_license_tabs_tab_changed"]
+[connection signal="pressed" from="AboutUI/FooterRow/CloseAboutButton" to="." method="_on_close_requested"]

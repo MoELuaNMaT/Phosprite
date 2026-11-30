@@ -136,3 +136,82 @@ func test_ios_icon_export_uses_dedicated_pixel_source() -> void:
 	check_true(not image.is_empty(), "dedicated iOS icon source must load as an image")
 	check_eq(image.get_width(), 1024, "dedicated iOS icon source must be 1024 px wide")
 	check_eq(image.get_height(), 1024, "dedicated iOS icon source must be 1024 px tall")
+
+
+func test_cold_launch_boot_splash_and_gallery_brand_icon_are_clean() -> void:
+	check_eq(
+		ProjectSettings.get_setting("application/boot_splash/show_image"),
+		false,
+		"cold launch must disable the legacy Pixelorama wallpaper splash"
+	)
+	check_true(
+		(
+			str(ProjectSettings.get_setting("application/boot_splash/image"))
+			!= "res://assets/graphics/splash.png"
+		),
+		"boot_splash/image must not point at the old Pixelorama splash.png"
+	)
+	var gallery_scene := FileAccess.get_file_as_string(
+		"res://src/UI/ProjectGallery/ProjectGallery.tscn"
+	)
+	check_has(
+		gallery_scene,
+		'path="res://assets/graphics/icons/icon.png"',
+		"ProjectGallery top-left brand icon must use the 32x32 Phosprite pixel icon"
+	)
+	check_true(
+		not gallery_scene.contains("Color(0.0431373, 0.0470588, 0.054902, 1)"),
+		"ProjectGallery scene default ground must not flash legacy dark black on Frame 0"
+	)
+	var icon32 := Image.load_from_file("res://assets/graphics/icons/icon.png")
+	var icon16 := Image.load_from_file("res://assets/graphics/icons/icon_16x16.png")
+	check_eq(icon32.get_size(), Vector2i(32, 32), "icon.png is 32x32 pixel art")
+	check_eq(icon16.get_size(), Vector2i(16, 16), "icon_16x16.png is 16x16 pixel art")
+	check_eq(
+		icon16.get_pixel(0, 0),
+		icon32.get_pixel(0, 0),
+		"icon_16x16.png must match the Phosprite night-sky giraffe icon, not the old RGB square"
+	)
+
+
+func test_about_dialog_is_self_contained_with_motivation_and_mit_credits() -> void:
+	var about_gd := FileAccess.get_file_as_string("res://src/UI/Dialogs/AboutDialog.gd")
+	var about_tscn := FileAccess.get_file_as_string("res://src/UI/Dialogs/AboutDialog.tscn")
+	check_true(
+		not about_gd.contains("OS.shell_open"),
+		"AboutDialog must be a self-contained popup without external URL jumps"
+	)
+	check_true(
+		not about_tscn.contains("orama_64x64.png"),
+		"AboutDialog must not display the old Orama Interactive studio logo"
+	)
+	check_has(about_gd, 'tr("Why Phosprite Was Built")', "AboutDialog states project motivation")
+	check_has(
+		about_gd,
+		'tr("Upstream Origin & MIT Credits")',
+		"AboutDialog states Pixelorama/Orama fork origin and MIT thanks"
+	)
+	check_has(about_tscn, "PixeloramaLicense", "MIT License tab is preserved")
+	check_has(about_tscn, "GodotLicenses", "Godot Licenses tab is preserved")
+	check_has(about_tscn, "ThirdPartyLicenses", "Third-party Licenses tab is preserved")
+
+
+func test_legacy_brushes_palette_and_export_comment_residues_cleaned() -> void:
+	check_true(
+		not FileAccess.file_exists("res://pixelorama_data/Brushes/pixelorama_icon.png"),
+		"legacy Pixelorama logo stamp brush must be removed"
+	)
+	check_true(
+		not FileAccess.file_exists("res://pixelorama_data/Brushes/godot_icon.png"),
+		"legacy Godot logo stamp brush must be removed"
+	)
+	check_true(
+		FileAccess.file_exists("res://pixelorama_data/Palettes/Phosprite.json"),
+		"bundled palette should be named Phosprite.json"
+	)
+	var export_src := FileAccess.get_file_as_string("res://src/Autoload/Export.gd")
+	check_has(
+		export_src,
+		"<!--Exported from Phosprite.-->",
+		"SVG exports should carry Phosprite comment instead of Pixelorama"
+	)

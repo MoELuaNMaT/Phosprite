@@ -5125,3 +5125,41 @@ msgstr "壓感"
 
 msgid "Open dither pattern and coverage settings"
 msgstr "打開抖動圖案與覆蓋率設定"
+
+msgid "About & Origin"
+msgstr "項目初衷與致謝"
+
+msgid "Why Phosprite Was Built"
+msgstr "開發初衷"
+
+msgid "Phosprite started from a simple goal: having a free, comfortable pixel art app on iPad. After my subscription to another pixel art app expired, I found it restricted exports to just once per day. I believe an app can earn paid support by offering richer features, rather than crippling basic usability until users are forced to pay."
+msgstr "想在 iPad 上有一個免費、好用的像素繪製項目。起因是我的某個像素繪製軟體訂閱過期後，發現這個軟體每天只允許匯出一次。我認為一個軟體 APP 完全可以透過更多功能去換取收費，而不應該透過把一個軟體閹割到基本不可用來逼迫用戶收費。"
+
+msgid "Upstream Origin & MIT Credits"
+msgstr "項目來源與開源致謝"
+
+msgid "Phosprite is developed as a fork of Pixelorama by Orama Interactive and its open-source contributors, redesigned for iPad touch and Apple Pencil workflows. Special thanks to Orama Interactive and all upstream contributors under the MIT License."
+msgstr "Phosprite 基於 Orama Interactive 及開源社群貢獻者開發的 Pixelorama（MIT 協議）Fork 分支構建，並針對 iPad 觸控與 Apple Pencil 創作體驗做了重設計。特此向 Orama Interactive 與所有上游開源貢獻者致謝，完整開源協議可在左側「許可證」欄查看。"
+
+msgid "Warm Paper (Phosprite)"
+msgstr "暖紙（Phosprite）"
+
+msgid "Dark Cartridge (Phosprite)"
+msgstr "深色卡帶（Phosprite）"
+
+msgid "Phosprite Project"
+msgstr "Phosprite 項目"
+
+msgid "Phosprite palette"
+msgstr "Phosprite 調色盤"
+
+msgid "You haven't saved or opened any project in Phosprite yet!"
+msgstr "你還沒有在 Phosprite 中儲存或打開過任何項目！"
+
+msgid ""
+"If enabled, the final blended images are also being stored in the pxo, for each frame.\n"
+"This makes the pxo file larger and is useful for importing by third-party software\n"
+"or CLI exporting. Loading pxo files in Phosprite does not need this option to be enabled."
+msgstr ""
+"啟用後，每幀最終混合後的圖像也會一併存入 pxo 檔案中。\n"
+"這會增大 pxo 檔案體積，便於第三方軟體匯入或命令列匯出；在 Phosprite 中直接打開 pxo 檔案無需開啟此項。"

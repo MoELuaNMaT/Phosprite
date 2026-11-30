@@ -16,6 +16,8 @@ var system_base_color := Color(DisplayServer.get_base_color(), 1.0)
 var system_accent_color := Color(DisplayServer.get_accent_color(), 1.0)
 var system_theme := ThemeVariation.new(MAIN_THEME, "System", system_base_color, system_accent_color)
 var system_theme_index := -1
+var sunny_theme_index := -1
+var twilight_theme_index := -1
 var themes: Array[ThemeVariation] = [
 	ThemeVariation.new(MAIN_THEME, "Dark"),
 	system_theme,
@@ -85,22 +87,50 @@ class ThemeVariation:
 		)
 
 
+func is_phosprite_theme_index(index: int) -> bool:
+	if index < 0 or index >= themes.size():
+		return false
+	var theme_var := themes[index]
+	return (
+		PixelTokens.detect_mode(theme_var.get_base_color(), theme_var.get_accent_color())
+		!= PixelTokens.LEGACY
+	)
+
+
+func default_phosprite_theme_index() -> int:
+	if sunny_theme_index >= 0 and sunny_theme_index < themes.size():
+		return sunny_theme_index
+	for i in themes.size():
+		if is_phosprite_theme_index(i):
+			return i
+	return 0
+
+
 func _ready() -> void:
 	DisplayServer.set_system_theme_change_callback(_on_set_system_theme_changed)
 	Global.pixel_ui_unit = Global.config_cache.get_value("preferences", "pixel_ui_unit", 2)
 	if not Global.pixel_ui_unit_changed.is_connected(_on_pixel_ui_unit_changed):
 		Global.pixel_ui_unit_changed.connect(_on_pixel_ui_unit_changed)
 	system_theme_index = themes.find(system_theme)
-	var theme_id: int = Global.config_cache.get_value("preferences", "theme_preset_index", -1)
-	## Wait until extensions register their themes. Existing saved numeric
-	## theme IDs must keep pointing at those extensions after this upgrade.
-	await Global.pixelorama_opened
-	var sunny_index := themes.size()
+	sunny_theme_index = themes.size()
 	add_theme(MAIN_THEME, "Warm Paper (Phosprite)", Color("F2EFE9"), Color("E85D3F"))
+	twilight_theme_index = themes.size()
 	add_theme(MAIN_THEME, "Dark Cartridge (Phosprite)", Color("242220"), Color("F06D4F"))
-	if theme_id < 0 or theme_id >= themes.size():
-		theme_id = sunny_index
+	var theme_id: int = Global.config_cache.get_value("preferences", "theme_preset_index", -1)
+	if not is_phosprite_theme_index(theme_id):
+		theme_id = sunny_theme_index
+	# Seed anchor colors before Main/ProjectGallery _ready() so cold-launch Frame 0
+	# resolves Warm Paper / Dark Cartridge immediately with zero dark flash.
+	var initial_var := themes[theme_id]
+	Global.theme_base_color = initial_var.get_base_color()
+	Global.theme_accent_color = initial_var.get_accent_color()
+	Global.theme_color_contrast = initial_var.contrast
 	Global.theme_preset_index = theme_id
+	await Global.pixelorama_opened
+	if not is_phosprite_theme_index(Global.theme_preset_index):
+		Global.theme_preset_index = sunny_theme_index
+	else:
+		change_theme(Global.theme_preset_index)
 
 
 func add_theme(
@@ -120,21 +150,24 @@ func remove_theme(theme: Theme) -> void:
 		var theme_var := themes[i]
 		if theme_var.theme == theme:
 			if i == Global.theme_preset_index:
-				Global.theme_preset_index = 0
+				Global.theme_preset_index = default_phosprite_theme_index()
 			themes.erase(theme_var)
 	theme_removed.emit(theme)
 
 
 func change_theme(id: int) -> void:
-	if id != CUSTOM_THEME_INDEX:
+	if id != CUSTOM_THEME_INDEX and id >= 0 and id < themes.size():
 		var theme_var := themes[id]
 		Global.theme_base_color = theme_var.get_base_color()
 		Global.theme_accent_color = theme_var.get_accent_color()
 		Global.theme_color_contrast = theme_var.contrast
 		apply_theme(theme_var)
 	else:
-		# Custom
-		apply_theme(themes[0])
+		var fallback := themes[default_phosprite_theme_index()]
+		Global.theme_base_color = fallback.get_base_color()
+		Global.theme_accent_color = fallback.get_accent_color()
+		Global.theme_color_contrast = fallback.contrast
+		apply_theme(fallback)
 
 
 func apply_theme(base_theme_var: ThemeVariation) -> void:

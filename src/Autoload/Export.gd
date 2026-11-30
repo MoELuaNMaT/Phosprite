@@ -12,7 +12,7 @@ enum ExportFrames { ALL_FRAMES, SELECTED_FRAMES }
 const MAX_SPRITESHEET_DIMENSION := 16384
 
 ## This path is used to temporarily store png files that FFMPEG uses to convert them to video
-var temp_path := OS.get_temp_dir().path_join("pixelorama_tmp")
+var temp_path := OS.get_temp_dir().path_join("phosprite_tmp")
 
 ## List of animated formats
 var animated_formats := [
@@ -917,7 +917,7 @@ func image_to_svg(source_image: Image) -> String:
 		parts
 		. append(
 			(
-				"""<!--Exported from Pixelorama, developed by Orama Interactive.-->
+				"""<!--Exported from Phosprite.-->
 <svg version= '%s'
 	width='%s' height='%s'
 	xmlns='%s'>

@@ -6,11 +6,10 @@ enum ColorModes { RGBA, INDEXED }
 
 const DOCS_URL := "https://github.com/MoELuaNMaT/Phosprite#readme"
 const ISSUES_URL := "https://github.com/MoELuaNMaT/Phosprite/issues"
-const SUPPORT_URL := "https://www.patreon.com/OramaInteractive"
 # gdlint: ignore=max-line-length
 const CHANGELOG_URL := "https://github.com/MoELuaNMaT/Phosprite/releases"
 const EXTERNAL_LINK_ICON := preload("res://assets/graphics/misc/external_link.svg")
-const PIXELORAMA_ICON := preload("res://assets/graphics/icons/icon_16x16.png")
+const PHOSPRITE_ICON := preload("res://assets/graphics/icons/icon.png")
 const HEART_ICON := preload("res://assets/graphics/misc/heart.svg")
 const PROJECTS_TOPBAR_ICON := preload("res://assets/graphics/ui/tabler/folders.svg")
 const SETTINGS_TOPBAR_ICON := preload("res://assets/graphics/ui/tabler/settings.svg")
@@ -1227,34 +1226,15 @@ func _setup_selection_modify_submenu(item: String) -> void:
 
 
 func _setup_help_menu() -> void:
-	# Order as in Global.HelpMenu enum
-	var help_menu_items := {
-		"View Splash Screen": "view_splash_screen",
-		"Online Docs": "open_docs",
-		"Issue Tracker": "issue_tracker",
-		"Restore Backup": &"",
-		"Open Editor Data Folder": "open_editor_data_folder",
-		"Changelog": "changelog",
-		"About Phosprite": "about_pixelorama",
-		"Support Pixelorama's Development": &"",
-	}
-	var i := 0
-	for item in help_menu_items:
-		var icon: Texture2D = null
-		if (
-			i == Global.HelpMenu.ONLINE_DOCS
-			or i == Global.HelpMenu.ISSUE_TRACKER
-			or i == Global.HelpMenu.CHANGELOG
-		):
-			icon = EXTERNAL_LINK_ICON
-		if i == Global.HelpMenu.ABOUT_PIXELORAMA:
-			icon = PIXELORAMA_ICON
-		elif i == Global.HelpMenu.SUPPORT_PIXELORAMA:
-			icon = HEART_ICON
-		_set_menu_shortcut(help_menu_items[item], help_menu, i, item, false, false, icon)
-
-		i += 1
-
+	_set_menu_shortcut(
+		&"about_pixelorama",
+		help_menu,
+		Global.HelpMenu.ABOUT_PIXELORAMA,
+		"About Phosprite",
+		false,
+		false,
+		PHOSPRITE_ICON
+	)
 	help_menu.id_pressed.connect(help_menu_id_pressed)
 
 
@@ -1283,7 +1263,7 @@ func _set_menu_shortcut(
 			menu.add_shortcut(shortcut, index, false, echo)
 		menu.set_item_text(menu.item_count - 1, text)
 	if is_instance_valid(icon):
-		menu.set_item_icon(index, icon)
+		menu.set_item_icon(menu.item_count - 1, icon)
 
 
 func _handle_metadata(id: int, popup_menu: PopupMenu) -> void:
@@ -1357,7 +1337,7 @@ func _on_open_last_project_file_menu_option_pressed() -> void:
 	if Global.config_cache.has_section_key("data", "last_project_path"):
 		main.load_last_project()
 	else:
-		Global.popup_error("You haven't saved or opened any project in Pixelorama yet!")
+		Global.popup_error(tr("You haven't saved or opened any project in Phosprite yet!"))
 
 
 func _save_project_file() -> void:
@@ -1943,8 +1923,5 @@ func help_menu_id_pressed(id: int) -> void:
 			OS.shell_open(CHANGELOG_URL)
 		Global.HelpMenu.ABOUT_PIXELORAMA:
 			about_dialog.popup()
-		Global.HelpMenu.SUPPORT_PIXELORAMA:
-			OS.shell_open(SUPPORT_URL)
-			SteamManager.set_achievement("ACH_SUPPORT_DEVELOPMENT")
 		_:
 			_handle_metadata(id, help_menu)
