@@ -25,8 +25,8 @@ func test_p3_0_managed_storage_baseline_is_user_projects_pxo() -> void:
 	)
 	check_has(
 		src,
-		'"%s_%d%s" % [base_name, index, PROJECT_EXTENSION]',
-		"managed storage must retain collision-safe suffix allocation",
+		"static func allocate_untitled_project_target(",
+		"managed storage must retain collision-safe timestamped untitled allocation",
 	)
 
 

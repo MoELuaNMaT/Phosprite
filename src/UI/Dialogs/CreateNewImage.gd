@@ -152,9 +152,9 @@ func _on_confirmed() -> void:
 	var fill_color := fill_color_node.color
 	var proj_name := name_input.text
 	if proj_name.is_empty() or not proj_name.is_valid_filename():
-		proj_name = tr("untitled")
+		proj_name = ProjectFactory.make_untitled_name()
 
-	var new_project := Project.new([], proj_name, image_size)
+	var new_project := ProjectFactory.create_project_shell([], proj_name, image_size)
 	if color_mode.selected == 1:
 		new_project.color_mode = Project.INDEXED_MODE
 	new_project.layers.append(PixelLayer.new(new_project))

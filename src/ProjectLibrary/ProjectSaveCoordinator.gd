@@ -2,6 +2,7 @@ class_name ProjectSaveCoordinator
 extends Node
 
 const StoragePolicy := preload("res://src/PlatformServices/StoragePolicy.gd")
+const ProjectFactoryScript := preload("res://src/ProjectLibrary/ProjectFactory.gd")
 const ProjectIdentityScript := preload("res://src/ProjectLibrary/ProjectIdentity.gd")
 const RecoveryStore := preload("res://src/ProjectLibrary/ProjectRecoveryStore.gd")
 
@@ -10,9 +11,10 @@ const MAX_DIRTY_AGE_MSEC := 30000
 const MAX_FAILURE_BACKOFF_MSEC := 60000
 
 var managed_storage_enabled := false
+var managed_mode := false
 var projects_directory := StoragePolicy.PROJECTS_DIRECTORY
-var last_error: Error = OK
 var show_errors := true
+var last_error := OK
 
 var _states: Dictionary = {}
 
@@ -21,15 +23,14 @@ func configure(
 	enabled: bool, directory := StoragePolicy.PROJECTS_DIRECTORY, report_errors := true
 ) -> void:
 	managed_storage_enabled = enabled
+	managed_mode = enabled
 	projects_directory = directory
 	show_errors = report_errors
-	set_process(enabled)
 
 
 func _ready() -> void:
 	if not Global.project_data_changed.is_connected(_on_project_data_changed):
 		Global.project_data_changed.connect(_on_project_data_changed)
-	set_process(managed_storage_enabled)
 
 
 func _exit_tree() -> void:
@@ -37,12 +38,21 @@ func _exit_tree() -> void:
 		Global.project_data_changed.disconnect(_on_project_data_changed)
 
 
+func _can_auto_persist(project: Project) -> bool:
+	return (
+		project != null
+		and not project.is_transient
+		and not ProjectFactoryScript.is_placeholder_project(project)
+		and not project.save_path.is_empty()
+	)
+
+
 func _process(_delta: float) -> void:
 	if not managed_storage_enabled:
 		return
 	var now_msec := Time.get_ticks_msec()
 	for project: Project in Global.projects:
-		if project == null or project.is_transient:
+		if not _can_auto_persist(project):
 			continue
 		if not project.has_changed:
 			_reset_dirty_window(project)
@@ -63,12 +73,7 @@ func mark_project_dirty(project: Project, now_msec := -1) -> void:
 
 
 func is_save_due(project: Project, now_msec := -1) -> bool:
-	if (
-		project == null
-		or project.is_transient
-		or not managed_storage_enabled
-		or not project.has_changed
-	):
+	if not managed_storage_enabled or not _can_auto_persist(project) or not project.has_changed:
 		return false
 	var state := _state_for(project)
 	if bool(state["saving"]):
@@ -97,6 +102,9 @@ func flush_project(
 	project: Project, reason := "forced", target_path_override := "", now_msec := -1
 ) -> bool:
 	if project == null or project.is_transient or not managed_storage_enabled:
+		return true
+	if target_path_override.is_empty() and not _can_auto_persist(project):
+		_reset_dirty_window(project)
 		return true
 	if not project.has_changed:
 		_reset_dirty_window(project)
@@ -153,6 +161,7 @@ func flush_project(
 		state["saving"] = false
 		return _fail_save(project, reason, commit_error, now_msec)
 
+	ProjectFactoryScript.mark_placeholder_project(project, false)
 	var generation_is_current := int(state["generation"]) == start_generation
 	OpenSave.finalize_project_save(target_path, project, false, generation_is_current)
 	state["saving"] = false
@@ -182,7 +191,7 @@ func flush_all(reason := "forced") -> bool:
 		return true
 	var success := true
 	for project: Project in Global.projects:
-		if project == null or project.is_transient:
+		if not _can_auto_persist(project):
 			continue
 		if project.has_changed and not flush_project(project, reason):
 			success = false
@@ -194,12 +203,14 @@ func flush_before_leaving_editor() -> bool:
 
 
 func can_switch_project(current_project: Project, _next_project: Project) -> bool:
-	if not managed_storage_enabled:
+	if not managed_storage_enabled or not _can_auto_persist(current_project):
 		return true
 	return flush_project(current_project, "switch_project")
 
 
 func _on_project_data_changed(project: Project) -> void:
+	if not _can_auto_persist(project):
+		return
 	mark_project_dirty(project)
 
 
@@ -239,21 +250,7 @@ func _ensure_projects_directory() -> Error:
 
 
 func _target_path(project: Project) -> String:
-	if not project.save_path.is_empty():
-		return project.save_path
-	var base_name := project.name.validate_filename()
-	if base_name.ends_with(StoragePolicy.PROJECT_EXTENSION):
-		base_name = base_name.trim_suffix(StoragePolicy.PROJECT_EXTENSION)
-	if base_name.is_empty():
-		base_name = StoragePolicy.FALLBACK_NAME
-	var path := projects_directory.path_join(base_name + StoragePolicy.PROJECT_EXTENSION)
-	var index := 2
-	while FileAccess.file_exists(path):
-		path = projects_directory.path_join(
-			"%s_%d%s" % [base_name, index, StoragePolicy.PROJECT_EXTENSION]
-		)
-		index += 1
-	return path
+	return project.save_path
 
 
 static func failure_backoff_msec_for_attempt(failure_count: int) -> int:

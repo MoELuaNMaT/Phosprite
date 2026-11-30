@@ -64,7 +64,9 @@ static func open_aseprite_file(path: String) -> bool:
 		return false
 	var project_size := Vector2i(project_width, project_height)
 	var tabs_before := Global.tabs.get_tab_count() if is_instance_valid(Global.tabs) else 0
-	var new_project := Project.new([], path.get_file().get_basename(), project_size)
+	var new_project := ProjectFactory.create_project_shell(
+		[], path.get_file().get_basename(), project_size
+	)
 	var created_tab_index := (
 		Global.tabs.get_tab_count() - 1
 		if is_instance_valid(Global.tabs) and Global.tabs.get_tab_count() > tabs_before

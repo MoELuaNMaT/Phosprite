@@ -80,10 +80,24 @@ func configure(
 	_connect_recovery_dialog()
 	_connect_new_project_dialog()
 	_connect_import_dialogs()
+	_sync_placeholder_projects_for_mode(managed_mode)
 	if managed_mode:
 		_set_mode(Mode.GALLERY, false)
 	else:
 		_set_mode(Mode.EDITOR, false)
+
+
+func _sync_placeholder_projects_for_mode(is_managed: bool) -> void:
+	var platform_managed := ProjectFactoryScript.StoragePolicy.uses_managed_project_storage()
+	for project: Project in Global.projects:
+		if project == null or not project.save_path.is_empty():
+			continue
+		if is_managed:
+			ProjectFactoryScript.mark_placeholder_project(project, true)
+			if is_instance_valid(save_coordinator):
+				save_coordinator.forget_project(project, true)
+		elif not platform_managed:
+			ProjectFactoryScript.mark_placeholder_project(project, false)
 
 
 func startup() -> void:
@@ -199,8 +213,8 @@ func _on_gallery_projects_deleted(paths: PackedStringArray) -> void:
 		project.remove()
 
 	if Global.projects.is_empty():
-		var replacement := ProjectFactoryScript.create_blank_project(
-			tr("untitled"), ProjectFactoryScript.DEFAULT_SIZE
+		var replacement := ProjectFactoryScript.create_placeholder_project(
+			ProjectFactoryScript.DEFAULT_SIZE
 		)
 		Global.projects.append(replacement)
 		Global.current_project_index = 0
@@ -313,10 +327,11 @@ func create_new_project(canvas_size: Vector2i) -> bool:
 	if not ProjectFactoryScript.is_canvas_size_supported(canvas_size):
 		Global.popup_error(ProjectFactoryScript.canvas_size_limit_message(canvas_size))
 		return false
-	var project_name := ProjectFactoryScript.make_untitled_name()
-	var target_path := ProjectFactoryScript.make_unique_project_path(
-		project_name, save_coordinator.projects_directory
+	var allocation := ProjectFactoryScript.allocate_untitled_project_target(
+		save_coordinator.projects_directory
 	)
+	var project_name := str(allocation["name"])
+	var target_path := str(allocation["path"])
 	var project := ProjectFactoryScript.create_blank_project(project_name, canvas_size)
 	if project == null:
 		Global.popup_error(ProjectFactoryScript.canvas_size_limit_message(canvas_size))
@@ -496,8 +511,8 @@ func _release_intermediate_imported_project(project: Project) -> void:
 		Global.tabs.set_block_signals(false)
 	project.remove()
 	if Global.projects.is_empty():
-		var replacement := ProjectFactoryScript.create_blank_project(
-			tr("untitled"), ProjectFactoryScript.DEFAULT_SIZE
+		var replacement := ProjectFactoryScript.create_placeholder_project(
+			ProjectFactoryScript.DEFAULT_SIZE
 		)
 		Global.projects.append(replacement)
 		Global.current_project_index = 0

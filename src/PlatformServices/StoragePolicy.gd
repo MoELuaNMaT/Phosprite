@@ -17,7 +17,10 @@ extends RefCounted
 ## Directory holding the project files Phosprite manages itself.
 const PROJECTS_DIRECTORY := "user://Projects"
 const PROJECT_EXTENSION := ".pxo"
-## Name used when a project has no display name left after sanitising.
+## Unified timestamped untitled prefix (`未命名_YYYY-MM-DD_HH-MM-SS`).
+const UNTITLED_PREFIX := "未命名_"
+const LEGACY_UNTITLED_PREFIX := "untitled_"
+## Name marker recognized as an untitled placeholder before timestamp expansion.
 const FALLBACK_NAME := "untitled"
 
 
@@ -36,24 +39,141 @@ static func ensure_projects_directory() -> Error:
 	return DirAccess.make_dir_recursive_absolute(PROJECTS_DIRECTORY)
 
 
+static func make_untitled_name(date_time := {}) -> String:
+	var value: Dictionary = date_time
+	if value.is_empty():
+		value = Time.get_datetime_dict_from_system()
+	return (
+		(UNTITLED_PREFIX + "%04d-%02d-%02d_%02d-%02d-%02d")
+		% [
+			int(value.get("year", 0)),
+			int(value.get("month", 0)),
+			int(value.get("day", 0)),
+			int(value.get("hour", 0)),
+			int(value.get("minute", 0)),
+			int(value.get("second", 0)),
+		]
+	)
+
+
+static func is_generated_untitled_name(project_name: String) -> bool:
+	var trimmed := project_name.strip_edges()
+	if trimmed.begins_with(UNTITLED_PREFIX):
+		return true
+	return trimmed.to_lower().begins_with(LEGACY_UNTITLED_PREFIX)
+
+
+static func sanitize_project_name(raw_name: String) -> String:
+	var trimmed := raw_name.strip_edges()
+	if trimmed.to_lower().ends_with(PROJECT_EXTENSION):
+		trimmed = trimmed.substr(0, trimmed.length() - PROJECT_EXTENSION.length()).strip_edges()
+	var safe_name := trimmed.validate_filename().strip_edges()
+	if safe_name.to_lower().ends_with(PROJECT_EXTENSION):
+		safe_name = (
+			safe_name.substr(0, safe_name.length() - PROJECT_EXTENSION.length()).strip_edges()
+		)
+	return safe_name
+
+
+static func is_untitled_placeholder_name(raw_name: String) -> bool:
+	var safe_name := sanitize_project_name(raw_name)
+	if safe_name.is_empty():
+		return true
+	var lowered := safe_name.to_lower()
+	return lowered == FALLBACK_NAME or safe_name == "未命名" or lowered == "imported-file"
+
+
+static func parse_untitled_datetime(project_name: String) -> Dictionary:
+	var trimmed := sanitize_project_name(project_name)
+	var stamp := ""
+	if trimmed.begins_with(UNTITLED_PREFIX):
+		stamp = trimmed.substr(UNTITLED_PREFIX.length())
+	elif trimmed.to_lower().begins_with(LEGACY_UNTITLED_PREFIX):
+		stamp = trimmed.substr(LEGACY_UNTITLED_PREFIX.length())
+	else:
+		return {}
+	var parts := stamp.split("_")
+	if parts.size() != 2:
+		return {}
+	var date_parts := parts[0].split("-")
+	var time_parts := parts[1].split("-")
+	if date_parts.size() != 3 or time_parts.size() != 3:
+		return {}
+	for token in date_parts + time_parts:
+		if not token.is_valid_int():
+			return {}
+	return {
+		"year": int(date_parts[0]),
+		"month": int(date_parts[1]),
+		"day": int(date_parts[2]),
+		"hour": int(time_parts[0]),
+		"minute": int(time_parts[1]),
+		"second": int(time_parts[2]),
+	}
+
+
+static func project_path_collides(directory: String, safe_name: String) -> bool:
+	var exact_path := directory.path_join(safe_name + PROJECT_EXTENSION)
+	if FileAccess.file_exists(exact_path):
+		return true
+	if not DirAccess.dir_exists_absolute(directory):
+		return false
+	var target_lower := (safe_name + PROJECT_EXTENSION).to_lower()
+	for existing_file in DirAccess.get_files_at(directory):
+		if existing_file.to_lower() == target_lower:
+			return true
+	return false
+
+
+## Allocates a unique `"未命名_YYYY-MM-DD_HH-MM-SS"` name and path in [param directory].
+## Same-second collisions advance the timestamp by +1s so numeric `_1` / `未命名N`
+## suffixes are never generated.
+static func allocate_untitled_project_target(
+	directory := PROJECTS_DIRECTORY, date_time := {}
+) -> Dictionary:
+	var base_dt: Dictionary = (
+		date_time if not date_time.is_empty() else Time.get_datetime_dict_from_system()
+	)
+	var base_unix := Time.get_unix_time_from_datetime_dict(base_dt)
+	var offset_sec := 0
+	while true:
+		var candidate_dt: Dictionary = (
+			base_dt
+			if offset_sec == 0
+			else Time.get_datetime_dict_from_unix_time(base_unix + offset_sec)
+		)
+		var candidate_name := make_untitled_name(candidate_dt)
+		if not project_path_collides(directory, candidate_name):
+			return {
+				"name": candidate_name,
+				"path": directory.path_join(candidate_name + PROJECT_EXTENSION),
+			}
+		offset_sec += 1
+	return {}
+
+
+## Preserves [param preferred_name] when non-empty, non-untitled, and non-colliding;
+## otherwise falls back to unified `"未命名_YYYY-MM-DD_HH-MM-SS"` allocation.
+static func allocate_project_target(
+	preferred_name: String, directory := PROJECTS_DIRECTORY, date_time := {}
+) -> Dictionary:
+	var safe_name := sanitize_project_name(preferred_name)
+	if is_untitled_placeholder_name(safe_name):
+		return allocate_untitled_project_target(directory, date_time)
+	if not project_path_collides(directory, safe_name):
+		return {
+			"name": safe_name,
+			"path": directory.path_join(safe_name + PROJECT_EXTENSION),
+		}
+	if date_time.is_empty():
+		var parsed_dt := parse_untitled_datetime(safe_name)
+		if not parsed_dt.is_empty():
+			return allocate_untitled_project_target(directory, parsed_dt)
+	return allocate_untitled_project_target(directory, date_time)
+
+
 ## Returns the path a project without one should be saved to: its display name
-## reduced to a legal file name, made unique against the projects already stored.
+## reduced to a legal file name when free, or a timestamped untitled path on
+## empty/untitled/colliding names.
 static func make_initial_project_path(project: Project) -> String:
-	var base_name := project.name.validate_filename()
-	if base_name.ends_with(PROJECT_EXTENSION):
-		# A project already named "sprite.pxo" must not become "sprite.pxo.pxo".
-		base_name = base_name.trim_suffix(PROJECT_EXTENSION)
-	if base_name.is_empty():
-		base_name = FALLBACK_NAME
-	return _unique_project_path(base_name)
-
-
-## Appends an incrementing suffix until the candidate is free. The file system is
-## the only source of truth here: no registry or manifest can go stale against it.
-static func _unique_project_path(base_name: String) -> String:
-	var path := PROJECTS_DIRECTORY.path_join(base_name + PROJECT_EXTENSION)
-	var index := 2
-	while FileAccess.file_exists(path):
-		path = PROJECTS_DIRECTORY.path_join("%s_%d%s" % [base_name, index, PROJECT_EXTENSION])
-		index += 1
-	return path
+	return str(allocate_project_target(project.name, PROJECTS_DIRECTORY)["path"])

@@ -97,8 +97,8 @@ func test_existing_projects_receive_missing_starter_palettes_idempotently() -> v
 		"Endesga 32",
 		"starter palette migration should select the first palette",
 	)
-	check_false(
-		Factory.ensure_default_project_palettes(project),
+	check_true(
+		not Factory.ensure_default_project_palettes(project),
 		"starter palette migration must be idempotent",
 	)
 	check_eq(project.palettes.size(), 3, "idempotent migration must not duplicate palettes")
@@ -210,15 +210,43 @@ func test_p3_e_timestamp_name_and_collision_suffixes_are_stable() -> void:
 	var second := Factory.make_unique_project_path(name, TEST_ROOT)
 	check_eq(
 		second,
-		TEST_ROOT.path_join(name + "_1.pxo"),
-		"first collision must use _1",
+		TEST_ROOT.path_join("未命名_2026-09-21_15-06-08.pxo"),
+		"same-second untitled collision must step timestamp instead of appending _1",
 	)
 	_touch(second)
 	var third := Factory.make_unique_project_path(name, TEST_ROOT)
 	check_eq(
 		third,
-		TEST_ROOT.path_join(name + "_2.pxo"),
-		"second collision must use _2",
+		TEST_ROOT.path_join("未命名_2026-09-21_15-06-09.pxo"),
+		"subsequent untitled collision must continue stepping timestamp instead of _2",
+	)
+
+	var fixed_dt := {
+		"year": 2026,
+		"month": 11,
+		"day": 30,
+		"hour": 9,
+		"minute": 30,
+		"second": 0,
+	}
+	var imported_unique := Factory.allocate_project_target("hero_knight", TEST_ROOT, fixed_dt)
+	check_eq(
+		str(imported_unique["name"]),
+		"hero_knight",
+		"import with unique source basename must preserve its own name",
+	)
+	_touch(str(imported_unique["path"]))
+	var imported_colliding := Factory.allocate_project_target("Hero_Knight", TEST_ROOT, fixed_dt)
+	check_eq(
+		str(imported_colliding["name"]),
+		"未命名_2026-11-30_09-30-00",
+		"colliding import name (including case-insensitive match) must fall back to timestamped untitled",
+	)
+	var placeholder_alloc := Factory.allocate_project_target("untitled", TEST_ROOT, fixed_dt)
+	check_eq(
+		str(placeholder_alloc["name"]),
+		"未命名_2026-11-30_09-30-00",
+		"untitled placeholder must always resolve to 未命名+日期时间 without numeric suffix",
 	)
 
 
@@ -264,6 +292,10 @@ func test_p3_e_source_contract_is_ipad_specific_and_save_before_editor() -> void
 		"desktop CreateNewImage must retain its existing fill-color workflow",
 	)
 
+	check_true(
+		not gallery_src.contains('"%s %d" % [tr("Untitled")'),
+		"ProjectGallery must display real 未命名+日期时间 filenames instead of rewriting to 未命名 N",
+	)
 	var save_call := shell_src.find(
 		'save_coordinator.flush_project(project, "new_project", target_path)'
 	)

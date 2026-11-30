@@ -824,7 +824,13 @@ func request_managed_save(project: Project = Global.current_project) -> bool:
 	if not uses_managed_storage():
 		return false
 	var target := project if project != null else Global.current_project
-	if target == null:
+	if target == null or ProjectFactory.is_placeholder_project(target):
+		return false
+	if (
+		is_instance_valid(app_shell_controller)
+		and app_shell_controller.managed_mode
+		and app_shell_controller.is_gallery()
+	):
 		return false
 	if is_instance_valid(project_save_coordinator) and project_save_coordinator.managed_mode:
 		if target.save_path.is_empty():
@@ -1073,7 +1079,12 @@ func _on_restore_session_confirmation_dialog_confirmed() -> void:
 func show_quit_dialog() -> void:
 	changed_projects_on_quit = []
 	for project in Global.projects:
-		if project != null and not project.is_transient and project.has_changed:
+		if (
+			project != null
+			and not project.is_transient
+			and not ProjectFactory.is_placeholder_project(project)
+			and project.has_changed
+		):
 			changed_projects_on_quit.append(project)
 
 	if not quit_dialog.visible:

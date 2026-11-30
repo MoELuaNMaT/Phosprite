@@ -6,8 +6,9 @@ const TimelineProjectStateScript := preload("res://src/UI/Timeline/TimelineProje
 const StarterPalettesScript := preload("res://src/Palette/StarterPalettes.gd")
 
 const DEFAULT_SIZE := Vector2i(64, 64)
-const UNTITLED_PREFIX := "未命名_"
-const LEGACY_UNTITLED_PREFIX := "untitled_"
+const UNTITLED_PREFIX := StoragePolicy.UNTITLED_PREFIX
+const LEGACY_UNTITLED_PREFIX := StoragePolicy.LEGACY_UNTITLED_PREFIX
+const PLACEHOLDER_META := &"phosprite_managed_placeholder"
 const MAX_CANVAS_SIDE := 16384
 const MAX_CANVAS_PIXELS := 4096 * 4096
 const DEFAULT_PROJECT_PALETTE_PATHS: Array[String] = [
@@ -71,15 +72,54 @@ static func all_presets() -> Array[Vector2i]:
 	return presets
 
 
-static func create_blank_project(project_name: String, canvas_size: Vector2i) -> Project:
+static func resolve_project_name(project_name: String, date_time := {}) -> String:
+	var safe_name := StoragePolicy.sanitize_project_name(project_name)
+	if StoragePolicy.is_untitled_placeholder_name(safe_name):
+		return make_untitled_name(date_time)
+	return safe_name
+
+
+static func create_project_shell(
+	frames: Array[Frame] = [], project_name := "", canvas_size := DEFAULT_SIZE, transient := false
+) -> Project:
+	var resolved_name := project_name if transient else resolve_project_name(project_name)
+	return Project.new(frames, resolved_name, canvas_size, transient)
+
+
+static func create_blank_project(
+	project_name: String, canvas_size: Vector2i, transient := false
+) -> Project:
 	if not is_canvas_size_supported(canvas_size):
 		return null
-	var project := Project.new([], project_name, canvas_size)
+	var project := create_project_shell([], project_name, canvas_size, transient)
 	project.layers.append(PixelLayer.new(project))
 	project.frames.append(project.new_empty_frame())
 	ensure_default_project_palettes(project)
 	TimelineProjectStateScript.initialize_new_project(project)
 	return project
+
+
+## Creates an uncommitted in-memory editor sentinel that keeps editor UI nodes
+## valid while in ProjectGallery without ever being persisted to disk.
+static func create_placeholder_project(canvas_size: Vector2i = DEFAULT_SIZE) -> Project:
+	var project := create_blank_project(make_untitled_name(), canvas_size)
+	if project != null:
+		mark_placeholder_project(project, true)
+		project.has_changed = false
+	return project
+
+
+static func mark_placeholder_project(project: Project, is_placeholder: bool) -> void:
+	if project == null:
+		return
+	if is_placeholder:
+		project.set_meta(PLACEHOLDER_META, true)
+	elif project.has_meta(PLACEHOLDER_META):
+		project.remove_meta(PLACEHOLDER_META)
+
+
+static func is_placeholder_project(project: Project) -> bool:
+	return project != null and bool(project.get_meta(PLACEHOLDER_META, false))
 
 
 static func ensure_default_project_palettes(project: Project) -> bool:
@@ -111,42 +151,26 @@ static func _project_has_palette_base_name(project: Project, base_name: String) 
 
 
 static func is_generated_untitled_name(project_name: String) -> bool:
-	var trimmed := project_name.strip_edges()
-	if trimmed.begins_with(UNTITLED_PREFIX):
-		return true
-	return trimmed.to_lower().begins_with(LEGACY_UNTITLED_PREFIX)
+	return StoragePolicy.is_generated_untitled_name(project_name)
 
 
 static func make_untitled_name(date_time := {}) -> String:
-	var value: Dictionary = date_time
-	if value.is_empty():
-		value = Time.get_datetime_dict_from_system()
-	return (
-		(UNTITLED_PREFIX + "%04d-%02d-%02d_%02d-%02d-%02d")
-		% [
-			int(value.get("year", 0)),
-			int(value.get("month", 0)),
-			int(value.get("day", 0)),
-			int(value.get("hour", 0)),
-			int(value.get("minute", 0)),
-			int(value.get("second", 0)),
-		]
-	)
+	return StoragePolicy.make_untitled_name(date_time)
+
+
+static func allocate_untitled_project_target(
+	directory := StoragePolicy.PROJECTS_DIRECTORY, date_time := {}
+) -> Dictionary:
+	return StoragePolicy.allocate_untitled_project_target(directory, date_time)
+
+
+static func allocate_project_target(
+	preferred_name: String, directory := StoragePolicy.PROJECTS_DIRECTORY, date_time := {}
+) -> Dictionary:
+	return StoragePolicy.allocate_project_target(preferred_name, directory, date_time)
 
 
 static func make_unique_project_path(
-	base_name: String, directory := StoragePolicy.PROJECTS_DIRECTORY
+	base_name: String, directory := StoragePolicy.PROJECTS_DIRECTORY, date_time := {}
 ) -> String:
-	var safe_name := base_name.validate_filename()
-	if safe_name.ends_with(StoragePolicy.PROJECT_EXTENSION):
-		safe_name = safe_name.trim_suffix(StoragePolicy.PROJECT_EXTENSION)
-	if safe_name.is_empty():
-		safe_name = StoragePolicy.FALLBACK_NAME
-	var candidate := directory.path_join(safe_name + StoragePolicy.PROJECT_EXTENSION)
-	var suffix := 1
-	while FileAccess.file_exists(candidate):
-		candidate = directory.path_join(
-			"%s_%d%s" % [safe_name, suffix, StoragePolicy.PROJECT_EXTENSION]
-		)
-		suffix += 1
-	return candidate
+	return str(StoragePolicy.allocate_project_target(base_name, directory, date_time)["path"])

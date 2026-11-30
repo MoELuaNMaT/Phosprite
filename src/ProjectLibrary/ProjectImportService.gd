@@ -88,9 +88,9 @@ func import_pxo(source_path: String) -> Project:
 
 	var source_name := source_path.uri_decode().get_file().get_basename()
 	var reserved_uuids := _managed_uuid_set()
-	var target_path := ProjectFactoryScript.make_unique_project_path(
-		source_name, projects_directory
-	)
+	var allocation := ProjectFactoryScript.allocate_project_target(source_name, projects_directory)
+	var target_path := str(allocation["path"])
+	var resolved_name := str(allocation["name"])
 	var copy_error := DirAccess.copy_absolute(source_path, target_path)
 	if copy_error != OK:
 		last_error = "Project copy failed: %s" % error_string(copy_error)
@@ -106,8 +106,7 @@ func import_pxo(source_path: String) -> Project:
 		return null
 
 	_avoid_managed_uuid_collision(project, reserved_uuids)
-	project.name = target_path.get_file().get_basename()
-	project.file_name = project.name
+	_assign_project_identity_names(project, resolved_name)
 	project.has_changed = true
 	if not save_coordinator.flush_project(project, "import_pxo", target_path):
 		_rollback_import(project, target_path, previous_index)
@@ -134,13 +133,14 @@ func import_aseprite(source_path: String) -> Project:
 		last_error = "Aseprite file could not be parsed."
 		return null
 
-	var target_path := ProjectFactoryScript.make_unique_project_path(
+	var allocation := ProjectFactoryScript.allocate_project_target(
 		source_path.uri_decode().get_file().get_basename(), projects_directory
 	)
+	var target_path := str(allocation["path"])
+	var resolved_name := str(allocation["name"])
 	if project.palettes.is_empty():
 		ProjectFactoryScript.ensure_default_project_palettes(project)
-	project.name = target_path.get_file().get_basename()
-	project.file_name = project.name
+	_assign_project_identity_names(project, resolved_name)
 	project.has_changed = true
 	if not save_coordinator.flush_project(project, "import_aseprite", target_path):
 		_rollback_import(project, target_path, previous_index)
@@ -204,8 +204,8 @@ func import_apng(source_path: String) -> Project:
 		if not ProjectFactoryScript.is_canvas_size_supported(first_size):
 			last_error = ProjectFactoryScript.canvas_size_limit_message(first_size)
 			return null
-		var project_name := source_path.uri_decode().get_file().get_basename()
-		var project := Project.new([], project_name, first_size)
+		var source_name := source_path.uri_decode().get_file().get_basename()
+		var project := ProjectFactoryScript.create_project_shell([], source_name, first_size)
 		project.layers.append(PixelLayer.new(project))
 		project.fps = 1.0
 		var first_duration: float = aimg_frames[0].duration
@@ -308,11 +308,12 @@ func _commit_parsed_project(
 		return null
 	if project.palettes.is_empty():
 		ProjectFactoryScript.ensure_default_project_palettes(project)
-	var target_path := ProjectFactoryScript.make_unique_project_path(
+	var allocation := ProjectFactoryScript.allocate_project_target(
 		source_path.uri_decode().get_file().get_basename(), projects_directory
 	)
-	project.name = target_path.get_file().get_basename()
-	project.file_name = project.name
+	var target_path := str(allocation["path"])
+	var resolved_name := str(allocation["name"])
+	_assign_project_identity_names(project, resolved_name)
 	project.has_changed = true
 	if not save_coordinator.flush_project(project, flush_reason, target_path):
 		_rollback_import(project, target_path, previous_index)
@@ -334,19 +335,29 @@ func import_image(
 		last_error = ProjectFactoryScript.canvas_size_limit_message(canvas_size)
 		return null
 
-	var project_name := source_path.uri_decode().get_file().get_basename()
-	var target_path := ProjectFactoryScript.make_unique_project_path(
-		project_name, projects_directory
+	var source_basename := StoragePolicy.sanitize_project_name(
+		source_path.uri_decode().get_file().get_basename()
 	)
+	var allocation := ProjectFactoryScript.allocate_project_target(
+		source_basename, projects_directory
+	)
+	var project_name := str(allocation["name"])
+	var target_path := str(allocation["path"])
 	var project := ProjectFactoryScript.create_blank_project(project_name, canvas_size)
 	if project == null:
 		last_error = ProjectFactoryScript.canvas_size_limit_message(canvas_size)
 		return null
+	var layer_label := (
+		source_basename
+		if not StoragePolicy.is_untitled_placeholder_name(source_basename)
+		else project_name
+	)
 	if image_mode == ImageMode.LAYER:
-		_apply_image_layer(project, image, project_name)
+		_apply_image_layer(project, image, layer_label)
 	else:
 		_apply_reference_image(project, image)
 
+	_assign_project_identity_names(project, project_name)
 	Global.projects.append(project)
 	project.has_changed = true
 	if not save_coordinator.flush_project(project, "import_image", target_path):
@@ -354,6 +365,12 @@ func import_image(
 		last_error = "Imported image project could not be committed."
 		return null
 	return project
+
+
+func _assign_project_identity_names(project: Project, resolved_name: String) -> void:
+	project.name = resolved_name
+	project.file_name = resolved_name
+	project.export_profile.file_name = resolved_name
 
 
 func _apply_image_layer(project: Project, source_image: Image, layer_name: String) -> void:
@@ -420,9 +437,9 @@ func _avoid_managed_uuid_collision(project: Project, reserved: Dictionary) -> vo
 	if not reserved.has(project.project_uuid):
 		return
 	for _attempt in 16:
-		var replacement := ProjectIdentityScript.generate_uuid()
-		if not replacement.is_empty() and not reserved.has(replacement):
-			project.project_uuid = replacement
+		var candidate := ProjectIdentityScript.generate_uuid()
+		if not candidate.is_empty() and not reserved.has(candidate):
+			project.project_uuid = candidate
 			return
 
 

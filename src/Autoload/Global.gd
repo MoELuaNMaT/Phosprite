@@ -980,7 +980,12 @@ func bootstrap_first_project() -> void:
 	if not projects.is_empty():
 		return
 	var proj_size := Vector2i(default_width, default_height)
-	projects.append(Project.new([], tr("untitled"), proj_size))
+	var initial_project := ProjectFactory.create_project_shell(
+		[], ProjectFactory.make_untitled_name(), proj_size
+	)
+	if preload("res://src/PlatformServices/StoragePolicy.gd").uses_managed_project_storage():
+		ProjectFactory.mark_placeholder_project(initial_project, true)
+	projects.append(initial_project)
 	current_project = projects[0]
 	current_project.fill_color = default_fill_color
 	current_project.initialize_attribution_data()

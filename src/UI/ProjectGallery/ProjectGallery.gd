@@ -675,15 +675,10 @@ func _entry_signature(entry: ProjectLibraryEntry) -> String:
 
 
 func _refresh_card_display_titles() -> void:
-	var untitled_number := 0
 	for card: ProjectGalleryCard in _cards:
 		if not is_instance_valid(card) or card.entry == null:
 			continue
-		var display_name := card.entry.path.get_file().get_basename()
-		if ProjectFactoryScript.is_generated_untitled_name(display_name):
-			untitled_number += 1
-			display_name = "%s %d" % [tr("Untitled"), untitled_number]
-		card.set_display_title(display_name)
+		card.set_display_title(card.entry.path.get_file().get_basename())
 
 
 func _queue_layout_update() -> void:
@@ -736,15 +731,11 @@ func _rebuild_cards() -> void:
 		)
 
 	var next_cards: Array[ProjectGalleryCard] = []
-	var untitled_number := 0
 	for idx in entries.size():
 		var entry: ProjectLibraryEntry = entries[idx]
 		var key := _normalized_path(entry.path)
 		var signature := _entry_signature(entry)
 		var display_name := entry.path.get_file().get_basename()
-		if ProjectFactoryScript.is_generated_untitled_name(display_name):
-			untitled_number += 1
-			display_name = "%s %d" % [tr("Untitled"), untitled_number]
 		var card := existing_by_path.get(key) as ProjectGalleryCard
 		var needs_warm_thumb := false
 		if card != null:

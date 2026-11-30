@@ -184,10 +184,14 @@ func test_pxo_copy_in_preserves_source_and_repairs_only_imported_duplicate_uuid(
 	check_true(second != null, "second PXO copy-in should resolve the path collision")
 	if second == null:
 		return
+	check_true(
+		Factory.is_generated_untitled_name(second.name) and not second.name.ends_with("_1"),
+		"colliding PXO import must rename using 未命名+日期时间 without _1 suffix",
+	)
 	check_eq(
 		second.save_path,
-		TEST_ROOT.path_join("external_1.pxo"),
-		"second PXO copy-in must use the _1 collision suffix",
+		TEST_ROOT.path_join(second.name + ".pxo"),
+		"colliding PXO import save_path must match its timestamped untitled name",
 	)
 	check_ne(
 		second.project_uuid,
@@ -234,6 +238,86 @@ func test_image_handoff_opens_mode_then_seeds_layer_canvas_dialog_from_source_si
 	)
 	_main.new_project_dialog.hide()
 	_main.app_shell_controller._on_new_project_canceled()
+
+
+func test_cold_launch_placeholder_never_saves_and_aseprite_import_handles_name_collision() -> void:
+	_prepare_managed_main()
+	if _main == null:
+		return
+	# 1) Cold-launch / empty-editor placeholder project dirtied by palette selection must never
+	# auto-save or flush to managed storage on idle, background, pause, or project switch.
+	var placeholder := Global.current_project
+	check_true(placeholder != null, "managed startup keeps an in-memory placeholder project")
+	if placeholder != null and placeholder.save_path.is_empty():
+		placeholder.has_changed = true
+		_main.project_save_coordinator.mark_project_dirty(placeholder, 0)
+		check_true(
+			not _main.project_save_coordinator.is_save_due(placeholder, 35000),
+			"uncommitted cold-launch placeholder must never become due for autosave",
+		)
+		_main.project_save_coordinator._process(1.0)
+		check_true(
+			_main.project_save_coordinator.flush_all("background"),
+			"background flush must skip uncommitted placeholder cleanly",
+		)
+		check_true(
+			_main.project_save_coordinator.flush_before_leaving_editor(),
+			"leave-editor flush must skip uncommitted placeholder cleanly",
+		)
+		check_eq(
+			DirAccess.get_files_at(TEST_ROOT).size(),
+			0,
+			"cold launch + idle + backgrounding must write zero ghost PXO files",
+		)
+
+	# 2) Importing a named .aseprite file preserves its source basename first, then renames any
+	# colliding import to 未命名+日期时间 while ProjectGallery displays exact filenames.
+	var ase_fixture := Factory.create_blank_project("knight_walk", Vector2i(16, 16), true)
+	var cel := ase_fixture.frames[0].cels[0] as PixelCel
+	cel.get_image().set_pixel(2, 2, Color.CORAL)
+	var ase_path := SOURCE_ROOT.path_join("knight_walk.aseprite")
+	check_eq(
+		AsepriteExporter.save_aseprite_file(ase_fixture, ase_path),
+		OK,
+		"named Aseprite fixture must be exported cleanly",
+	)
+	ase_fixture.remove()
+
+	var first_ase: Project = _main.app_shell_controller.import_service.import_aseprite(ase_path)
+	check_true(first_ase != null, "first Aseprite import must succeed")
+	if first_ase == null:
+		return
+	check_eq(
+		first_ase.name,
+		"knight_walk",
+		"first Aseprite import must preserve the .aseprite source basename",
+	)
+	check_eq(
+		first_ase.save_path,
+		TEST_ROOT.path_join("knight_walk.pxo"),
+		"first Aseprite import must commit knight_walk.pxo",
+	)
+
+	var second_ase: Project = _main.app_shell_controller.import_service.import_aseprite(ase_path)
+	check_true(second_ase != null, "colliding Aseprite import must succeed")
+	if second_ase == null:
+		return
+	check_true(
+		Factory.is_generated_untitled_name(second_ase.name) and not second_ase.name.ends_with("_1"),
+		"colliding Aseprite import must rename via 未命名+日期时间 rather than knight_walk_1",
+	)
+	check_file_exists(
+		TEST_ROOT.path_join("knight_walk.pxo"),
+		"existing knight_walk.pxo must remain untouched on colliding import",
+	)
+	_main.project_gallery_root.refresh()
+	var card_titles: Array[String] = []
+	for card: ProjectGalleryCard in _main.project_gallery_root._cards:
+		card_titles.append(card._display_title)
+	check_true(
+		card_titles.has("knight_walk") and card_titles.has(second_ase.name),
+		"ProjectGallery cards must display knight_walk and 未命名+日期时间 directly without 未命名 1",
+	)
 
 
 func _prepare_managed_main() -> void:

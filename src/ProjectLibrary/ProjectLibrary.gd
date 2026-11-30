@@ -504,6 +504,11 @@ func _rewrite_project_identity(path: String, project_uuid: String, canvas_size: 
 func _next_duplicate_path(path: String) -> String:
 	var directory := path.get_base_dir()
 	var base_name := path.get_file().get_basename()
+	if (
+		StoragePolicy.is_generated_untitled_name(base_name)
+		or StoragePolicy.is_untitled_placeholder_name(base_name)
+	):
+		return str(StoragePolicy.allocate_untitled_project_target(directory)["path"])
 	var suffix := 1
 	var candidate := directory.path_join(
 		"%s_%d%s" % [base_name, suffix, StoragePolicy.PROJECT_EXTENSION]
