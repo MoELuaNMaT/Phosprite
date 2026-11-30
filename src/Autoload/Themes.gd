@@ -29,6 +29,8 @@ var themes: Array[ThemeVariation] = [
 	ThemeVariation.new(MAIN_THEME, "Purple", Color("433057"), Color("d093dd")),
 	ThemeVariation.new(MAIN_THEME, "Rose", Color("a53753"), Color("f69bb2")),
 ]
+var _initial_theme_applied := false
+var _suppress_config_save := false
 
 
 class ThemeVariation:
@@ -127,10 +129,19 @@ func _ready() -> void:
 	Global.theme_color_contrast = initial_var.contrast
 	Global.theme_preset_index = theme_id
 	await Global.pixelorama_opened
+	ensure_initial_theme_applied()
+
+
+func ensure_initial_theme_applied() -> void:
+	if _initial_theme_applied or not is_instance_valid(Global.control):
+		return
+	_initial_theme_applied = true
+	_suppress_config_save = true
 	if not is_phosprite_theme_index(Global.theme_preset_index):
 		Global.theme_preset_index = sunny_theme_index
 	else:
 		change_theme(Global.theme_preset_index)
+	_suppress_config_save = false
 
 
 func add_theme(
@@ -196,7 +207,8 @@ func apply_theme(base_theme_var: ThemeVariation) -> void:
 	Global.control.theme = theme
 	change_clear_color()
 	change_icon_colors()
-	Global.config_cache.save(Global.CONFIG_PATH)
+	if not _suppress_config_save:
+		Global.config_cache.save(Global.CONFIG_PATH)
 	theme_switched.emit()
 
 

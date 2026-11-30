@@ -4,7 +4,7 @@
 [ext_resource type="Texture2D" path="res://assets/graphics/icons/icon.png" id="2"]
 
 [sub_resource type="StyleBoxFlat" id="TopBarStyle"]
-bg_color = Color(0.239216, 0.231373, 0.219608, 1)
+bg_color = Color(0.898039, 0.878431, 0.839216, 1)
 border_width_bottom = 2
 border_color = Color(0.172549, 0.164706, 0.160784, 1)
 
@@ -27,7 +27,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-color = Color(0.94902, 0.937255, 0.913725, 1)
+color = Color(0.917647, 0.898039, 0.862745, 1)
 
 [node name="Shell" type="VBoxContainer" parent="."]
 layout_mode = 1
@@ -68,7 +68,7 @@ stretch_mode = 5
 
 [node name="Wordmark" type="Label" parent="Shell/TopBar/Margin/Row/Brand"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.94902, 0.952941, 0.968627, 1)
+theme_override_colors/font_color = Color(0.141176, 0.133333, 0.12549, 1)
 theme_override_font_sizes/font_size = 20
 text = "Phosprite"
 vertical_alignment = 1

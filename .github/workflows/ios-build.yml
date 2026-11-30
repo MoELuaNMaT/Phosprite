@@ -107,6 +107,10 @@ jobs:
           if end < 0:
               end = len(presets)
           section = presets[start:end]
+          old_short_version = 'application/short_version="1.2.0"'
+          if section.count(old_short_version) != 1:
+              raise SystemExit("iOS CFBundleShortVersionString anchor has changed")
+          section = section.replace(old_short_version, f'application/short_version="{version}"', 1)
           old_version = 'application/version="1.2.0"'
           if section.count(old_version) != 1:
               raise SystemExit("iOS CFBundleVersion anchor has changed")
@@ -382,6 +386,66 @@ jobs:
         run: |
           mkdir -v -p ./build/ios
           ./Godot.app/Contents/MacOS/Godot --headless -v --export-release "iOS" ./build/ios/${EXPORT_NAME}.ipa
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          ios_root = Path("build/ios")
+          app_dir = ios_root / "Phosprite"
+          pbx_path = ios_root / "Phosprite.xcodeproj" / "project.pbxproj"
+          plist_path = app_dir / "Phosprite-Info.plist"
+          old_sb = app_dir / "Launch Screen.storyboard"
+          new_sb = app_dir / "PhospriteGalleryLaunch.storyboard"
+          splash_set = app_dir / "Images.xcassets" / "SplashImage.imageset"
+
+          if old_sb.exists():
+              old_sb.unlink()
+          if splash_set.exists():
+              shutil.rmtree(splash_set)
+
+          new_sb.write_text(
+              '''<?xml version="1.0" encoding="UTF-8"?>
+          <document type="com.apple.InterfaceBuilder3.CocoaTouch.Storyboard.XIB" version="3.0" toolsVersion="16097" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none" useAutolayout="YES" launchScreen="YES" useTraitCollections="YES" useSafeAreas="YES" colorMatched="YES" initialViewController="01J-lp-oVM">
+              <device id="ipad10_9rounded" orientation="landscape" layout="fullscreen" appearance="light"/>
+              <dependencies>
+                  <deployment identifier="iOS"/>
+                  <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="16087"/>
+                  <capability name="Safe area layout guides" minToolsVersion="9.0"/>
+                  <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+              </dependencies>
+              <scenes>
+                  <scene sceneID="EHf-IW-A2E">
+                      <objects>
+                          <viewController id="01J-lp-oVM" sceneMemberID="viewController">
+                              <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
+                                  <rect key="frame" x="0.0" y="0.0" width="1180" height="820"/>
+                                  <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
+                                  <color key="backgroundColor" red="0.91764706" green="0.89803922" blue="0.86274510" alpha="1.0" colorSpace="custom" customColorSpace="sRGB"/>
+                                  <viewLayoutGuide key="safeArea" id="Bcu-3y-fUS"/>
+                              </view>
+                          </viewController>
+                          <placeholder placeholderIdentifier="IBFirstResponder" id="iYj-Kq-Ea1" userLabel="First Responder" sceneMemberID="firstResponder"/>
+                      </objects>
+                  </scene>
+              </scenes>
+          </document>
+          '''.strip() + "\n",
+              encoding="utf-8",
+          )
+
+          pbx = pbx_path.read_text(encoding="utf-8")
+          if "Launch Screen.storyboard" not in pbx:
+              raise SystemExit("Launch Screen.storyboard reference missing in project.pbxproj")
+          pbx = pbx.replace("Launch Screen.storyboard", "PhospriteGalleryLaunch.storyboard")
+          pbx_path.write_text(pbx, encoding="utf-8")
+
+          plist = plist_path.read_text(encoding="utf-8")
+          if "<string>Launch Screen</string>" not in plist:
+              raise SystemExit("UILaunchStoryboardName Launch Screen missing in Phosprite-Info.plist")
+          plist = plist.replace("<string>Launch Screen</string>", "<string>PhospriteGalleryLaunch</string>")
+          plist_path.write_text(plist, encoding="utf-8")
+          print("[PHOSPRITE-BUILD] Replaced Launch Screen + SplashImage with direct PhospriteGalleryLaunch")
+          PY
 
       - name: Verify iOS plugin export integration 🔎
         run: |
@@ -428,8 +492,14 @@ jobs:
           test -s "${APP_PATH}/FusionPixel-License.txt"
           test -f "assets/fonts/FusionPixel12pxProportional.ttf.import"
           VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "${APP_PATH}/Info.plist")
+          SHORT_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "${APP_PATH}/Info.plist")
+          LAUNCH_SB=$(/usr/libexec/PlistBuddy -c 'Print :UILaunchStoryboardName' "${APP_PATH}/Info.plist")
           IDENTIFIER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${APP_PATH}/Info.plist")
           test "${VERSION}" = "${PHOSPRITE_BUILD_VERSION}"
+          test "${SHORT_VERSION}" = "${PHOSPRITE_BUILD_VERSION}"
+          test "${LAUNCH_SB}" = "PhospriteGalleryLaunch"
+          test -d "${APP_PATH}/PhospriteGalleryLaunch.storyboardc"
+          test ! -e "${APP_PATH}/Launch Screen.storyboardc"
           test "${IDENTIFIER}" = "com.phosprite.app"
           python3 - <<'PY'
           from pathlib import Path
@@ -453,7 +523,10 @@ jobs:
                   raise SystemExit("Required IPA resource missing: " + required.decode())
           if b"tests/runner.gdc" in data or b"tests/runner.gd" in data:
               raise SystemExit("Test runner was exported into release IPA")
-          print("[PHOSPRITE-BUILD] Required fonts and translations are present; tests excluded")
+          car_bytes = Path("build/ios/Phosprite.xcarchive/Products/Applications/Phosprite.app/Assets.car").read_bytes()
+          if b"SplashImage" in car_bytes:
+              raise SystemExit("Legacy SplashImage still compiled into Assets.car")
+          print("[PHOSPRITE-BUILD] Required fonts and translations are present; tests & SplashImage excluded")
           PY
           python3 tools/verify_ios_pack_fonts.py "${APP_PATH}/Phosprite.pck"
           echo "[PHOSPRITE-BUILD] Verified IPA version ${VERSION} and bundle ${IDENTIFIER}"

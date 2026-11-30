@@ -102,7 +102,9 @@ func _sync_placeholder_projects_for_mode(is_managed: bool) -> void:
 
 func startup() -> void:
 	if managed_mode:
-		show_gallery(true, true)
+		show_gallery(true, false)
+		if is_instance_valid(gallery_root):
+			gallery_root.warm_initial_thumbnails()
 		var interrupted_phase := EditorEntryTrace.consume_interrupted_phase()
 		if not interrupted_phase.is_empty():
 			Global.popup_error(

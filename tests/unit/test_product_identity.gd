@@ -172,6 +172,28 @@ func test_cold_launch_boot_splash_and_gallery_brand_icon_are_clean() -> void:
 		icon32.get_pixel(0, 0),
 		"icon_16x16.png must match the Phosprite night-sky giraffe icon, not the old RGB square"
 	)
+	var shell_src := FileAccess.get_file_as_string("res://src/AppShell/AppShellController.gd")
+	check_has(
+		shell_src,
+		"show_gallery(true, false)",
+		"cold launch must enter ProjectGallery directly without a fade-in stall"
+	)
+	check_has(
+		shell_src,
+		"gallery_root.warm_initial_thumbnails()",
+		"cold launch must warm initial gallery thumbnails synchronously on Frame 0"
+	)
+	var main_src := FileAccess.get_file_as_string("res://src/Main.gd")
+	check_true(
+		not main_src.contains("splash_dialog.popup_centered_clamped"),
+		"Main.gd must never pop up legacy SplashDialog on startup"
+	)
+	var ios_wf := FileAccess.get_file_as_string("res://.github/workflows/ios-build.yml")
+	check_has(
+		ios_wf,
+		"PhospriteGalleryLaunch",
+		"iOS export must rename Launch Screen to bust SplashBoard cache and skip Godot loading overlay"
+	)
 
 
 func test_about_dialog_is_self_contained_with_motivation_and_mit_credits() -> void:

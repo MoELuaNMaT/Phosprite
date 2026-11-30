@@ -27,6 +27,7 @@ const PORTRAIT_COLUMNS := 4
 const GRID_SIDE_MARGIN := 24.0
 const GRID_SEPARATION := 18.0
 const THUMBNAIL_PRELOAD_MARGIN := 96.0
+const INITIAL_WARM_THUMBNAIL_CAP := 12
 const REFLOW_DURATION := 0.18
 const FEEDBACK_DURATION := 2.4
 const FEEDBACK_NORMAL_COLOR := Color(0.65, 0.68, 0.74, 1.0)
@@ -556,6 +557,20 @@ func reset_scroll_position() -> void:
 	scroll_reset_count += 1
 	call_deferred("_apply_scroll_top_after_layout", scroll_reset_count)
 	_queue_visible_thumbnail_load()
+
+
+func warm_initial_thumbnails(max_count := INITIAL_WARM_THUMBNAIL_CAP) -> void:
+	if library == null:
+		return
+	_update_layout()
+	var loaded := 0
+	for card: ProjectGalleryCard in _cards:
+		if loaded >= max_count:
+			break
+		if card.thumbnail_loaded or card.entry == null:
+			continue
+		card.set_thumbnail(library.load_thumbnail(card.entry))
+		loaded += 1
 
 
 func set_interaction_locked(reason: StringName, locked: bool) -> void:

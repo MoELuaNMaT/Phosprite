@@ -29,16 +29,17 @@ var cursor_image := preload("res://assets/graphics/cursor.png")
 var url_to_download := ""
 var splash_dialog: AcceptDialog:
 	get:
-		if not is_instance_valid(splash_dialog):
-			splash_dialog = load(SPLASH_DIALOG_SCENE_PATH).instantiate()
-			add_child(splash_dialog)
-		return splash_dialog
+		if not is_instance_valid(_splash_dialog):
+			_splash_dialog = load(SPLASH_DIALOG_SCENE_PATH).instantiate()
+			add_child(_splash_dialog)
+		return _splash_dialog
 var project_save_coordinator: ProjectSaveCoordinator
 var app_shell_controller: AppShellController
 var ios_document_bridge: IOSDocumentBridge
 var project_export_coordinator: ProjectExportCoordinator
 var touch_ui_behavior: TouchUIBehavior
 var _last_session_last_project := ""
+var _splash_dialog: AcceptDialog
 
 @onready var project_gallery_root := $ProjectGalleryRoot as ProjectGallery
 @onready var editor_root := $MenuAndUI as Control
@@ -295,7 +296,8 @@ func _ready() -> void:
 
 	quit_and_save_dialog.add_button("Exit without saving", false, "ExitWithoutSaving")
 	_last_session_last_project = get_last_project_path()
-	await _handle_cmdline_arguments()
+	if not managed_storage:
+		await _handle_cmdline_arguments()
 	get_tree().root.files_dropped.connect(_on_files_dropped)
 	if top_menu_container.has_method("set_return_home_visible"):
 		top_menu_container.set_return_home_visible(managed_storage)
@@ -316,9 +318,11 @@ func _ready() -> void:
 		and OpenSave.had_backups_on_startup
 	):
 		restore_session_confirmation_dialog.popup_centered_clamped()
-	await get_tree().process_frame
+	if not managed_storage:
+		await get_tree().process_frame
 	if not managed_storage and Global.open_last_project:
 		load_last_project(true)
+	Themes.ensure_initial_theme_applied()
 	_setup_application_window_size()
 	if managed_storage:
 		app_shell_controller.startup()
@@ -553,10 +557,7 @@ static func compute_mobile_safe_shell_rect(
 	return Rect2(pos, shell_size)
 
 
-func set_mobile_fullscreen_safe_area() -> void:
-	if not OS.has_feature("mobile") and OS.get_name() != "iOS":
-		return
-	await get_tree().process_frame
+func _apply_mobile_safe_area_now() -> void:
 	if not is_inside_tree():
 		return
 	var window := get_window()
@@ -579,6 +580,14 @@ func set_mobile_fullscreen_safe_area() -> void:
 		project_gallery_root.call_deferred("_update_layout")
 
 
+func set_mobile_fullscreen_safe_area() -> void:
+	if not OS.has_feature("mobile") and OS.get_name() != "iOS":
+		return
+	_apply_mobile_safe_area_now()
+	await get_tree().process_frame
+	_apply_mobile_safe_area_now()
+
+
 func set_custom_cursor() -> void:
 	if Global.native_cursors:
 		return
@@ -595,15 +604,7 @@ func set_custom_cursor() -> void:
 
 
 func _show_splash_screen() -> void:
-	if not Global.config_cache.has_section_key("preferences", "startup"):
-		Global.config_cache.set_value("preferences", "startup", false)
-
-	if Global.config_cache.get_value("preferences", "startup"):
-		# Wait for the window to adjust itself, so the popup is correctly centered
-		await get_tree().process_frame
-
-		splash_dialog.popup_centered_clamped()  # Splash screen
-		modulate = Color(0.5, 0.5, 0.5)
+	pass
 
 
 func _handle_cmdline_arguments() -> void:
@@ -868,8 +869,8 @@ func _on_files_dropped(files: PackedStringArray) -> void:
 			url_to_download = file
 		else:
 			OpenSave.handle_loading_file(file)
-	if splash_dialog.visible:
-		splash_dialog.hide()
+	if is_instance_valid(_splash_dialog) and _splash_dialog.visible:
+		_splash_dialog.hide()
 
 
 func get_last_project_path() -> String:
