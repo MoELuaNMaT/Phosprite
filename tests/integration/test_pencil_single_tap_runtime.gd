@@ -203,3 +203,29 @@ func test_pencil_single_tap_and_two_pixel_drag_draw_starting_pixel() -> void:
 	Tools.pixel_perfect = prev_pp
 	Tools.assign_tool(prev_tool, MOUSE_BUTTON_LEFT)
 	Tools.assign_color(prev_color, MOUSE_BUTTON_LEFT, false)
+
+
+func test_eraser_ignores_unchanged_pixel_snapshots() -> void:
+	var project := Global.current_project
+	var eraser := BaseDrawTool.new()
+	eraser._is_eraser = true
+	var cel := project.get_current_cel() as PixelCel
+	check_true(cel != null, "fixture requires a pixel layer")
+	if cel != null:
+		var image := cel.get_image()
+		var pos := Vector2i(2, 2)
+		var original := image.get_pixelv(pos)
+		image.set_pixelv(pos, Color.TRANSPARENT)
+		var before := project.undo_redo.get_version()
+		eraser.prepare_undo()
+		eraser.commit_undo()
+		check_eq(project.undo_redo.get_version(), before, "empty erase preserves history")
+		image.set_pixelv(pos, Color.WHITE)
+		eraser.prepare_undo()
+		image.set_pixelv(pos, Color.TRANSPARENT)
+		eraser.commit_undo()
+		check_true(project.undo_redo.get_version() != before, "changed pixels retain undo")
+		project.undo_redo.undo()
+		check_eq(image.get_pixelv(pos), Color.WHITE, "undo restores erased pixel")
+		image.set_pixelv(pos, original)
+	eraser.free()

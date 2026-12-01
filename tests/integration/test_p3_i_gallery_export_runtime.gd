@@ -33,7 +33,9 @@ func test_failed_single_export_retains_project_for_retry() -> void:
 	var target := _coordinator._preview_project
 	_coordinator._on_configured_export_finished(false, target)
 	check_true(_coordinator.busy, "a retry must retain ownership")
-	check_eq(_coordinator.export_dialog._target_project(), target, "retry must use the same project")
+	check_eq(
+		_coordinator.export_dialog._target_project(), target, "retry must use the same project"
+	)
 	_coordinator.export_dialog.hide()
 	_coordinator._on_configured_export_canceled(target)
 	check_true(not _coordinator.busy, "cancel releases target")
