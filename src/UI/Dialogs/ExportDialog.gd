@@ -509,7 +509,9 @@ func _on_about_to_popup() -> void:
 	get_ok_button().text = "Export"
 	Global.transform_content_confirmed.emit()
 	var project := _target_project()
-	%ExportJSON.set_pressed_no_signal(project.export_profile.export_json and not %ExportJSON.disabled)
+	%ExportJSON.set_pressed_no_signal(
+		project.export_profile.export_json and not %ExportJSON.disabled
+	)
 	path_line_edit.editable = not _profile_only
 	if SHARE_SERVICE.is_share_export_platform():
 		# Destination is selected later in iOS Share Sheet. The Pixelorama exporter

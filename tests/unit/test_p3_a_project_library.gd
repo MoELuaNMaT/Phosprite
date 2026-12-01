@@ -257,7 +257,7 @@ func test_project_and_save_sources_persist_uuid_and_gallery_contract() -> void:
 	)
 	check_has(
 		save_src,
-		"zip_packer.start_file(ProjectLibraryScript.GALLERY_ENTRY)",
+		"archive.add(ProjectLibraryScript.GALLERY_ENTRY,",
 		"normal PXO writes must include gallery.json",
 	)
 

@@ -455,6 +455,20 @@ func serialize() -> Dictionary:
 	return project_data
 
 
+## Old archives numbered streams without counting empty audio layers.
+static func uses_compact_audio_entries(layers_data: Array, reader: ZIPReader) -> bool:
+	if reader == null:
+		return false
+	var audio_count := 0
+	var last_stream_layer := -1
+	for layer in layers_data:
+		if layer is Dictionary and int(layer.get("type", -1)) == Global.LayerTypes.AUDIO:
+			if not str(layer.get("audio_type", "")).is_empty():
+				last_stream_layer = audio_count
+			audio_count += 1
+	return last_stream_layer >= 0 and not reader.file_exists("audio/%d" % last_stream_layer)
+
+
 func deserialize(dict: Dictionary, zip_reader: ZIPReader = null, file: FileAccess = null) -> void:
 	about_to_deserialize.emit(dict)
 	var legacy_project_outline_enabled := bool(dict.get("auto_outline_enabled", false))
@@ -512,19 +526,7 @@ func deserialize(dict: Dictionary, zip_reader: ZIPReader = null, file: FileAcces
 		var layers_3d_count := 0
 		var audio_layers := 0
 		var audio_streams := 0
-		var compact_audio_entries := false
-		if is_instance_valid(zip_reader):
-			var last_stream_layer := -1
-			var audio_count := 0
-			for metadata in dict.layers:
-				if int(metadata.get("type", -1)) == Global.LayerTypes.AUDIO:
-					if not str(metadata.get("audio_type", "")).is_empty():
-						last_stream_layer = audio_count
-					audio_count += 1
-			# Older writers numbered streams without counting preceding empty audio layers.
-			compact_audio_entries = (
-				last_stream_layer >= 0 and not zip_reader.file_exists("audio/%s" % last_stream_layer)
-			)
+		var compact_audio_entries := uses_compact_audio_entries(dict.layers, zip_reader)
 		for saved_layer in dict.layers:
 			match int(saved_layer.get("type", Global.LayerTypes.PIXEL)):
 				Global.LayerTypes.PIXEL:

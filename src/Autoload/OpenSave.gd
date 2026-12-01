@@ -649,9 +649,14 @@ func save_pxo_file(
 		for cel in frame.cels:
 			var cel_image := cel.get_image() as ImageExtended
 			if is_instance_valid(cel_image) and cel is PixelCel:
-				archive.add("image_data/frames/%s/layer_%s" % [frame_index, cel_index], cel_image.get_data())
+				archive.add(
+					"image_data/frames/%s/layer_%s" % [frame_index, cel_index], cel_image.get_data()
+				)
 				if project.is_indexed() and is_instance_valid(cel_image.indices_image):
-					archive.add("image_data/frames/%s/indices_layer_%s" % [frame_index, cel_index], cel_image.indices_image.get_data())
+					archive.add(
+						"image_data/frames/%s/indices_layer_%s" % [frame_index, cel_index],
+						cel_image.indices_image.get_data()
+					)
 			cel_index += 1
 		frame_index += 1
 	var brush_index := 0
@@ -660,7 +665,10 @@ func save_pxo_file(
 		brush_index += 1
 	for i in project.reference_images.size():
 		var reference_image := project.reference_images[i]
-		archive.add("image_data/reference_images/reference_%s" % i, reference_image.texture.get_image().get_data())
+		archive.add(
+			"image_data/reference_images/reference_%s" % i,
+			reference_image.texture.get_image().get_data()
+		)
 	if project.tiles.has_mask:
 		archive.add("image_data/tile_map", project.tiles.tile_mask.get_data())
 	for i in project.tilesets.size():
@@ -704,9 +712,12 @@ func save_pxo_file(
 		if temp_path != path:
 			DirAccess.remove_absolute(temp_path)
 		if not quiet and is_instance_valid(Global.error_dialog):
-			Global.popup_error(tr("File failed to save. Error code %s (%s)") % [
-				archive.error, error_string(archive.error)
-			])
+			Global.popup_error(
+				(
+					tr("File failed to save. Error code %s (%s)")
+					% [archive.error, error_string(archive.error)]
+				)
+			)
 		return false
 
 	if OS.has_feature("web") and not autosave:

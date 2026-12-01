@@ -172,6 +172,7 @@ static func _validate_snapshot_contents(
 						return false
 	var scene_index := 0
 	var audio_index := 0
+	var compact_audio := Project.uses_compact_audio_entries(layers, reader)
 	for layer: Dictionary in layers:
 		var asset := ""
 		match int(layer.get("type", -1)):
@@ -181,7 +182,9 @@ static func _validate_snapshot_contents(
 			Global.LayerTypes.AUDIO:
 				if not str(layer.get("audio_type", "")).is_empty():
 					asset = "audio/%d" % audio_index
-				audio_index += 1
+					audio_index += 1
+				elif not compact_audio:
+					audio_index += 1
 		if not asset.is_empty():
 			if use_cd_sizes:
 				if int(entry_sizes.get(asset, 0)) <= 0:

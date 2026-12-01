@@ -43,6 +43,48 @@ class SuspendingTestExporter:
 		return payload
 
 
+func test_empty_audio_before_wav_survives_save_and_legacy_numbering() -> void:
+	_reset_test_root()
+	var path := PROJECTS_DIR.path_join("audio.pxo")
+	var project := _create_test_project("audio", Vector2i(8, 8), [Color.RED], true)
+	var empty := AudioLayer.new(project)
+	var track := AudioLayer.new(project)
+	var wav := AudioStreamWAV.new()
+	wav.data = PackedByteArray([0, 11, 22, 33])
+	track.audio = wav
+	for layer: AudioLayer in [empty, track]:
+		project.layers.append(layer)
+		project.frames[0].cels.append(layer.new_empty_cel())
+	project.order_layers()
+	check_true(OpenSave.save_pxo_file(path, true, false, project, true), "write audio project")
+	var legacy_path := PROJECTS_DIR.path_join("legacy.pxo")
+	var reader := ZIPReader.new()
+	check_eq(reader.open(path), OK, "open modern fixture")
+	var packer := ZIPPacker.new()
+	check_eq(packer.open(legacy_path), OK, "open legacy fixture")
+	for entry in reader.get_files():
+		packer.start_file("audio/0" if entry == "audio/1" else entry)
+		packer.write_file(reader.read_file(entry))
+		packer.close_file()
+	packer.close()
+	reader.close()
+	for fixture: String in [path, legacy_path]:
+		check_true(RecoveryStore.validate_snapshot(fixture, project.project_uuid), "valid snapshot")
+		var loaded := OpenSave.open_pxo_file(fixture, false, false, true)
+		check_true(loaded != null, "reload audio project")
+		if loaded != null:
+			var tracks := loaded.get_all_audio_layers(false)
+			check_eq(tracks.size(), 2, "retain both audio layers")
+			if tracks.size() == 2:
+				check_true(tracks[0].audio == null, "retain empty track")
+				var restored := tracks[1].audio as AudioStreamWAV
+				check_true(restored != null, "retain WAV in its original layer")
+				if restored != null:
+					check_eq(restored.data, wav.data, "retain all samples")
+			loaded.remove()
+	project.remove()
+
+
 func test_failed_final_rename_preserves_dirty_project() -> void:
 	_reset_test_root()
 	var project := _create_test_project("keep", Vector2i(8, 8), [Color.RED], false)
