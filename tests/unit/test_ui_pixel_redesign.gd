@@ -89,8 +89,7 @@ func test_theme_bridge_applies_pixel_styleboxes_without_nested_panel_borders() -
 					if chk_img.get_pixel(x, y).is_equal_approx(Color.WHITE):
 						has_white = true
 			check_true(
-				not has_white,
-				"CheckBox checked uses solid accent fill without white checkmark"
+				not has_white, "CheckBox checked uses solid accent fill without white checkmark"
 			)
 		check_true(
 			t.get_icon(&"grabber", &"HSlider") is ImageTexture,
