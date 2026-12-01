@@ -197,7 +197,12 @@ func test_cold_launch_boot_splash_and_gallery_brand_icon_are_clean() -> void:
 	check_has(
 		ios_wf,
 		"PhospriteGiraffeLaunch",
-		"iOS export must rename Launch Screen to bust SplashBoard cache and skip Godot loading overlay"
+		"iOS export must use PhospriteGiraffeLaunch in Info.plist to bust SplashBoard cache"
+	)
+	check_has(
+		ios_wf,
+		'cp -R "${APP_PATH}/PhospriteGiraffeLaunch.storyboardc" "${APP_PATH}/Launch Screen.storyboardc"',
+		"iOS export must mirror PhospriteGiraffeLaunch.storyboardc to Launch Screen.storyboardc for Godot displayLoadingOverlay"
 	)
 
 

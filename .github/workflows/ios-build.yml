@@ -540,7 +540,12 @@ jobs:
           test "${SHORT_VERSION}" = "${PHOSPRITE_BUILD_VERSION}"
           test "${LAUNCH_SB}" = "PhospriteGiraffeLaunch"
           test -d "${APP_PATH}/PhospriteGiraffeLaunch.storyboardc"
-          test ! -e "${APP_PATH}/Launch Screen.storyboardc"
+          # Godot 4.7.2 GDTViewController.displayLoadingOverlay hardcodes @"Launch Screen"
+          # instead of reading UILaunchStoryboardName; mirror the compiled giraffe storyboard
+          # so the #1B1C5C giraffe overlay covers SwiftUI's white background during engine boot.
+          rm -rf "${APP_PATH}/Launch Screen.storyboardc"
+          cp -R "${APP_PATH}/PhospriteGiraffeLaunch.storyboardc" "${APP_PATH}/Launch Screen.storyboardc"
+          test -d "${APP_PATH}/Launch Screen.storyboardc"
           test "${IDENTIFIER}" = "com.phosprite.app"
           python3 - <<'PY'
           from pathlib import Path
