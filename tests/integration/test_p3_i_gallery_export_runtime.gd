@@ -24,6 +24,23 @@ func teardown() -> void:
 	_remove_tree(TEST_ROOT)
 
 
+func test_failed_single_export_retains_project_for_retry() -> void:
+	_prepare_main()
+	if _main == null:
+		return
+	check_true(_write_project_fixture(FIRST_PATH, Vector2i(8, 5), Color.RED), "write fixture")
+	check_true(_coordinator.begin_export(PackedStringArray([FIRST_PATH])), "begin export")
+	var target := _coordinator._preview_project
+	_coordinator._on_configured_export_finished(false, target)
+	check_true(_coordinator.busy, "a retry must retain ownership")
+	check_eq(
+		_coordinator.export_dialog._target_project(), target, "retry must use the same project"
+	)
+	_coordinator.export_dialog.hide()
+	_coordinator._on_configured_export_canceled(target)
+	check_true(not _coordinator.busy, "cancel releases target")
+
+
 func test_batch_export_reuses_profile_without_cross_project_cache() -> void:
 	_prepare_main()
 	if _main == null:

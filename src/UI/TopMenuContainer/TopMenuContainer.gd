@@ -1360,7 +1360,7 @@ func _save_project_file() -> void:
 
 
 func _export_file() -> void:
-	if Global.current_project.was_exported == false:
+	if OS.get_name() == "iOS" or not Global.current_project.was_exported:
 		_popup_dialog(Global.export_dialog)
 	else:
 		Export.external_export()

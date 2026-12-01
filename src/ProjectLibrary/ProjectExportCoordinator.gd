@@ -79,7 +79,7 @@ func run_batch(paths: PackedStringArray, profile: ExportProfile) -> Dictionary:
 			break
 
 	_restore_editor_export_ui()
-	return {"exported": exported, "failed": failed}
+	return {"exported": exported, "failed": failed, "unprocessed": paths.slice(completed)}
 
 
 func _on_gallery_profile_confirmed(profile: ExportProfile) -> void:
@@ -96,23 +96,25 @@ func _on_gallery_profile_confirmed(profile: ExportProfile) -> void:
 	if failed.is_empty():
 		Global.notification_label(tr("%d projects exported") % exported.size())
 	else:
-		Global.popup_error(
-			tr("%d project(s) exported; %d failed.") % [exported.size(), failed.size()]
-		)
+		var message := tr("%d project(s) exported; %d failed.") % [exported.size(), failed.size()]
+		var unprocessed: PackedStringArray = result["unprocessed"]
+		if not unprocessed.is_empty():
+			var names := PackedStringArray()
+			for path in unprocessed:
+				names.append(path.get_file())
+			message += "\n" + tr("Not processed (%d):") % names.size() + "\n" + "\n".join(names)
+		Global.popup_error(message)
 	batch_finished.emit(exported, failed)
 	_reset_request()
 
 
 func _on_configured_export_finished(success: bool, project: Project) -> void:
-	if not busy or _batch_mode or project != _preview_project:
+	if not success or not busy or _batch_mode or project != _preview_project:
 		return
 	Global.dialog_open(false)
 	var exported := PackedStringArray()
 	var failed := PackedStringArray()
-	if success:
-		exported.append(_paths[0])
-	else:
-		failed.append(_paths[0])
+	exported.append(_paths[0])
 	_release_preview()
 	export_dialog.clear_configured_project()
 	_restore_editor_export_ui()

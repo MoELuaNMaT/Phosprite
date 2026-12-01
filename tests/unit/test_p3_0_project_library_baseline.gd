@@ -68,12 +68,12 @@ func test_p3_0_pxo_container_identity_is_unchanged() -> void:
 	)
 	check_has(
 		src,
-		'zip_packer.start_file("data.json")',
+		'archive.add("data.json",',
 		".pxo must retain its data.json payload",
 	)
 	check_has(
 		src,
-		'zip_packer.start_file("mimetype")',
+		'archive.add("mimetype",',
 		".pxo must retain its mimetype entry",
 	)
 	check_has(

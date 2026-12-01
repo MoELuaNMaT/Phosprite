@@ -5137,3 +5137,9 @@ msgid ""
 "This makes the pxo file larger and is useful for importing by third-party software\n"
 "or CLI exporting. Loading pxo files in Phosprite does not need this option to be enabled."
 msgstr ""
+
+msgid "Not processed (%d):"
+msgstr ""
+
+msgid "JSON unavailable for single-file sharing"
+msgstr ""

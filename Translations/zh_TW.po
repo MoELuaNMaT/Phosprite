@@ -5163,3 +5163,9 @@ msgid ""
 msgstr ""
 "啟用後，每幀最終混合後的圖像也會一併存入 pxo 檔案中。\n"
 "這會增大 pxo 檔案體積，便於第三方軟體匯入或命令列匯出；在 Phosprite 中直接打開 pxo 檔案無需開啟此項。"
+
+msgid "Not processed (%d):"
+msgstr "未處理（%d）："
+
+msgid "JSON unavailable for single-file sharing"
+msgstr "單檔分享不支援附加 JSON"

@@ -113,8 +113,8 @@ func _draw_brush_image(image: Image, src_rect: Rect2i, dst: Vector2i) -> void:
 			draw_image.blit_rect_mask(_clear_image, image, src_rect, dst)
 			draw_image.convert_rgb_to_indexed()
 	else:
-		for xx in image.get_size().x:
-			for yy in image.get_size().y:
+		for xx in range(src_rect.position.x, src_rect.end.x):
+			for yy in range(src_rect.position.y, src_rect.end.y):
 				if image.get_pixel(xx, yy).a > 0:
 					var pos := Vector2i(xx, yy) + dst - src_rect.position
 					_set_pixel(pos, true)

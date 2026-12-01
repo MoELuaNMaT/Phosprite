@@ -324,8 +324,9 @@ func _draw_brush_image(brush_image: Image, src_rect: Rect2i, dst: Vector2i) -> v
 	var images := _get_selected_draw_images()
 	for draw_image in images:
 		if Tools.alpha_locked:
-			var mask := draw_image.get_region(Rect2i(dst, effective_brush.get_size()))
-			draw_image.blend_rect_mask(effective_brush, mask, src_rect, dst)
+			var stamp := effective_brush.get_region(src_rect)
+			var mask := draw_image.get_region(Rect2i(dst, src_rect.size))
+			draw_image.blend_rect_mask(stamp, mask, Rect2i(Vector2i.ZERO, stamp.get_size()), dst)
 		else:
 			draw_image.blend_rect(effective_brush, src_rect, dst)
 		draw_image.convert_rgb_to_indexed()

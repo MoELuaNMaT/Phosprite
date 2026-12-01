@@ -43,6 +43,61 @@ class SuspendingTestExporter:
 		return payload
 
 
+func test_empty_audio_before_wav_survives_save_and_legacy_numbering() -> void:
+	_reset_test_root()
+	var path := PROJECTS_DIR.path_join("audio.pxo")
+	var project := _create_test_project("audio", Vector2i(8, 8), [Color.RED], true)
+	var empty := AudioLayer.new(project)
+	var track := AudioLayer.new(project)
+	var wav := AudioStreamWAV.new()
+	wav.data = PackedByteArray([0, 11, 22, 33])
+	track.audio = wav
+	for layer: AudioLayer in [empty, track]:
+		project.layers.append(layer)
+		project.frames[0].cels.append(layer.new_empty_cel())
+	project.order_layers()
+	check_true(OpenSave.save_pxo_file(path, true, false, project, true), "write audio project")
+	var legacy_path := PROJECTS_DIR.path_join("legacy.pxo")
+	var reader := ZIPReader.new()
+	check_eq(reader.open(path), OK, "open modern fixture")
+	var packer := ZIPPacker.new()
+	check_eq(packer.open(legacy_path), OK, "open legacy fixture")
+	for entry in reader.get_files():
+		packer.start_file("audio/0" if entry == "audio/1" else entry)
+		packer.write_file(reader.read_file(entry))
+		packer.close_file()
+	packer.close()
+	reader.close()
+	for fixture: String in [path, legacy_path]:
+		check_true(RecoveryStore.validate_snapshot(fixture, project.project_uuid), "valid snapshot")
+		var loaded := OpenSave.open_pxo_file(fixture, false, false, true)
+		check_true(loaded != null, "reload audio project")
+		if loaded != null:
+			var tracks := loaded.get_all_audio_layers(false)
+			check_eq(tracks.size(), 2, "retain both audio layers")
+			if tracks.size() == 2:
+				check_true(tracks[0].audio == null, "retain empty track")
+				var restored := tracks[1].audio as AudioStreamWAV
+				check_true(restored != null, "retain WAV in its original layer")
+				if restored != null:
+					check_eq(restored.data, wav.data, "retain all samples")
+			loaded.remove()
+	project.remove()
+
+
+func test_failed_final_rename_preserves_dirty_project() -> void:
+	_reset_test_root()
+	var project := _create_test_project("keep", Vector2i(8, 8), [Color.RED], false)
+	project.has_changed = true
+	var target := PROJECTS_DIR.path_join("occupied.pxo")
+	DirAccess.make_dir_recursive_absolute(target)
+	check_true(not OpenSave.save_pxo_file(target, false, false, project, true), "replace must fail")
+	check_true(project.has_changed, "failed replace must retain edits")
+	check_eq(project.name, "keep", "failed replace must retain the display name")
+	check_true(DirAccess.dir_exists_absolute(target), "original destination must survive")
+	project.remove()
+
+
 func teardown() -> void:
 	Export._animation_exporter_override = null
 	Export.processed_images.clear()
@@ -239,12 +294,16 @@ func test_p0_11_single_validation_per_save_and_pause_flush_idempotency() -> void
 	_reset_test_root()
 	var save_uuid := Identity.generate_uuid()
 	var formal_path := PROJECTS_DIR.path_join("managed_anim.pxo")
-	var managed_project := _create_test_project(
-		"managed_anim",
-		Vector2i(16, 16),
-		[Color(0.8, 0.3, 0.1, 1.0), Color(0.1, 0.7, 0.5, 1.0)],
-		true
-	)
+	var colors := []
+	for i in 16:
+		colors.append(Color.from_hsv(float(i) / 16.0, 0.6, 0.8))
+	var managed_project := _create_test_project("managed_anim", Vector2i(256, 256), colors, true)
+	for i in 3:
+		var layer := PixelLayer.new(managed_project)
+		managed_project.layers.append(layer)
+		for frame in managed_project.frames:
+			frame.cels.append(layer.new_cel_from_image(frame.cels[0].get_image()))
+	managed_project.order_layers()
 	# Use non-transient project for formal managed autosave verification.
 	managed_project.is_transient = false
 	managed_project.project_uuid = save_uuid
@@ -255,9 +314,13 @@ func test_p0_11_single_validation_per_save_and_pause_flush_idempotency() -> void
 	coordinator.configure(true, PROJECTS_DIR, false)
 
 	RecoveryStore.reset_validation_count()
+	var start_usec := Time.get_ticks_usec()
 	check_true(
 		coordinator.flush_project(managed_project, "autosave"),
 		"initial managed autosave must succeed",
+	)
+	print(
+		"256x256, 16 frames, 4 solid layers: first save us = ", Time.get_ticks_usec() - start_usec
 	)
 	check_eq(
 		RecoveryStore.snapshot_validation_count,
@@ -272,10 +335,12 @@ func test_p0_11_single_validation_per_save_and_pause_flush_idempotency() -> void
 	second_cel.get_image().fill(Color(0.9, 0.8, 0.1, 1.0))
 	managed_project.has_changed = true
 	RecoveryStore.reset_validation_count()
+	start_usec = Time.get_ticks_usec()
 	check_true(
 		coordinator.flush_project(managed_project, "background"),
 		"background flush over existing formal PXO must succeed",
 	)
+	print("256x256, 16 frames, 4 solid layers: overwrite us = ", Time.get_ticks_usec() - start_usec)
 	check_eq(
 		RecoveryStore.snapshot_validation_count,
 		1,

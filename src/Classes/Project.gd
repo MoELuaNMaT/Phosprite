@@ -455,6 +455,20 @@ func serialize() -> Dictionary:
 	return project_data
 
 
+## Old archives numbered streams without counting empty audio layers.
+static func uses_compact_audio_entries(layers_data: Array, reader: ZIPReader) -> bool:
+	if reader == null:
+		return false
+	var audio_count := 0
+	var last_stream_layer := -1
+	for layer in layers_data:
+		if layer is Dictionary and int(layer.get("type", -1)) == Global.LayerTypes.AUDIO:
+			if not str(layer.get("audio_type", "")).is_empty():
+				last_stream_layer = audio_count
+			audio_count += 1
+	return last_stream_layer >= 0 and not reader.file_exists("audio/%d" % last_stream_layer)
+
+
 func deserialize(dict: Dictionary, zip_reader: ZIPReader = null, file: FileAccess = null) -> void:
 	about_to_deserialize.emit(dict)
 	var legacy_project_outline_enabled := bool(dict.get("auto_outline_enabled", false))
@@ -511,6 +525,8 @@ func deserialize(dict: Dictionary, zip_reader: ZIPReader = null, file: FileAcces
 	if dict.has("frames") and dict.has("layers"):
 		var layers_3d_count := 0
 		var audio_layers := 0
+		var audio_streams := 0
+		var compact_audio_entries := uses_compact_audio_entries(dict.layers, zip_reader)
 		for saved_layer in dict.layers:
 			match int(saved_layer.get("type", Global.LayerTypes.PIXEL)):
 				Global.LayerTypes.PIXEL:
@@ -552,8 +568,12 @@ func deserialize(dict: Dictionary, zip_reader: ZIPReader = null, file: FileAcces
 					layers.append(LayerTileMap.new(self, null))
 				Global.LayerTypes.AUDIO:
 					var layer := AudioLayer.new(self)
-					var audio_path := "audio/%s" % audio_layers
-					if zip_reader.file_exists(audio_path):
+					var audio_index := audio_streams if compact_audio_entries else audio_layers
+					var audio_path := "audio/%s" % audio_index
+					var has_stream := not str(saved_layer.get("audio_type", "")).is_empty()
+					if has_stream:
+						audio_streams += 1
+					if has_stream and zip_reader.file_exists(audio_path):
 						var audio_data := zip_reader.read_file(audio_path)
 						var stream: AudioStream
 						if saved_layer.get("audio_type", "") == "AudioStreamMP3":

@@ -49,7 +49,7 @@ func _ready() -> void:
 	overflow_button.pressed.connect(_on_overflow_pressed)
 	share_export_button.pressed.connect(_on_share_export_pressed)
 	mode_switch_button.toggled.connect(_on_mode_switch_toggled)
-	share_export_button.custom_minimum_size = Vector2(32.0, 32.0)
+	share_export_button.custom_minimum_size = Vector2(44.0, 44.0)
 	var timeline := Global.animation_timeline as AnimationTimeline
 	if (
 		is_instance_valid(timeline)

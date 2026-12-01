@@ -190,6 +190,26 @@ func test_p3_b_source_contract_keeps_timing_and_stage_boundaries() -> void:
 	)
 
 
+func test_recovery_requires_scene_and_nonempty_audio_layer_assets() -> void:
+	var path := RecoveryStore.staging_path(TEST_UUID)
+	check_true(_write_snapshot(path, TEST_UUID), "fixture must open")
+	var reader := ZIPReader.new()
+	check_eq(reader.open(path), OK, "open test archive")
+	var data: Dictionary = JSON.parse_string(reader.read_file("data.json").get_string_from_utf8())
+	for layer in [
+		{"type": Global.LayerTypes.THREE_D},
+		{"type": Global.LayerTypes.AUDIO, "audio_type": "AudioStreamWAV"},
+	]:
+		data["layers"] = [layer]
+		check_true(
+			not RecoveryStore._validate_snapshot_contents(reader, data),
+			"missing referenced scene or audio must reject the snapshot",
+		)
+	data["layers"] = [{"type": Global.LayerTypes.AUDIO, "audio_type": ""}]
+	check_true(RecoveryStore._validate_snapshot_contents(reader, data), "empty audio is valid")
+	reader.close()
+
+
 func _write_snapshot(
 	path: String, project_uuid: String, omit_pixel_data := false, truncate_pixel_data := false
 ) -> bool:

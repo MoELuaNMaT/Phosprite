@@ -202,7 +202,7 @@ func test_cold_launch_boot_splash_and_gallery_brand_icon_are_clean() -> void:
 	check_has(
 		ios_wf,
 		'cp -R "${APP_PATH}/PhospriteGiraffeLaunch.storyboardc" "${APP_PATH}/Launch Screen.storyboardc"',
-		"iOS export must mirror PhospriteGiraffeLaunch.storyboardc to Launch Screen.storyboardc for Godot displayLoadingOverlay"
+		"Godot's loading overlay must use the bundled launch storyboard"
 	)
 
 
