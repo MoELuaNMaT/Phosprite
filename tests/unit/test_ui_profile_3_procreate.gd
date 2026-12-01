@@ -298,17 +298,17 @@ func test_profile_3_tool_options_are_advanced_and_floating() -> void:
 	)
 	check_has(
 		builtins,
-		"ui3_tool_options.minimum_size = Vector2(208.0, 112.0)",
+		"ui3_tool_options.minimum_size = Vector2(128.0, 112.0)",
 		"secondary tool options must be usable on a touch screen",
 	)
 	check_has(
 		builtins,
-		"ui3_tool_options.preferred_size = Vector2(260.0, 220.0)",
+		"ui3_tool_options.preferred_size = Vector2(140.0, 220.0)",
 		"secondary options are a proper resizable floating window",
 	)
 	check_has(
 		builtins,
-		"ui3_tool_options.maximum_size = Vector2(360.0, 620.0)",
+		"ui3_tool_options.maximum_size = Vector2(180.0, 620.0)",
 		"secondary options have room for larger dynamic tool forms",
 	)
 

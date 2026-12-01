@@ -52,8 +52,10 @@ func _init(host: Control, get_index: Callable, on_select: Callable) -> void:
 	_trigger.custom_minimum_size = ICON_SIZE
 	_trigger.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_trigger.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_trigger.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_trigger.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_trigger.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	_trigger.add_theme_constant_override(&"icon_max_width", 18)
 	_trigger.add_theme_font_size_override(&"font_size", ICON_CAPTION_FONT_SIZE)
 	_trigger.clip_text = true
 	_trigger.focus_mode = Control.FOCUS_NONE
@@ -82,8 +84,10 @@ func _init(host: Control, get_index: Callable, on_select: Callable) -> void:
 		choice.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		choice.icon = original.icon
+		choice.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		choice.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		choice.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		choice.add_theme_constant_override(&"icon_max_width", 22)
 		choice.add_theme_font_size_override(&"font_size", ICON_CAPTION_FONT_SIZE)
 		choice.clip_text = true
 		choice.tooltip_text = original.tooltip_text

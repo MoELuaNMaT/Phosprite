@@ -50,7 +50,7 @@ const QUICK_MIN_VISIBLE_HEIGHT := 104.0
 const QUICK_SLIDER_HEIGHT := 106.0
 const PALETTE_HEADER_HEIGHT := 36.0
 const TOOL_OPTIONS_MARGIN := Vector2(8.0, 8.0)
-const OPTIONS_CONTENT_PADDING := Vector2(22.0, 72.0)
+const OPTIONS_CONTENT_PADDING := Vector2(16.0, 72.0)
 const OPTIONS_MAX_VIEWPORT_RATIO := 0.82
 const SELECTED_TOOL_TINT := Color(0.45, 0.78, 1.0, 1.0)
 const UNSELECTED_TOOL_TINT := Color.WHITE
@@ -599,20 +599,16 @@ func _on_toolbar_tool_pressed(_proxy: BaseButton, source: BaseButton) -> void:
 	var target := StringName(source.name)
 	var selection_family := _is_selection_family_source(source)
 	var shape_family := _is_shape_family_source(source)
-	if selection_family:
-		target = _family_recent_tool(true)
-	elif shape_family:
-		target = _family_recent_tool(false)
-	# Folded icons toggle their actual tool chooser only when already selected.
-	# Other icons keep the existing tool-settings toggle behavior.
-	if (
-		(selection_family or shape_family)
-		and _source_represents_tool(source, _current_left_tool_name())
-		and is_instance_valid(_tool_buttons)
-	):
-		_tool_buttons.call("toggle_ios_family_menu", selection_family, _proxy)
-		_refresh_taskbar.call_deferred()
-		return
+	if selection_family or shape_family:
+		if _source_represents_tool(source, _current_left_tool_name()):
+			target = _current_left_tool_name()
+		else:
+			target = _family_recent_tool(selection_family)
+	# UI3 embeds the Selection/Shape family switcher directly inside the floating
+	# Tool Options panel, so tapping the taskbar icon never opens the legacy
+	# PopupMenu chooser—it toggles the Tool Options panel like every other tool.
+	if is_instance_valid(_tool_buttons) and _tool_buttons.has_method("_hide_ios_family_menus"):
+		_tool_buttons.call("_hide_ios_family_menus")
 	_select_tool_and_toggle_options(target)
 
 
@@ -777,6 +773,7 @@ func _refresh_family_row(current: StringName) -> void:
 	elif current in SHAPE_TOOLS:
 		family = SHAPE_TOOLS
 	_family_row.visible = not family.is_empty()
+	_family_row.alignment = FlowContainer.ALIGNMENT_CENTER
 	if family.is_empty():
 		return
 
@@ -787,6 +784,8 @@ func _refresh_family_row(current: StringName) -> void:
 		var button := Button.new()
 		button.name = StringName("Family_" + String(tool_name))
 		button.custom_minimum_size = FAMILY_BUTTON_SIZE
+		button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		button.focus_mode = Control.FOCUS_NONE
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		var pixel_mode := Chrome.active_mode()

@@ -199,6 +199,7 @@ func _make_selection_action_button(label: String, icon: Texture2D, caption: Stri
 	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	button.add_theme_constant_override(&"icon_max_width", 18)
 	button.text = tr(caption)
 	button.add_theme_font_size_override(&"font_size", 9)
 	button.clip_text = true

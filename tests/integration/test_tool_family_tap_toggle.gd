@@ -74,25 +74,24 @@ func test_family_popup_placement_stays_visible_on_both_sides_of_ipad() -> void:
 
 func test_ui3_family_proxy_uses_same_toggle_and_keeps_other_settings() -> void:
 	var source := FileAccess.get_file_as_string("res://src/UI/Workspace/WorkspaceUIProfile3.gd")
-	check_has(
-		source,
-		'_tool_buttons.call("toggle_ios_family_menu", selection_family, _proxy)',
-		"selected UI3 family icon opens or closes the shared family chooser",
+	check_true(
+		not source.contains("toggle_ios_family_menu"),
+		"UI3 disables the legacy family PopupMenu because FamilyChooser lives inside Tool Options",
 	)
 	check_has(
 		source,
 		"_source_represents_tool(source, _current_left_tool_name())",
-		"UI3 only opens family choices for its currently active family",
+		"UI3 preserves the active family sub-tool when toggling its options panel",
 	)
 	check_has(
 		source,
 		"_select_tool_and_toggle_options(target)",
-		"other UI3 buttons continue to open and close their tool settings",
+		"UI3 toolbar buttons open and close their tool settings uniformly",
 	)
 	check_has(
 		source,
-		"_refresh_taskbar.call_deferred()",
-		"UI3 keeps active tool highlighting consistent after family clicks",
+		"button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER",
+		"UI3 FamilyChooser sub-tool buttons center their icons horizontally",
 	)
 
 
