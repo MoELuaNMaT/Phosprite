@@ -87,6 +87,7 @@ func test_timeline_share_export_button_is_fixed_and_uses_existing_export_action(
 	check_eq(share_button.get_parent(), accessory, "Export must stay outside overflow content")
 	check_true(share_button.visible, "Export remains visible in the animation header")
 	check_true(share_button.icon != null, "Export has its own share icon")
+	check_true(share_button.size.x >= 44 and share_button.size.y >= 44, "44-unit touch target")
 	check_true(
 		share_button.pressed.is_connected(Callable(accessory, "_on_share_export_pressed")),
 		"Export is connected to its click handler"

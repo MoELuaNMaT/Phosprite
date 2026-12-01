@@ -170,6 +170,24 @@ static func _validate_snapshot_contents(
 						return false
 					if reader.read_file(index_path).size() != width * height:
 						return false
+	var scene_index := 0
+	var audio_index := 0
+	for layer: Dictionary in layers:
+		var asset := ""
+		match int(layer.get("type", -1)):
+			Global.LayerTypes.THREE_D:
+				asset = "scene/%d" % scene_index
+				scene_index += 1
+			Global.LayerTypes.AUDIO:
+				if not str(layer.get("audio_type", "")).is_empty():
+					asset = "audio/%d" % audio_index
+				audio_index += 1
+		if not asset.is_empty():
+			if use_cd_sizes:
+				if int(entry_sizes.get(asset, 0)) <= 0:
+					return false
+			elif not existing_entries.has(asset) or reader.read_file(asset).is_empty():
+				return false
 	var brushes: Variant = data.get("brushes", [])
 	var references: Variant = data.get("reference_images", [])
 	if not brushes is Array or not references is Array:

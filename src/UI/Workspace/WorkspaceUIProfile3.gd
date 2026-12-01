@@ -535,7 +535,7 @@ func _create_palette_popup() -> bool:
 	_palette_close_button.expand_icon = false
 	_palette_close_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_palette_close_button.tooltip_text = tr("Close")
-	_palette_close_button.custom_minimum_size = Vector2(24.0, 24.0)
+	_palette_close_button.custom_minimum_size = Vector2(44.0, 44.0)
 	_palette_close_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_palette_close_button.pressed.connect(_close_palette_popup)
 	heading_row.add_child(_palette_close_button)

@@ -1286,6 +1286,9 @@ func save_project(path: String, through_dialog := true) -> void:
 	if success:
 		open_sprite_dialog.current_dir = path.get_base_dir()
 	if is_quitting_on_save:
+		if not success:
+			is_quitting_on_save = false
+			return
 		changed_projects_on_quit.pop_front()
 		_save_on_quit_confirmation()
 

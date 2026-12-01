@@ -105,6 +105,8 @@ func _ready() -> void:
 			path_button.hide()
 			directory_path_label.hide()
 			file_format_options.show()
+			%ExportJSON.disabled = true
+			%ExportJSON.text = tr("JSON unavailable for single-file sharing")
 		elif OS.get_name() == "Android":
 			path_dialog_popup.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 			directory_path_label.visible = true
@@ -507,6 +509,7 @@ func _on_about_to_popup() -> void:
 	get_ok_button().text = "Export"
 	Global.transform_content_confirmed.emit()
 	var project := _target_project()
+	%ExportJSON.set_pressed_no_signal(project.export_profile.export_json and not %ExportJSON.disabled)
 	path_line_edit.editable = not _profile_only
 	if SHARE_SERVICE.is_share_export_platform():
 		# Destination is selected later in iOS Share Sheet. The Pixelorama exporter

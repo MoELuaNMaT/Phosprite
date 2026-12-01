@@ -511,6 +511,20 @@ func deserialize(dict: Dictionary, zip_reader: ZIPReader = null, file: FileAcces
 	if dict.has("frames") and dict.has("layers"):
 		var layers_3d_count := 0
 		var audio_layers := 0
+		var audio_streams := 0
+		var compact_audio_entries := false
+		if is_instance_valid(zip_reader):
+			var last_stream_layer := -1
+			var audio_count := 0
+			for metadata in dict.layers:
+				if int(metadata.get("type", -1)) == Global.LayerTypes.AUDIO:
+					if not str(metadata.get("audio_type", "")).is_empty():
+						last_stream_layer = audio_count
+					audio_count += 1
+			# Older writers numbered streams without counting preceding empty audio layers.
+			compact_audio_entries = (
+				last_stream_layer >= 0 and not zip_reader.file_exists("audio/%s" % last_stream_layer)
+			)
 		for saved_layer in dict.layers:
 			match int(saved_layer.get("type", Global.LayerTypes.PIXEL)):
 				Global.LayerTypes.PIXEL:
@@ -552,8 +566,12 @@ func deserialize(dict: Dictionary, zip_reader: ZIPReader = null, file: FileAcces
 					layers.append(LayerTileMap.new(self, null))
 				Global.LayerTypes.AUDIO:
 					var layer := AudioLayer.new(self)
-					var audio_path := "audio/%s" % audio_layers
-					if zip_reader.file_exists(audio_path):
+					var audio_index := audio_streams if compact_audio_entries else audio_layers
+					var audio_path := "audio/%s" % audio_index
+					var has_stream := not str(saved_layer.get("audio_type", "")).is_empty()
+					if has_stream:
+						audio_streams += 1
+					if has_stream and zip_reader.file_exists(audio_path):
 						var audio_data := zip_reader.read_file(audio_path)
 						var stream: AudioStream
 						if saved_layer.get("audio_type", "") == "AudioStreamMP3":

@@ -43,6 +43,19 @@ class SuspendingTestExporter:
 		return payload
 
 
+func test_failed_final_rename_preserves_dirty_project() -> void:
+	_reset_test_root()
+	var project := _create_test_project("keep", Vector2i(8, 8), [Color.RED], false)
+	project.has_changed = true
+	var target := PROJECTS_DIR.path_join("occupied.pxo")
+	DirAccess.make_dir_recursive_absolute(target)
+	check_true(not OpenSave.save_pxo_file(target, false, false, project, true), "replace must fail")
+	check_true(project.has_changed, "failed replace must retain edits")
+	check_eq(project.name, "keep", "failed replace must retain the display name")
+	check_true(DirAccess.dir_exists_absolute(target), "original destination must survive")
+	project.remove()
+
+
 func teardown() -> void:
 	Export._animation_exporter_override = null
 	Export.processed_images.clear()

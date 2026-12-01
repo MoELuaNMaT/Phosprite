@@ -485,6 +485,19 @@ func _is_cel_selected(project: Project, frame: Frame, layer_index: int) -> bool:
 	return [project.frames.find(frame), layer_index] in project.selected_cels
 
 
+static func _write_export_text(path: String, content: String) -> Error:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	var written := file.store_string(content)
+	file.flush()
+	var err := file.get_error()
+	file.close()
+	if not written and err == OK:
+		return ERR_FILE_CANT_WRITE
+	return err
+
+
 func export_processed_images(
 	ignore_overwrites: bool, export_dialog: ConfirmationDialog, project := Global.current_project
 ) -> bool:
@@ -590,7 +603,7 @@ func export_processed_images(
 					)
 				return false
 	_scale_processed_images(export_profile.resize, export_profile.interpolation)
-	if export_profile.export_json:
+	if export_profile.export_json and OS.get_name() != "iOS":
 		var json := JSON.stringify(project.serialize())
 		var json_file_name := project.name + ".json"
 		if OS.has_feature("web"):
@@ -598,8 +611,12 @@ func export_processed_images(
 			JavaScriptBridge.download_buffer(json_buffer, json_file_name, "application/json")
 		else:
 			var json_path := export_profile.directory_path.path_join(json_file_name)
-			var json_file := FileAccess.open(json_path, FileAccess.WRITE)
-			json_file.store_string(json)
+			var err := _write_export_text(json_path, json)
+			if err != OK:
+				Global.popup_error(
+					tr("File failed to save. Error code %s (%s)") % [err, error_string(err)]
+				)
+				return false
 	# override if a custom export is chosen
 	if export_profile.file_format in custom_exporter_generators.keys():
 		# Divert the path to the custom exporter instead
@@ -687,9 +704,7 @@ func export_processed_images(
 					)
 				elif export_profile.file_format == FileFormat.SVG:
 					var svg_str := image_to_svg(processed_images[i].image)
-					var svg_file := FileAccess.open(export_paths[i], FileAccess.WRITE)
-					err = FileAccess.get_open_error()
-					svg_file.store_string(svg_str)
+					err = _write_export_text(export_paths[i], svg_str)
 				elif export_profile.file_format == FileFormat.EXR:
 					err = processed_images[i].image.save_exr(export_paths[i])
 				if err != OK:
@@ -698,13 +713,14 @@ func export_processed_images(
 					)
 					return false
 
-	if is_instance_valid(Global.main_viewport):
+	var share_export := OS.get_name() == "iOS"
+	if not share_export and is_instance_valid(Global.main_viewport):
 		Global.notification_label("File(s) exported")
 	# Store settings for quick export and when the dialog is opened again
 	var file_name_with_ext := (
 		project.export_profile.file_name + file_format_string(project.export_profile.file_format)
 	)
-	project.was_exported = true
+	project.was_exported = not share_export
 	if (
 		not project.is_transient
 		and is_instance_valid(Global.top_menu_container)

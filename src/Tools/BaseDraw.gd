@@ -401,6 +401,9 @@ func commit_undo(action := "Draw") -> void:
 			tile_editing_mode = TileSetPanel.TileEditingMode.STACK
 		var used_tilesets := project.update_tilemaps(_undo_data, tile_editing_mode)
 		var redo_data := _get_undo_data()
+		if _is_eraser and used_tilesets.is_empty() and redo_data == _undo_data:
+			_undo_data.clear()
+			return
 		var frame_index := -1
 		var layer_index := -1
 		if (

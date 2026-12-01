@@ -524,6 +524,35 @@ func open_v0_pxo_file(path: String, empty_project: bool, transient := false) -> 
 	return new_project
 
 
+class ProjectArchiveWriter:
+	var packer: ZIPPacker
+	var error := OK
+
+	func _init(open_packer: ZIPPacker) -> void:
+		packer = open_packer
+
+	func check(result: Error) -> void:
+		if error == OK:
+			error = result
+
+	func add(path: String, bytes: PackedByteArray) -> void:
+		if error != OK:
+			return
+		check(packer.start_file(path))
+		if error == OK:
+			check(packer.write_file(bytes))
+			check(packer.close_file())
+
+	func add_file(entry: String, path: String) -> void:
+		if error != OK:
+			return
+		var bytes := FileAccess.get_file_as_bytes(path)
+		if bytes.is_empty():
+			check(ERR_FILE_CANT_READ)
+			return
+		add(entry, bytes)
+
+
 func save_pxo_file(
 	path: String,
 	autosave: bool,
@@ -534,8 +563,6 @@ func save_pxo_file(
 	project.initialize_attribution_data()
 	if not ProjectIdentityScript.is_valid_uuid(project.project_uuid):
 		project.project_uuid = ProjectIdentityScript.generate_uuid()
-	if not autosave:
-		project.name = path.uri_decode().get_file().trim_suffix(".pxo")
 	var serialized_data := project.serialize()
 	if not serialized_data:
 		if not quiet and is_instance_valid(Global.error_dialog):
@@ -554,8 +581,8 @@ func save_pxo_file(
 	# NOTE: This cannot work in the case of Android, because SAF only allows a file
 	# to be saved if it has the exact same path as the one the user defined.
 	var temp_path := path
-	if not path.is_empty() and FileAccess.file_exists(path) and not OS.get_name() == "Android":
-		temp_path = path + "1"
+	if not path.is_empty() and OS.get_name() != "Android":
+		temp_path = path + ".%s.tmp" % ProjectIdentityScript.generate_uuid()
 	if temp_path.is_empty():
 		if not quiet and is_instance_valid(Global.error_dialog):
 			Global.popup_error(
@@ -577,21 +604,16 @@ func save_pxo_file(
 		ZIPPacker.COMPRESSION_FAST if autosave else ZIPPacker.COMPRESSION_DEFAULT
 	)
 	zip_packer.compression_level = default_zip_level
-	zip_packer.start_file("data.json")
-	zip_packer.write_file(to_save.to_utf8_buffer())
-	zip_packer.close_file()
+	var archive := ProjectArchiveWriter.new(zip_packer)
+	archive.add("data.json", to_save.to_utf8_buffer())
 
 	var gallery_data := ProjectLibraryScript.build_gallery_metadata(
 		project.project_uuid, project.size
 	)
-	zip_packer.start_file(ProjectLibraryScript.GALLERY_ENTRY)
-	zip_packer.write_file(JSON.stringify(gallery_data).to_utf8_buffer())
-	zip_packer.close_file()
+	archive.add(ProjectLibraryScript.GALLERY_ENTRY, JSON.stringify(gallery_data).to_utf8_buffer())
 
 	zip_packer.compression_level = ZIPPacker.COMPRESSION_NONE
-	zip_packer.start_file("mimetype")
-	zip_packer.write_file("application/x-pixelorama".to_utf8_buffer())
-	zip_packer.close_file()
+	archive.add("mimetype", "application/x-pixelorama".to_utf8_buffer())
 
 	var current_frame := project.frames[project.current_frame]
 	# Generate a preview image of the current frame.
@@ -611,9 +633,7 @@ func save_pxo_file(
 	scaled_preview.copy_from(preview)
 	scaled_preview.resize(new_width, new_height, Image.INTERPOLATE_NEAREST)
 	_remember_pending_preview(project, scaled_preview)
-	zip_packer.start_file("preview.png")
-	zip_packer.write_file(scaled_preview.save_png_to_buffer())
-	zip_packer.close_file()
+	archive.add("preview.png", scaled_preview.save_png_to_buffer())
 	zip_packer.compression_level = default_zip_level
 
 	var frame_index := 1
@@ -624,90 +644,70 @@ func save_pxo_file(
 				blended = preview
 			else:
 				DrawingAlgos.blend_layers(blended, frame, Vector2i.ZERO, project)
-			zip_packer.start_file("image_data/final_images/%s" % frame_index)
-			zip_packer.write_file(blended.get_data())
-			zip_packer.close_file()
+			archive.add("image_data/final_images/%s" % frame_index, blended.get_data())
 		var cel_index := 1
 		for cel in frame.cels:
 			var cel_image := cel.get_image() as ImageExtended
 			if is_instance_valid(cel_image) and cel is PixelCel:
-				zip_packer.start_file("image_data/frames/%s/layer_%s" % [frame_index, cel_index])
-				zip_packer.write_file(cel_image.get_data())
-				zip_packer.close_file()
+				archive.add("image_data/frames/%s/layer_%s" % [frame_index, cel_index], cel_image.get_data())
 				if project.is_indexed() and is_instance_valid(cel_image.indices_image):
-					zip_packer.start_file(
-						"image_data/frames/%s/indices_layer_%s" % [frame_index, cel_index]
-					)
-					zip_packer.write_file(cel_image.indices_image.get_data())
-					zip_packer.close_file()
+					archive.add("image_data/frames/%s/indices_layer_%s" % [frame_index, cel_index], cel_image.indices_image.get_data())
 			cel_index += 1
 		frame_index += 1
 	var brush_index := 0
 	for brush in project.brushes:
-		zip_packer.start_file("image_data/brushes/brush_%s" % brush_index)
-		zip_packer.write_file(brush.get_data())
-		zip_packer.close_file()
+		archive.add("image_data/brushes/brush_%s" % brush_index, brush.get_data())
 		brush_index += 1
 	for i in project.reference_images.size():
 		var reference_image := project.reference_images[i]
-		zip_packer.start_file("image_data/reference_images/reference_%s" % i)
-		zip_packer.write_file(reference_image.texture.get_image().get_data())
-		zip_packer.close_file()
+		archive.add("image_data/reference_images/reference_%s" % i, reference_image.texture.get_image().get_data())
 	if project.tiles.has_mask:
-		zip_packer.start_file("image_data/tile_map")
-		zip_packer.write_file(project.tiles.tile_mask.get_data())
-		zip_packer.close_file()
+		archive.add("image_data/tile_map", project.tiles.tile_mask.get_data())
 	for i in project.tilesets.size():
 		var tileset := project.tilesets[i]
 		var tileset_path := "tilesets/%s" % i
 		for j in tileset.tiles.size():
 			var tile := tileset.tiles[j]
-			zip_packer.start_file(tileset_path.path_join(str(j)))
-			zip_packer.write_file(tile.image.get_data())
-			zip_packer.close_file()
+			archive.add(tileset_path.path_join(str(j)), tile.image.get_data())
 	var layers_3d := project.get_all_3d_layers()
 	for i in layers_3d.size():
-		var layer := layers_3d[i]
-		DirAccess.make_dir_absolute(Export.temp_path)
-		var scene_path_zip := "scene/%s" % i
-		var scene_path_file := Export.temp_path.path_join(str(i)) + ".tscn"
-		var node_to_pack := layer.viewport
 		var scene := PackedScene.new()
-		scene.pack(node_to_pack)
-		var scene_err := ResourceSaver.save(scene, scene_path_file)
-		if scene_err == OK:
-			var scene_file := FileAccess.open(scene_path_file, FileAccess.READ)
-			if is_instance_valid(scene_file):
-				zip_packer.start_file(scene_path_zip)
-				zip_packer.write_file(scene_file.get_buffer(scene_file.get_length()))
-				zip_packer.close_file()
-				scene_file.close()
-		DirAccess.remove_absolute(scene_path_file)
-		DirAccess.remove_absolute(Export.temp_path)
-	var audio_layers := project.get_all_audio_layers()
+		archive.check(scene.pack(layers_3d[i].viewport))
+		if archive.error != OK:
+			break
+		var scene_file := OS.get_temp_dir().path_join("phosprite_%d.tscn" % Time.get_ticks_usec())
+		archive.check(ResourceSaver.save(scene, scene_file))
+		archive.add_file("scene/%s" % i, scene_file)
+		DirAccess.remove_absolute(scene_file)
+	var audio_layers := project.get_all_audio_layers(false)
 	for i in audio_layers.size():
 		var layer := audio_layers[i]
 		var audio_path := "audio/%s" % i
 		if layer.audio is AudioStreamMP3:
-			zip_packer.start_file(audio_path)
-			zip_packer.write_file(layer.audio.data)
-			zip_packer.close_file()
+			if layer.audio.data.is_empty():
+				archive.check(ERR_INVALID_DATA)
+			else:
+				archive.add(audio_path, layer.audio.data)
 		elif layer.audio is AudioStreamWAV:
 			var tmp_wav_path := OS.get_temp_dir().path_join(
 				"phosprite_audio_%d_%d.wav" % [Time.get_ticks_usec(), i]
 			)
-			if layer.audio.save_to_wav(tmp_wav_path) == OK and FileAccess.file_exists(tmp_wav_path):
-				var wav_bytes := FileAccess.get_file_as_bytes(tmp_wav_path)
-				zip_packer.start_file(audio_path)
-				zip_packer.write_file(wav_bytes)
-				zip_packer.close_file()
-			if FileAccess.file_exists(tmp_wav_path):
-				DirAccess.remove_absolute(tmp_wav_path)
-	zip_packer.close()
-
-	if temp_path != path:
-		# Rename the new file to its proper name and remove the old file, if it exists.
-		DirAccess.rename_absolute(temp_path, path)
+			archive.check(layer.audio.save_to_wav(tmp_wav_path))
+			archive.add_file(audio_path, tmp_wav_path)
+			DirAccess.remove_absolute(tmp_wav_path)
+		elif layer.audio != null:
+			archive.check(ERR_UNAVAILABLE)
+	archive.check(zip_packer.close())
+	if archive.error == OK and temp_path != path:
+		archive.check(DirAccess.rename_absolute(temp_path, path))
+	if archive.error != OK:
+		if temp_path != path:
+			DirAccess.remove_absolute(temp_path)
+		if not quiet and is_instance_valid(Global.error_dialog):
+			Global.popup_error(tr("File failed to save. Error code %s (%s)") % [
+				archive.error, error_string(archive.error)
+			])
+		return false
 
 	if OS.has_feature("web") and not autosave:
 		var file := FileAccess.open(path, FileAccess.READ)
@@ -722,6 +722,7 @@ func save_pxo_file(
 		if not quiet:
 			Global.notification_label("Backup saved")
 	else:
+		project.name = path.uri_decode().get_file().trim_suffix(".pxo")
 		finalize_project_save(path, project, not quiet, true)
 	return true
 
