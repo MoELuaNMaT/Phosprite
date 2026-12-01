@@ -278,8 +278,8 @@ func test_profile_3_tool_options_are_advanced_and_floating() -> void:
 	)
 	check_has(
 		profile_source,
-		"_set_current_options_compact(false)",
-		"UI3 must use the original complete settings instead of compacting their width",
+		"_set_current_options_compact(true)",
+		"UI3 compacts tool options to the narrow sidebar control footprint",
 	)
 	check_has(
 		profile_source,
@@ -298,17 +298,17 @@ func test_profile_3_tool_options_are_advanced_and_floating() -> void:
 	)
 	check_has(
 		builtins,
-		"ui3_tool_options.minimum_size = Vector2(128.0, 112.0)",
+		"ui3_tool_options.minimum_size = Vector2(72.0, 112.0)",
 		"secondary tool options must be usable on a touch screen",
 	)
 	check_has(
 		builtins,
-		"ui3_tool_options.preferred_size = Vector2(140.0, 220.0)",
+		"ui3_tool_options.preferred_size = Vector2(76.0, 220.0)",
 		"secondary options are a proper resizable floating window",
 	)
 	check_has(
 		builtins,
-		"ui3_tool_options.maximum_size = Vector2(180.0, 620.0)",
+		"ui3_tool_options.maximum_size = Vector2(96.0, 620.0)",
 		"secondary options have room for larger dynamic tool forms",
 	)
 
@@ -390,8 +390,8 @@ func test_profile_3_quick_controls_are_separate_from_full_options() -> void:
 	)
 	check_has(
 		source,
-		"_set_current_options_compact(false)\n\t_reparent_left_options(_options_host)",
-		"UI3 no longer compacts the actual options when displaying them",
+		"_set_current_options_compact(true)\n\t_reparent_left_options(_options_host)",
+		"UI3 compacts options to avoid wasted horizontal width",
 	)
 
 

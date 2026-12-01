@@ -50,7 +50,7 @@ const QUICK_MIN_VISIBLE_HEIGHT := 104.0
 const QUICK_SLIDER_HEIGHT := 106.0
 const PALETTE_HEADER_HEIGHT := 36.0
 const TOOL_OPTIONS_MARGIN := Vector2(8.0, 8.0)
-const OPTIONS_CONTENT_PADDING := Vector2(16.0, 72.0)
+const OPTIONS_CONTENT_PADDING := Vector2(12.0, 72.0)
 const OPTIONS_MAX_VIEWPORT_RATIO := 0.82
 const SELECTED_TOOL_TINT := Color(0.45, 0.78, 1.0, 1.0)
 const UNSELECTED_TOOL_TINT := Color.WHITE
@@ -740,11 +740,9 @@ func _refresh_config_panel() -> void:
 	if not active or not _ensure_options_module() or not is_instance_valid(_options_host):
 		return
 	var current := _current_left_tool_name()
-	_options_module.set_header_title_override(
-		"%s · %s" % [tr("Tool Options"), _tool_display_name(current)]
-	)
+	_options_module.set_header_title_override(_tool_display_name(current))
 	_refresh_family_row(current)
-	_set_current_options_compact(false)
+	_set_current_options_compact(true)
 	_reparent_left_options(_options_host)
 
 	var has_options := _has_left_tool_options()
