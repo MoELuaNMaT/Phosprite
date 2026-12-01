@@ -92,7 +92,7 @@ var _effects_pointer_local_x := -1.0
 var _effects_items_control: Control
 
 @onready var main := $"../.." as Control
-@onready var main_ui := main.find_child("DockableContainer") as DockableContainer
+@onready var main_ui := main.find_child("DockableContainer", true, false) as DockableContainer
 @onready var ui_elements := main_ui.get_children()
 @onready var main_menu_button: MenuButton = $MarginContainer/HBoxContainer/MainMenuButton
 @onready var menu_bar: MenuBar = $MarginContainer/HBoxContainer/MenuBar

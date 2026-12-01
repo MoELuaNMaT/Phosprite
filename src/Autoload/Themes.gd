@@ -128,7 +128,8 @@ func _ready() -> void:
 	Global.theme_accent_color = initial_var.get_accent_color()
 	Global.theme_color_contrast = initial_var.contrast
 	Global.theme_preset_index = theme_id
-	await Global.pixelorama_opened
+	if not Global.pixelorama_has_loaded:
+		await Global.pixelorama_opened
 	ensure_initial_theme_applied()
 
 

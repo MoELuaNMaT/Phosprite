@@ -2,6 +2,7 @@ extends Control
 
 ## Needed because it is not possible to detect if a native file dialog is open or not.
 signal save_file_dialog_opened(opened: bool)
+signal editor_mount_completed
 
 ## The three ways a project can be saved. They cannot be told apart by
 ## [member Project.save_path]: a first Save, a Save As and a quit Save all reach
@@ -10,6 +11,13 @@ signal save_file_dialog_opened(opened: bool)
 enum SaveIntent { SAVE, SAVE_AS, QUIT_SAVE }
 
 const SPLASH_DIALOG_SCENE_PATH := "res://src/UI/Dialogs/SplashDialog.tscn"
+const DEFERRED_EDITOR_BUNDLE_PATH := "res://src/UI/DeferredEditorBundle.tscn"
+const DEFERRED_EDITOR_PREWARM_PATHS: PackedStringArray = [
+	"res://src/UI/TopMenuContainer/TopMenuContainer.tscn",
+	"res://src/UI/3DObjectTree.tscn",
+	"res://src/UI/UI.tscn",
+	"res://src/UI/Dialogs/ExportDialog.tscn",
+]
 
 ## Platform policy for where .pxo files live; see the script for the iPad rules.
 const STORAGE_POLICY := preload("res://src/PlatformServices/StoragePolicy.gd")
@@ -38,19 +46,26 @@ var app_shell_controller: AppShellController
 var ios_document_bridge: IOSDocumentBridge
 var project_export_coordinator: ProjectExportCoordinator
 var touch_ui_behavior: TouchUIBehavior
+var is_editor_mounted := false
 var _last_session_last_project := ""
 var _splash_dialog: AcceptDialog
+var _editor_nodes_attached := false
+var _prewarmed_editor_resources: Array[Resource] = []
+var _editor_mounting_in_progress := false
 
 @onready var project_gallery_root := $ProjectGalleryRoot as ProjectGallery
-@onready var editor_root := $MenuAndUI as Control
-@onready var top_menu_container := $MenuAndUI/TopMenuContainer as Panel
-@onready var main_ui := $MenuAndUI/UI/DockableContainer as DockableContainer
+@onready var dialogs_container := $Dialogs as Control
+@onready var editor_root := get_node_or_null(^"MenuAndUI") as Control
+@onready var top_menu_container := get_node_or_null(^"MenuAndUI/TopMenuContainer") as Panel
+@onready var main_ui := get_node_or_null(^"MenuAndUI/UI/DockableContainer") as DockableContainer
 ## Dialog used to open images and project (.pxo) files.
-@onready var open_sprite_dialog := $Dialogs/OpenSprite as FileDialog
+@onready var open_sprite_dialog := get_node_or_null(^"Dialogs/OpenSprite") as FileDialog
 ## Dialog used to save project (.pxo) files.
-@onready var save_sprite_dialog := $Dialogs/SaveSprite as FileDialog
-@onready var save_sprite_html5: ConfirmationDialog = $Dialogs/SaveSpriteHTML5
-@onready var tile_mode_offsets_dialog: ConfirmationDialog = $Dialogs/TileModeOffsetsDialog
+@onready var save_sprite_dialog := get_node_or_null(^"Dialogs/SaveSprite") as FileDialog
+@onready var save_sprite_html5 := get_node_or_null(^"Dialogs/SaveSpriteHTML5") as ConfirmationDialog
+@onready var tile_mode_offsets_dialog := (
+	get_node_or_null(^"Dialogs/TileModeOffsetsDialog") as ConfirmationDialog
+)
 @onready var quit_dialog: ConfirmationDialog = $Dialogs/QuitDialog
 @onready var quit_and_save_dialog: ConfirmationDialog = $Dialogs/QuitAndSaveDialog
 @onready var restore_session_confirmation_dialog := (
@@ -60,7 +75,7 @@ var _splash_dialog: AcceptDialog
 @onready var new_project_dialog := $Dialogs/NewProjectDialog as NewProjectDialog
 @onready var import_source_dialog := $Dialogs/ImportSourceDialog as ImportSourceDialog
 @onready var image_import_mode_dialog := $Dialogs/ImageImportModeDialog as ImageImportModeDialog
-@onready var export_dialog := $Dialogs/ExportDialog as ConfirmationDialog
+@onready var export_dialog := get_node_or_null(^"Dialogs/ExportDialog") as ConfirmationDialog
 @onready var download_confirmation := $Dialogs/DownloadImageConfirmationDialog as ConfirmationDialog
 @onready var image_request := $ImageRequest as HTTPRequest
 
@@ -252,7 +267,12 @@ func _ready() -> void:
 	add_child(project_save_coordinator)
 	Global.project_switch_guard = project_save_coordinator.can_switch_project
 
+	if not managed_storage:
+		ensure_editor_nodes_attached()
+		_refresh_editor_node_refs()
+
 	app_shell_controller = APP_SHELL_CONTROLLER.new()
+	app_shell_controller.ensure_editor_ready_callback = ensure_editor_mounted_sync
 	add_child(app_shell_controller)
 	app_shell_controller.configure(
 		managed_storage,
@@ -266,7 +286,8 @@ func _ready() -> void:
 	)
 	if managed_storage:
 		project_export_coordinator = PROJECT_EXPORT_COORDINATOR.new()
-		project_export_coordinator.configure(export_dialog)
+		if is_instance_valid(export_dialog):
+			project_export_coordinator.configure(export_dialog)
 		add_child(project_export_coordinator)
 		if not project_gallery_root.export_projects_requested.is_connected(
 			_on_gallery_export_projects_requested
@@ -286,29 +307,20 @@ func _ready() -> void:
 			)
 
 	get_window().title = tr("untitled") + " - " + Global.PRODUCT_NAME + " " + Global.current_version
-
-	Global.current_project.layers.append(PixelLayer.new(Global.current_project))
-	Global.current_project.frames.append(Global.current_project.new_empty_frame())
-
-	if not Brushes.is_ipad_brush_mode():
-		Import.import_brushes(Global.path_join_array(Global.data_directories, "Brushes"))
-	Import.import_patterns(Global.path_join_array(Global.data_directories, "Patterns"))
-
 	quit_and_save_dialog.add_button("Exit without saving", false, "ExitWithoutSaving")
 	_last_session_last_project = get_last_project_path()
+
+	if _editor_nodes_attached:
+		_initialize_attached_editor(managed_storage)
+		is_editor_mounted = true
+
 	if not managed_storage:
 		await _handle_cmdline_arguments()
 	get_tree().root.files_dropped.connect(_on_files_dropped)
-	if top_menu_container.has_method("set_return_home_visible"):
-		top_menu_container.set_return_home_visible(managed_storage)
-	if top_menu_container.has_signal("return_home_requested"):
-		top_menu_container.return_home_requested.connect(_on_return_home_requested)
 	if OS.get_name() == "Android":
 		var intent_data: String = Applinks.get_data()
 		if not intent_data.is_empty():
 			_on_applinks_data_received(intent_data)
-	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE_EXTRA):
-		save_sprite_dialog.option_count = 0
 
 	# Desktop keeps the legacy Pixelorama startup flow. Managed iPad storage starts
 	# in the Project Gallery and defers recovery decisions until that project is opened.
@@ -330,20 +342,228 @@ func _ready() -> void:
 			ios_document_bridge.start()
 	else:
 		_show_splash_screen()
-	Global.pixelorama_has_loaded = true
-	Global.pixelorama_opened.emit()
-	print("Time Phosprite took to open: %sms" % Time.get_ticks_msec())
+	if is_editor_mounted:
+		Global.pixelorama_has_loaded = true
+		Global.pixelorama_opened.emit()
+	else:
+		_schedule_background_editor_mount.call_deferred()
+	print("Time Phosprite gallery ready: %sms" % Time.get_ticks_msec())
 	if OS.get_cmdline_user_args().has("--phosprite-managed-ui3-smoke"):
 		_run_managed_ui3_smoke.call_deferred()
 
 
+func _reparent_bundle_nodes_to_main(bundle: Node) -> void:
+	var dialogs_node := get_node_or_null(^"Dialogs") as Control
+	var editor_dialogs := bundle.get_node_or_null(^"EditorDialogs")
+	if editor_dialogs != null and dialogs_node != null:
+		for child in editor_dialogs.get_children():
+			child.owner = null
+			editor_dialogs.remove_child(child)
+			dialogs_node.add_child(child)
+			child.owner = self
+	var menu_and_ui := bundle.get_node_or_null(^"MenuAndUI") as Control
+	if menu_and_ui != null:
+		for subchild in menu_and_ui.get_children():
+			subchild.owner = null
+		menu_and_ui.owner = null
+		bundle.remove_child(menu_and_ui)
+		add_child(menu_and_ui)
+		move_child(menu_and_ui, mini(1, get_child_count() - 1))
+		menu_and_ui.owner = self
+		for subchild in menu_and_ui.get_children():
+			subchild.owner = self
+	var extensions := bundle.get_node_or_null(^"Extensions")
+	if extensions != null:
+		extensions.owner = null
+		bundle.remove_child(extensions)
+		add_child(extensions)
+		extensions.owner = self
+
+
+func ensure_editor_nodes_attached(bundle_packed: PackedScene = null) -> void:
+	if _editor_nodes_attached:
+		return
+	var packed := (
+		bundle_packed if bundle_packed != null else load(DEFERRED_EDITOR_BUNDLE_PATH) as PackedScene
+	)
+	if packed == null:
+		return
+	var bundle := packed.instantiate()
+	_reparent_bundle_nodes_to_main(bundle)
+	bundle.free()
+	_editor_nodes_attached = true
+	_refresh_editor_node_refs()
+	_connect_editor_dialog_signals()
+
+
+func ensure_editor_mounted_sync() -> void:
+	if is_editor_mounted or _editor_mounting_in_progress:
+		return
+	if not is_inside_tree():
+		ensure_editor_nodes_attached()
+		return
+	_editor_mounting_in_progress = true
+	var packed := load(DEFERRED_EDITOR_BUNDLE_PATH) as PackedScene
+	_mount_live_editor_bundle(packed)
+	_prewarmed_editor_resources.clear()
+
+
+func _schedule_background_editor_mount() -> void:
+	if is_editor_mounted:
+		return
+	# Let ProjectGallery paint cleanly on screen first before background editor loading starts.
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if is_editor_mounted or not is_inside_tree():
+		return
+	for prewarm_path in DEFERRED_EDITOR_PREWARM_PATHS:
+		if is_editor_mounted or not is_inside_tree():
+			_prewarmed_editor_resources.clear()
+			return
+		var res := load(prewarm_path)
+		if res != null:
+			_prewarmed_editor_resources.append(res)
+		await get_tree().process_frame
+	if is_editor_mounted or not is_inside_tree():
+		_prewarmed_editor_resources.clear()
+		return
+	var packed := load(DEFERRED_EDITOR_BUNDLE_PATH) as PackedScene
+	await get_tree().process_frame
+	if not is_editor_mounted and is_inside_tree():
+		_editor_mounting_in_progress = true
+		_mount_live_editor_bundle(packed)
+	_prewarmed_editor_resources.clear()
+
+
+func _mount_live_editor_bundle(packed: PackedScene) -> void:
+	if packed == null:
+		_editor_mounting_in_progress = false
+		return
+	if _editor_nodes_attached:
+		_refresh_editor_node_refs()
+		_initialize_attached_editor(uses_managed_storage())
+		is_editor_mounted = true
+		_editor_mounting_in_progress = false
+		Global.pixelorama_has_loaded = true
+		Global.pixelorama_opened.emit()
+		editor_mount_completed.emit()
+		return
+
+	var managed := uses_managed_storage()
+	var bundle := packed.instantiate()
+	var menu_and_ui := bundle.get_node(^"MenuAndUI") as Control
+	var editor_dialogs := bundle.get_node(^"EditorDialogs")
+	if is_instance_valid(app_shell_controller) and app_shell_controller.is_gallery():
+		menu_and_ui.visible = false
+
+	Global.bind_detached_editor_nodes(self, menu_and_ui, editor_dialogs)
+	Global.bootstrap_first_project()
+	Tools.prepare_editor_tools_sync(menu_and_ui)
+	Palettes.initialize_palettes_if_needed()
+
+	_reparent_bundle_nodes_to_main(bundle)
+	bundle.free()
+
+	_editor_nodes_attached = true
+	_refresh_editor_node_refs()
+	_connect_editor_dialog_signals()
+	Global.bind_ui_nodes(self)
+	_initialize_attached_editor(managed)
+	if is_instance_valid(project_export_coordinator) and is_instance_valid(export_dialog):
+		project_export_coordinator.configure(export_dialog)
+	if is_instance_valid(app_shell_controller):
+		app_shell_controller.attach_editor_root(editor_root)
+	_apply_mobile_safe_area_now()
+
+	is_editor_mounted = true
+	_editor_mounting_in_progress = false
+	Tools.finalize_editor_tools_async()
+	Global.pixelorama_has_loaded = true
+	Global.pixelorama_opened.emit()
+	editor_mount_completed.emit()
+	print("Time Phosprite background editor mounted: %sms" % Time.get_ticks_msec())
+
+
+func _refresh_editor_node_refs() -> void:
+	editor_root = get_node_or_null(^"MenuAndUI") as Control
+	top_menu_container = get_node_or_null(^"MenuAndUI/TopMenuContainer") as Panel
+	main_ui = get_node_or_null(^"MenuAndUI/UI/DockableContainer") as DockableContainer
+	open_sprite_dialog = get_node_or_null(^"Dialogs/OpenSprite") as FileDialog
+	save_sprite_dialog = get_node_or_null(^"Dialogs/SaveSprite") as FileDialog
+	save_sprite_html5 = get_node_or_null(^"Dialogs/SaveSpriteHTML5") as ConfirmationDialog
+	tile_mode_offsets_dialog = (
+		get_node_or_null(^"Dialogs/TileModeOffsetsDialog") as ConfirmationDialog
+	)
+	export_dialog = get_node_or_null(^"Dialogs/ExportDialog") as ConfirmationDialog
+
+
+func _connect_editor_dialog_signals() -> void:
+	if is_instance_valid(open_sprite_dialog):
+		if not open_sprite_dialog.files_selected.is_connected(_on_OpenSprite_files_selected):
+			open_sprite_dialog.files_selected.connect(_on_OpenSprite_files_selected)
+		if not open_sprite_dialog.visibility_changed.is_connected(
+			_on_open_sprite_visibility_changed
+		):
+			open_sprite_dialog.visibility_changed.connect(_on_open_sprite_visibility_changed)
+	if is_instance_valid(save_sprite_dialog):
+		if not save_sprite_dialog.canceled.is_connected(_on_save_sprite_canceled):
+			save_sprite_dialog.canceled.connect(_on_save_sprite_canceled)
+		if not save_sprite_dialog.file_selected.is_connected(_on_SaveSprite_file_selected):
+			save_sprite_dialog.file_selected.connect(_on_SaveSprite_file_selected)
+		if not save_sprite_dialog.visibility_changed.is_connected(_can_draw_true):
+			save_sprite_dialog.visibility_changed.connect(_can_draw_true)
+	if is_instance_valid(save_sprite_html5):
+		if not save_sprite_html5.confirmed.is_connected(save_project):
+			save_sprite_html5.confirmed.connect(save_project.bind(""))
+		if not save_sprite_html5.visibility_changed.is_connected(_can_draw_true):
+			save_sprite_html5.visibility_changed.connect(_can_draw_true)
+	if is_instance_valid(export_dialog):
+		if not export_dialog.visibility_changed.is_connected(_can_draw_true):
+			export_dialog.visibility_changed.connect(_can_draw_true)
+
+
+func _initialize_attached_editor(managed_storage: bool) -> void:
+	if Global.current_project != null and Global.current_project.layers.is_empty():
+		Global.current_project.layers.append(PixelLayer.new(Global.current_project))
+		Global.current_project.frames.append(Global.current_project.new_empty_frame())
+	if not Brushes.is_ipad_brush_mode():
+		Import.import_brushes(Global.path_join_array(Global.data_directories, "Brushes"))
+	Import.import_patterns(Global.path_join_array(Global.data_directories, "Patterns"))
+	if is_instance_valid(top_menu_container):
+		if top_menu_container.has_method("set_return_home_visible"):
+			top_menu_container.set_return_home_visible(managed_storage)
+		if (
+			top_menu_container.has_signal("return_home_requested")
+			and not top_menu_container.return_home_requested.is_connected(_on_return_home_requested)
+		):
+			top_menu_container.return_home_requested.connect(_on_return_home_requested)
+	if (
+		is_instance_valid(save_sprite_dialog)
+		and not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE_EXTRA)
+	):
+		save_sprite_dialog.option_count = 0
+
+
 func _run_managed_ui3_smoke() -> void:
 	# Unlike tests/runner.gd, do not set Global.headless_test_mode: this
-	# exercises the real UI3 startup and P3 gallery-to-editor transitions.
+	# exercises the real Gallery-First startup, deferred editor mount, and UI3 transitions.
+	if is_editor_mounted:
+		_fail_managed_ui3_smoke("Gallery-First startup mounted heavy editor before Frame 1")
+		return
 	await get_tree().process_frame
 	if not is_instance_valid(app_shell_controller) or not app_shell_controller.is_gallery():
 		_fail_managed_ui3_smoke("startup did not enter the managed gallery")
 		return
+	# Allow background threaded load to complete naturally first
+	var wait_frames := 0
+	while not is_editor_mounted and wait_frames < 180:
+		await get_tree().process_frame
+		wait_frames += 1
+	if not is_editor_mounted:
+		_fail_managed_ui3_smoke("background editor bundle did not finish mounting")
+		return
+	if not Tools.is_runtime_ready():
+		await Tools.runtime_ready
 	if not app_shell_controller.create_new_project(Vector2i(32, 32)):
 		_fail_managed_ui3_smoke("creating a project did not enter the editor")
 		return
@@ -387,6 +607,7 @@ func _fail_managed_ui3_smoke(reason: String) -> void:
 
 
 func _on_gallery_export_projects_requested(paths: PackedStringArray) -> void:
+	ensure_editor_mounted_sync()
 	if not is_instance_valid(project_export_coordinator):
 		Global.popup_error(tr("Project export is unavailable."))
 		return
@@ -424,9 +645,13 @@ func _on_return_home_requested() -> void:
 
 
 func _project_switched() -> void:
+	if Global.current_project == null:
+		return
 	if Global.current_project.export_directory_path != "":
-		open_sprite_dialog.current_dir = Global.current_project.export_directory_path
-		save_sprite_dialog.current_dir = Global.current_project.export_directory_path
+		if is_instance_valid(open_sprite_dialog):
+			open_sprite_dialog.current_dir = Global.current_project.export_directory_path
+		if is_instance_valid(save_sprite_dialog):
+			save_sprite_dialog.current_dir = Global.current_project.export_directory_path
 
 
 # Taken from
@@ -749,8 +974,9 @@ func _notification(what: int) -> void:
 			get_tree().paused = false
 		NOTIFICATION_APPLICATION_FOCUS_IN:
 			get_tree().paused = false
-			Tools.quick_assign_tool_revert(MOUSE_BUTTON_RIGHT)
-			Tools.quick_assign_tool_revert(MOUSE_BUTTON_LEFT)
+			if Tools.is_runtime_ready():
+				Tools.quick_assign_tool_revert(MOUSE_BUTTON_RIGHT)
+				Tools.quick_assign_tool_revert(MOUSE_BUTTON_LEFT)
 
 
 func flush_before_home() -> bool:
@@ -1151,7 +1377,8 @@ func _exit_tree() -> void:
 		project.remove()
 	if DisplayServer.get_name() == "headless":
 		return
-	Global.config_cache.set_value("window", "layout", Global.layouts.find(main_ui.layout))
+	if is_instance_valid(main_ui):
+		Global.config_cache.set_value("window", "layout", Global.layouts.find(main_ui.layout))
 	Global.config_cache.set_value("window", "screen", get_window().current_screen)
 	Global.config_cache.set_value(
 		"window",

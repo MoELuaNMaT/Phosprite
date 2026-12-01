@@ -60,7 +60,8 @@ func _ready() -> void:
 		material = transparency_material
 		main_canvas_container.property_list_changed.connect(_re_configure_shader)
 		update_transparent_shader()
-	await Global.pixelorama_opened
+	if not Global.pixelorama_has_loaded:
+		await Global.pixelorama_opened
 	var tool_options_merged := false
 	if is_workspace_live():
 		if not Global.headless_test_mode and not Tools.is_runtime_ready():
@@ -160,7 +161,7 @@ func _setup_workspace_window_menu() -> void:
 		return
 	var menu_root := Global.top_menu_container as Control
 	if not is_instance_valid(menu_root):
-		menu_root = get_tree().current_scene.find_child("TopMenuContainer") as Control
+		menu_root = get_tree().current_scene.find_child("TopMenuContainer", true, false) as Control
 	if menu_root == null:
 		push_error("P2-G could not resolve the existing Window menu")
 		return

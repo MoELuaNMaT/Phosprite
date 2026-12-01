@@ -141,15 +141,20 @@ func test_ios_icon_export_uses_dedicated_pixel_source() -> void:
 func test_cold_launch_boot_splash_and_gallery_brand_icon_are_clean() -> void:
 	check_eq(
 		ProjectSettings.get_setting("application/boot_splash/show_image"),
-		false,
-		"cold launch must disable the legacy Pixelorama wallpaper splash"
+		true,
+		"cold launch must show the centered Phosprite giraffe pixel icon"
 	)
+	check_eq(
+		str(ProjectSettings.get_setting("application/boot_splash/image")),
+		"res://assets/graphics/boot_giraffe.png",
+		"boot_splash/image must point at the nearest-neighbor Phosprite giraffe icon"
+	)
+	var boot_bg: Color = ProjectSettings.get_setting("application/boot_splash/bg_color")
+	var giraffe_img := Image.load_from_file("res://assets/graphics/boot_giraffe.png")
+	check_eq(giraffe_img.get_size(), Vector2i(256, 256), "boot_giraffe.png is 8x crisp 256x256")
 	check_true(
-		(
-			str(ProjectSettings.get_setting("application/boot_splash/image"))
-			!= "res://assets/graphics/splash.png"
-		),
-		"boot_splash/image must not point at the old Pixelorama splash.png"
+		boot_bg.is_equal_approx(giraffe_img.get_pixel(0, 0)),
+		"boot_splash/bg_color must match the giraffe icon #1B1C5C background color"
 	)
 	var gallery_scene := FileAccess.get_file_as_string(
 		"res://src/UI/ProjectGallery/ProjectGallery.tscn"
@@ -191,7 +196,7 @@ func test_cold_launch_boot_splash_and_gallery_brand_icon_are_clean() -> void:
 	var ios_wf := FileAccess.get_file_as_string("res://.github/workflows/ios-build.yml")
 	check_has(
 		ios_wf,
-		"PhospriteGalleryLaunch",
+		"PhospriteGiraffeLaunch",
 		"iOS export must rename Launch Screen to bust SplashBoard cache and skip Godot loading overlay"
 	)
 

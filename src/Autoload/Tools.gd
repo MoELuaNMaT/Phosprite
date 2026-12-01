@@ -327,6 +327,7 @@ var _tool_buttons: Node
 var _last_position := Vector2i(Vector2.INF)
 var _active_last_document_position := Vector2i(Vector2.INF)
 var _runtime_ready := false
+var _editor_tools_initialized := false
 
 
 class Tool:
@@ -422,16 +423,27 @@ class Slot:
 func _ready() -> void:
 	# The headless regression runner never loads Main.tscn, so no tool buttons exist
 	# to bind. Skip all UI wiring to keep test output clean of null-instance errors.
-	if Global.headless_test_mode:
+	if Global.headless_test_mode or Global.defer_editor_boot:
 		return
+	prepare_editor_tools_sync(Global.control)
+	await finalize_editor_tools_async()
+
+
+func prepare_editor_tools_sync(search_root: Node) -> void:
+	if _editor_tools_initialized or search_root == null:
+		return
+	_editor_tools_initialized = true
 	# An old marker can describe an in-progress *current* startup, not a crash.
 	# Remove it before restoring saved tools; never display it as a fatal error.
 	if OS.get_name() == "iOS" and FileAccess.file_exists(LEGACY_CURVE_ACTIVATION_TRACE_PATH):
 		DirAccess.remove_absolute(LEGACY_CURVE_ACTIVATION_TRACE_PATH)
-	options_reset.connect(reset_options)
-	Global.cel_switched.connect(_cel_switched)
-	Global.single_tool_mode_changed.connect(_on_single_tool_mode_changed)
-	_tool_buttons = Global.control.find_child("ToolButtons")
+	if not options_reset.is_connected(reset_options):
+		options_reset.connect(reset_options)
+	if not Global.cel_switched.is_connected(_cel_switched):
+		Global.cel_switched.connect(_cel_switched)
+	if not Global.single_tool_mode_changed.is_connected(_on_single_tool_mode_changed):
+		Global.single_tool_mode_changed.connect(_on_single_tool_mode_changed)
+	_tool_buttons = search_root.find_child("ToolButtons", true, false)
 	for t in tools:
 		add_tool_button(tools[t])
 		var tool_shortcut: String = tools[t].shortcut
@@ -447,8 +459,8 @@ func _ready() -> void:
 
 	_slots[MOUSE_BUTTON_LEFT] = Slot.new("Left tool")
 	_slots[MOUSE_BUTTON_RIGHT] = Slot.new("Right tool")
-	_panels[MOUSE_BUTTON_LEFT] = Global.control.find_child("LeftPanelContainer", true, false)
-	_panels[MOUSE_BUTTON_RIGHT] = Global.control.find_child("RightPanelContainer", true, false)
+	_panels[MOUSE_BUTTON_LEFT] = search_root.find_child("LeftPanelContainer", true, false)
+	_panels[MOUSE_BUTTON_RIGHT] = search_root.find_child("RightPanelContainer", true, false)
 
 	var default_left_tool: String = _left_tools_per_layer_type[0]
 	var default_right_tool: String = _right_tools_per_layer_type[0]
@@ -473,6 +485,10 @@ func _ready() -> void:
 	dynamics_enabled = Global.config_cache.get_value("tools", "dynamics_enabled", false)
 	draw_options_changed.emit()
 
+
+func finalize_editor_tools_async() -> void:
+	if _runtime_ready:
+		return
 	# Await is necessary for the color picker nodes to update their color values
 	await get_tree().process_frame
 	var color_value: Color = Global.config_cache.get_value(
@@ -488,9 +504,10 @@ func _ready() -> void:
 	# Await is necessary to hide tools irrelevant to the current layer (That may have been
 	# added by extensions), And to make sure projects loaded at startup have correct visible tools
 	await get_tree().process_frame
-	var layer: BaseLayer = Global.current_project.layers[Global.current_project.current_layer]
-	var layer_type := layer.get_layer_type()
-	_show_relevant_tools(layer_type)
+	if Global.current_project != null and not Global.current_project.layers.is_empty():
+		var layer: BaseLayer = Global.current_project.layers[Global.current_project.current_layer]
+		var layer_type := layer.get_layer_type()
+		_show_relevant_tools(layer_type)
 	_runtime_ready = true
 	runtime_ready.emit()
 

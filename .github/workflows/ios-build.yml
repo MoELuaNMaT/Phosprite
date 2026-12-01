@@ -388,20 +388,45 @@ jobs:
           ./Godot.app/Contents/MacOS/Godot --headless -v --export-release "iOS" ./build/ios/${EXPORT_NAME}.ipa
           python3 - <<'PY'
           from pathlib import Path
+          import json
           import shutil
 
           ios_root = Path("build/ios")
           app_dir = ios_root / "Phosprite"
+          xcassets_dir = app_dir / "Images.xcassets"
           pbx_path = ios_root / "Phosprite.xcodeproj" / "project.pbxproj"
           plist_path = app_dir / "Phosprite-Info.plist"
           old_sb = app_dir / "Launch Screen.storyboard"
-          new_sb = app_dir / "PhospriteGalleryLaunch.storyboard"
-          splash_set = app_dir / "Images.xcassets" / "SplashImage.imageset"
+          new_sb = app_dir / "PhospriteGiraffeLaunch.storyboard"
+          splash_set = xcassets_dir / "SplashImage.imageset"
+          giraffe_set = xcassets_dir / "GiraffeLaunchIcon.imageset"
 
           if old_sb.exists():
               old_sb.unlink()
           if splash_set.exists():
               shutil.rmtree(splash_set)
+          if giraffe_set.exists():
+              shutil.rmtree(giraffe_set)
+          giraffe_set.mkdir(parents=True, exist_ok=True)
+
+          shutil.copy2("assets/graphics/boot_giraffe_128.png", giraffe_set / "giraffe@1x.png")
+          shutil.copy2("assets/graphics/boot_giraffe.png", giraffe_set / "giraffe@2x.png")
+          shutil.copy2("assets/graphics/boot_giraffe_384.png", giraffe_set / "giraffe@3x.png")
+          (giraffe_set / "Contents.json").write_text(
+              json.dumps(
+                  {
+                      "images": [
+                          {"filename": "giraffe@1x.png", "idiom": "universal", "scale": "1x"},
+                          {"filename": "giraffe@2x.png", "idiom": "universal", "scale": "2x"},
+                          {"filename": "giraffe@3x.png", "idiom": "universal", "scale": "3x"},
+                      ],
+                      "info": {"author": "xcode", "version": 1},
+                  },
+                  indent=2,
+              )
+              + "\n",
+              encoding="utf-8",
+          )
 
           new_sb.write_text(
               '''<?xml version="1.0" encoding="UTF-8"?>
@@ -420,7 +445,20 @@ jobs:
                               <view key="view" contentMode="scaleToFill" id="Ze5-6b-2t3">
                                   <rect key="frame" x="0.0" y="0.0" width="1180" height="820"/>
                                   <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
-                                  <color key="backgroundColor" red="0.91764706" green="0.89803922" blue="0.86274510" alpha="1.0" colorSpace="custom" customColorSpace="sRGB"/>
+                                  <subviews>
+                                      <imageView clipsSubviews="YES" userInteractionEnabled="NO" contentMode="scaleAspectFit" horizontalHuggingPriority="251" verticalHuggingPriority="251" image="GiraffeLaunchIcon" translatesAutoresizingMaskIntoConstraints="NO" id="grf-01-ico">
+                                          <rect key="frame" x="526.0" y="346.0" width="128.0" height="128.0"/>
+                                          <constraints>
+                                              <constraint firstAttribute="width" constant="128" id="grf-w-128"/>
+                                              <constraint firstAttribute="height" constant="128" id="grf-h-128"/>
+                                          </constraints>
+                                      </imageView>
+                                  </subviews>
+                                  <color key="backgroundColor" red="0.10588235" green="0.10980392" blue="0.36078432" alpha="1.0" colorSpace="custom" customColorSpace="sRGB"/>
+                                  <constraints>
+                                      <constraint firstItem="grf-01-ico" firstAttribute="centerX" secondItem="Ze5-6b-2t3" secondAttribute="centerX" id="grf-cx"/>
+                                      <constraint firstItem="grf-01-ico" firstAttribute="centerY" secondItem="Ze5-6b-2t3" secondAttribute="centerY" id="grf-cy"/>
+                                  </constraints>
                                   <viewLayoutGuide key="safeArea" id="Bcu-3y-fUS"/>
                               </view>
                           </viewController>
@@ -428,6 +466,9 @@ jobs:
                       </objects>
                   </scene>
               </scenes>
+              <resources>
+                  <image name="GiraffeLaunchIcon" width="128" height="128"/>
+              </resources>
           </document>
           '''.strip() + "\n",
               encoding="utf-8",
@@ -436,15 +477,15 @@ jobs:
           pbx = pbx_path.read_text(encoding="utf-8")
           if "Launch Screen.storyboard" not in pbx:
               raise SystemExit("Launch Screen.storyboard reference missing in project.pbxproj")
-          pbx = pbx.replace("Launch Screen.storyboard", "PhospriteGalleryLaunch.storyboard")
+          pbx = pbx.replace("Launch Screen.storyboard", "PhospriteGiraffeLaunch.storyboard")
           pbx_path.write_text(pbx, encoding="utf-8")
 
           plist = plist_path.read_text(encoding="utf-8")
           if "<string>Launch Screen</string>" not in plist:
               raise SystemExit("UILaunchStoryboardName Launch Screen missing in Phosprite-Info.plist")
-          plist = plist.replace("<string>Launch Screen</string>", "<string>PhospriteGalleryLaunch</string>")
+          plist = plist.replace("<string>Launch Screen</string>", "<string>PhospriteGiraffeLaunch</string>")
           plist_path.write_text(plist, encoding="utf-8")
-          print("[PHOSPRITE-BUILD] Replaced Launch Screen + SplashImage with direct PhospriteGalleryLaunch")
+          print("[PHOSPRITE-BUILD] Configured centered GiraffeLaunchIcon on #1B1C5C PhospriteGiraffeLaunch")
           PY
 
       - name: Verify iOS plugin export integration 🔎
@@ -497,8 +538,8 @@ jobs:
           IDENTIFIER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "${APP_PATH}/Info.plist")
           test "${VERSION}" = "${PHOSPRITE_BUILD_VERSION}"
           test "${SHORT_VERSION}" = "${PHOSPRITE_BUILD_VERSION}"
-          test "${LAUNCH_SB}" = "PhospriteGalleryLaunch"
-          test -d "${APP_PATH}/PhospriteGalleryLaunch.storyboardc"
+          test "${LAUNCH_SB}" = "PhospriteGiraffeLaunch"
+          test -d "${APP_PATH}/PhospriteGiraffeLaunch.storyboardc"
           test ! -e "${APP_PATH}/Launch Screen.storyboardc"
           test "${IDENTIFIER}" = "com.phosprite.app"
           python3 - <<'PY'
@@ -526,6 +567,8 @@ jobs:
           car_bytes = Path("build/ios/Phosprite.xcarchive/Products/Applications/Phosprite.app/Assets.car").read_bytes()
           if b"SplashImage" in car_bytes:
               raise SystemExit("Legacy SplashImage still compiled into Assets.car")
+          if b"GiraffeLaunchIcon" not in car_bytes:
+              raise SystemExit("GiraffeLaunchIcon missing from Assets.car")
           print("[PHOSPRITE-BUILD] Required fonts and translations are present; tests & SplashImage excluded")
           PY
           python3 tools/verify_ios_pack_fonts.py "${APP_PATH}/Phosprite.pck"

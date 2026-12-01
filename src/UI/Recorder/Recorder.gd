@@ -267,7 +267,7 @@ func finalize_recording(project := Global.current_project) -> void:
 		recorded_projects.erase(project)
 	if project == Global.current_project:
 		captured_label.visible = false
-		if get_tree():
+		if is_inside_tree():
 			var group_nodes := get_tree().get_nodes_in_group("hidden during recording")
 			if group_nodes:
 				for child: Control in group_nodes:

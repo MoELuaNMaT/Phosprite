@@ -30,6 +30,7 @@ var import_source_dialog: ImportSourceDialog
 var image_import_mode_dialog: ImageImportModeDialog
 var save_coordinator: ProjectSaveCoordinator
 var import_service: ProjectImportService
+var ensure_editor_ready_callback: Callable
 
 var pending_recovery_uuid := ""
 var pending_recovery_path := ""
@@ -131,7 +132,28 @@ func show_gallery(refresh := true, animate := true) -> bool:
 	return true
 
 
+func attach_editor_root(editor: Control) -> void:
+	editor_root = editor
+	if is_instance_valid(editor_root) and editor_root.get_instance_id() != _editor_base_instance_id:
+		_editor_base_instance_id = editor_root.get_instance_id()
+		_editor_base_position = editor_root.position
+	_sync_placeholder_projects_for_mode(managed_mode)
+	if is_instance_valid(editor_root):
+		editor_root.visible = mode == Mode.EDITOR
+		editor_root.process_mode = (
+			Node.PROCESS_MODE_INHERIT if mode == Mode.EDITOR else Node.PROCESS_MODE_DISABLED
+		)
+		editor_root.modulate = Color.WHITE
+		editor_root.position = _editor_base_position
+
+
+func _ensure_editor_ready() -> void:
+	if ensure_editor_ready_callback.is_valid():
+		ensure_editor_ready_callback.call()
+
+
 func show_editor(animate := true) -> void:
+	_ensure_editor_ready()
 	_set_mode(Mode.EDITOR, animate)
 
 
@@ -144,6 +166,7 @@ func return_home() -> bool:
 
 
 func open_project_path(path: String) -> bool:
+	_ensure_editor_ready()
 	EditorEntryTrace.record("01_open_requested")
 	if not managed_mode:
 		OpenSave.handle_loading_file(path)
@@ -250,6 +273,7 @@ func _connect_new_project_dialog() -> void:
 
 
 func handoff_import_path(source_path: String, enter_editor := true) -> bool:
+	_ensure_editor_ready()
 	if not managed_mode or import_service == null:
 		import_flow_finished.emit(false)
 		return false
@@ -323,6 +347,7 @@ func _connect_import_dialogs() -> void:
 
 
 func create_new_project(canvas_size: Vector2i) -> bool:
+	_ensure_editor_ready()
 	EditorEntryTrace.record("01_new_requested")
 	if not managed_mode or not is_instance_valid(save_coordinator):
 		return false
@@ -412,6 +437,7 @@ func _on_image_layer_requested() -> void:
 
 
 func _on_image_reference_requested() -> void:
+	_ensure_editor_ready()
 	if pending_import_image == null or pending_import_path.is_empty():
 		_clear_pending_import()
 		Global.dialog_open(false)
@@ -438,6 +464,7 @@ func _on_image_mode_dismissed() -> void:
 
 
 func _on_new_project_create_requested(canvas_size: Vector2i) -> void:
+	_ensure_editor_ready()
 	Global.dialog_open(false)
 	if pending_new_project_purpose == NewProjectPurpose.IMPORT_LAYER:
 		var source_path := pending_import_path

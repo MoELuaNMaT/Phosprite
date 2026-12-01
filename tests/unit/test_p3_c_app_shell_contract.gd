@@ -149,3 +149,37 @@ func test_p3_c_editor_home_entry_is_ios_only_at_runtime() -> void:
 		"visible = false",
 		"the new shell navigation affordance must default hidden for desktop",
 	)
+
+
+func test_gallery_first_boot_defers_heavy_editor_bundle_after_gallery_ready() -> void:
+	var main_scene := FileAccess.get_file_as_string(MAIN_SCENE)
+	var bundle_scene := FileAccess.get_file_as_string("res://src/UI/DeferredEditorBundle.tscn")
+	var main_src := FileAccess.get_file_as_string(MAIN_SOURCE)
+	check_true(
+		not main_scene.contains('path="res://src/UI/UI.tscn"'),
+		"Main.tscn must stay lightweight so ProjectGallery instantiates before heavy UI.tscn"
+	)
+	check_has(
+		bundle_scene,
+		'path="res://src/UI/UI.tscn"',
+		"DeferredEditorBundle.tscn must own the heavy Editor UI subtree"
+	)
+	check_true(
+		not main_scene.contains('path="res://src/UI/TopMenuContainer/TopMenuContainer.tscn"'),
+		"Main.tscn must defer TopMenuContainer until after ProjectGallery renders"
+	)
+	check_has(
+		main_src,
+		"_schedule_background_editor_mount.call_deferred()",
+		"Main must schedule background editor loading after ProjectGallery renders"
+	)
+	check_has(
+		main_src,
+		"DEFERRED_EDITOR_PREWARM_PATHS",
+		"Main must incrementally warm heavy editor sub-scenes across idle frames after Gallery paints"
+	)
+	check_has(
+		main_src,
+		"ensure_editor_mounted_sync",
+		"Main must expose synchronous editor mount fallback if user taps a project immediately"
+	)

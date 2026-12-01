@@ -1,0 +1,63 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" uid="uid://bsgwar3l6qtgv" path="res://src/UI/TopMenuContainer/TopMenuContainer.tscn" id="3"]
+[ext_resource type="PackedScene" uid="uid://c8dsi6ggkqa7a" path="res://src/UI/UI.tscn" id="4"]
+[ext_resource type="PackedScene" uid="uid://d1jyt8wleg8ft" path="res://src/UI/Buttons/PatternsPopup.tscn" id="5"]
+[ext_resource type="PackedScene" uid="uid://c5x85ysdouh4t" path="res://src/UI/Buttons/BrushesPopup.tscn" id="6"]
+[ext_resource type="PackedScene" uid="uid://cltlo2whtiejd" path="res://src/UI/Dialogs/SaveSpriteHTML5.tscn" id="8"]
+[ext_resource type="PackedScene" uid="uid://bs3dnnvnxyp68" path="res://src/UI/Timeline/FrameProperties.tscn" id="9"]
+[ext_resource type="PackedScene" uid="uid://d4euwo633u33b" path="res://src/UI/Dialogs/SaveSprite.tscn" id="11"]
+[ext_resource type="PackedScene" uid="uid://b3aeqj2k58wdk" path="res://src/UI/Dialogs/OpenSprite.tscn" id="12"]
+[ext_resource type="PackedScene" uid="uid://d3dt1gdlf7hox" path="res://src/UI/Timeline/LayerProperties.tscn" id="13_4dhva"]
+[ext_resource type="PackedScene" uid="uid://c0nuukjakmai2" path="res://src/UI/Dialogs/TileModeOffsetsDialog.tscn" id="14"]
+[ext_resource type="PackedScene" uid="uid://c6fyrnyt3663o" path="res://src/UI/Timeline/TagProperties.tscn" id="14_fw6cf"]
+[ext_resource type="Script" uid="uid://dyififbas7e2t" path="res://src/HandleExtensions.gd" id="15_v0k2h"]
+[ext_resource type="PackedScene" uid="uid://clsp16gq4sng3" path="res://src/UI/Dialogs/ImportTagDialog.tscn" id="16_ohhks"]
+[ext_resource type="PackedScene" uid="uid://clbjfkdupw52l" path="res://src/UI/Timeline/CelProperties.tscn" id="17_ucs64"]
+[ext_resource type="PackedScene" uid="uid://clgu8wb5o6oup" path="res://src/UI/Dialogs/ExportDialog.tscn" id="39"]
+
+[node name="DeferredEditorBundle" type="Node"]
+
+[node name="MenuAndUI" type="VBoxContainer" parent="."]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+theme_override_constants/separation = 0
+
+[node name="TopMenuContainer" parent="MenuAndUI" instance=ExtResource("3")]
+layout_mode = 2
+
+[node name="UI" parent="MenuAndUI" instance=ExtResource("4")]
+layout_mode = 2
+
+[node name="EditorDialogs" type="Node" parent="."]
+
+[node name="BrushesPopup" parent="EditorDialogs" instance=ExtResource("6")]
+
+[node name="PatternsPopup" parent="EditorDialogs" instance=ExtResource("5")]
+
+[node name="OpenSprite" parent="EditorDialogs" instance=ExtResource("12")]
+
+[node name="SaveSprite" parent="EditorDialogs" instance=ExtResource("11")]
+
+[node name="SaveSpriteHTML5" parent="EditorDialogs" instance=ExtResource("8")]
+
+[node name="ExportDialog" parent="EditorDialogs" instance=ExtResource("39")]
+
+[node name="CelProperties" parent="EditorDialogs" instance=ExtResource("17_ucs64")]
+
+[node name="FrameProperties" parent="EditorDialogs" instance=ExtResource("9")]
+size = Vector2i(224, 146)
+
+[node name="LayerProperties" parent="EditorDialogs" instance=ExtResource("13_4dhva")]
+
+[node name="TagProperties" parent="EditorDialogs" instance=ExtResource("14_fw6cf")]
+
+[node name="ImportTagDialog" parent="EditorDialogs" instance=ExtResource("16_ohhks")]
+popup_window = true
+
+[node name="TileModeOffsetsDialog" parent="EditorDialogs" instance=ExtResource("14")]
+
+[node name="Extensions" type="Control" parent="."]
+anchors_preset = 0
+script = ExtResource("15_v0k2h")

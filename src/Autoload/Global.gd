@@ -152,6 +152,7 @@ const LAYOUT_DIR := "user://layouts"
 ## The path of the ditectory where users can load custom fonts.
 const FONTS_DIR_PATH := "user://fonts"
 const UI_FONT_STACK := preload("res://src/UI/DesignSystem/PhospriteUIFont.gd")
+const STORAGE_POLICY_BOOT := preload("res://src/PlatformServices/StoragePolicy.gd")
 const MOBILE_DEFAULT_MAX_UNDO_STEPS := 64
 
 ## It is path to the executable's base drectory.
@@ -163,6 +164,9 @@ var root_directory := "."
 ## Reading this flag lets the UI bound bindings and autoload _ready() calls
 ## degrade safely instead of raising null-instance errors in test output.
 var headless_test_mode := OS.get_cmdline_user_args().has("--phosprite-test-runner")
+var defer_editor_boot := (
+	STORAGE_POLICY_BOOT.uses_managed_project_storage() and not headless_test_mode
+)
 var pixelorama_has_loaded := false
 ## The path where preferences and other subdirectories for stuff like layouts, extensions, logs etc.
 ## will get stored by Pixelorama.
@@ -787,24 +791,48 @@ var _has_explicit_user_font_choice := false
 ## Called from _ready() during normal startup, and again by tests/runner.gd after
 ## it instantiates Main.tscn, because the scene may appear after this autoload.
 func bind_ui_nodes(scene_root: Node) -> void:
+	if scene_root != null and scene_root.has_method("ensure_editor_nodes_attached"):
+		scene_root.call("ensure_editor_nodes_attached")
 	control = scene_root as Control
 	tabs = _ui_child(control, "TabBar")
 	main_viewport = _ui_child(control, "SubViewportContainer")
 	canvas = _ui_child(main_viewport, "Canvas")
 	camera = _ui_child(main_viewport, "Camera2D")
 	transparent_checker = _ui_child(control, "TransparentChecker")
-	top_menu_container = _ui_child(control, "TopMenuContainer")
-	animation_timeline = _ui_child(control, "Animation Timeline")
+	top_menu_container = _ui_child(control, "TopMenuContainer", "Panel")
+	animation_timeline = _ui_child(control, "Animation Timeline", "Panel")
 	brushes_popup = _ui_child(control, "BrushesPopup")
 	patterns_popup = _ui_child(control, "PatternsPopup")
 	export_dialog = _ui_child(control, "ExportDialog")
 	error_dialog = _ui_child(control, "ErrorDialog")
 
 
+func bind_detached_editor_nodes(
+	scene_root: Control, menu_and_ui: Node, editor_dialogs: Node
+) -> void:
+	control = scene_root
+	tabs = _ui_child(menu_and_ui, "TabBar")
+	main_viewport = _ui_child(menu_and_ui, "SubViewportContainer")
+	canvas = _ui_child(main_viewport, "Canvas")
+	camera = _ui_child(main_viewport, "Camera2D")
+	transparent_checker = _ui_child(menu_and_ui, "TransparentChecker")
+	top_menu_container = _ui_child(menu_and_ui, "TopMenuContainer", "Panel")
+	animation_timeline = _ui_child(menu_and_ui, "Animation Timeline", "Panel")
+	brushes_popup = _ui_child(editor_dialogs, "BrushesPopup")
+	patterns_popup = _ui_child(editor_dialogs, "PatternsPopup")
+	export_dialog = _ui_child(editor_dialogs, "ExportDialog")
+	error_dialog = _ui_child(control, "ErrorDialog")
+
+
 ## Returns the child named [param child_name] under [param parent], or null when
 ## either is missing, so a partially built scene never raises on binding.
-static func _ui_child(parent: Node, child_name: String) -> Node:
-	return null if parent == null else parent.find_child(child_name)
+static func _ui_child(parent: Node, child_name: String, expected_type := "") -> Node:
+	if parent == null:
+		return null
+	if expected_type.is_empty():
+		return parent.find_child(child_name, true, false)
+	var matches := parent.find_children(child_name, expected_type, true, false)
+	return null if matches.is_empty() else matches[0]
 
 
 class Grid:
@@ -970,6 +998,10 @@ func _ready() -> void:
 	# bind_ui_nodes() and bootstrap_first_project() itself.
 	if headless_test_mode:
 		return
+	if defer_editor_boot:
+		control = get_tree().current_scene as Control
+		error_dialog = _ui_child(control, "ErrorDialog")
+		return
 	bind_ui_nodes(get_tree().current_scene)
 	bootstrap_first_project()
 
@@ -983,7 +1015,7 @@ func bootstrap_first_project() -> void:
 	var initial_project := ProjectFactory.create_project_shell(
 		[], ProjectFactory.make_untitled_name(), proj_size
 	)
-	if preload("res://src/PlatformServices/StoragePolicy.gd").uses_managed_project_storage():
+	if STORAGE_POLICY_BOOT.uses_managed_project_storage():
 		ProjectFactory.mark_placeholder_project(initial_project, true)
 	projects.append(initial_project)
 	current_project = projects[0]

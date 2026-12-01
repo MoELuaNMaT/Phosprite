@@ -26,13 +26,21 @@ var auto_add_colors := false
 # by left and right mouse button
 var left_selected_color := -1
 var right_selected_color := -1
+var _palettes_initialized := false
 
 
 func _ready() -> void:
 	# The headless regression runner never loads Main.tscn, so no project tab exists
 	# for palette selection. Skip loading to keep test output free of null errors.
-	if Global.headless_test_mode:
+	if Global.headless_test_mode or Global.defer_editor_boot:
 		return
+	initialize_palettes_if_needed()
+
+
+func initialize_palettes_if_needed() -> void:
+	if _palettes_initialized:
+		return
+	_palettes_initialized = true
 	_load_palettes()
 
 
