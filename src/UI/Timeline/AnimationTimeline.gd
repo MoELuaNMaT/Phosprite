@@ -384,7 +384,6 @@ func reset_settings() -> void:
 
 func _get_minimum_size() -> Vector2:
 	if timeline_mode == TimelineMode.SINGLE_FRAME:
-		# The 126-unit layer cards have four units of padding above and below.
 		return Vector2(220, 134)
 	# X targets enough to see layers, 1 frame, vertical scrollbar, and padding
 	# Y targets enough to see 1 layer

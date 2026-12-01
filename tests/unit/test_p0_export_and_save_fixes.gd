@@ -294,12 +294,16 @@ func test_p0_11_single_validation_per_save_and_pause_flush_idempotency() -> void
 	_reset_test_root()
 	var save_uuid := Identity.generate_uuid()
 	var formal_path := PROJECTS_DIR.path_join("managed_anim.pxo")
-	var managed_project := _create_test_project(
-		"managed_anim",
-		Vector2i(16, 16),
-		[Color(0.8, 0.3, 0.1, 1.0), Color(0.1, 0.7, 0.5, 1.0)],
-		true
-	)
+	var colors := []
+	for i in 16:
+		colors.append(Color.from_hsv(float(i) / 16.0, 0.6, 0.8))
+	var managed_project := _create_test_project("managed_anim", Vector2i(256, 256), colors, true)
+	for i in 3:
+		var layer := PixelLayer.new(managed_project)
+		managed_project.layers.append(layer)
+		for frame in managed_project.frames:
+			frame.cels.append(layer.new_cel_from_image(frame.cels[0].get_image()))
+	managed_project.order_layers()
 	# Use non-transient project for formal managed autosave verification.
 	managed_project.is_transient = false
 	managed_project.project_uuid = save_uuid
@@ -310,10 +314,12 @@ func test_p0_11_single_validation_per_save_and_pause_flush_idempotency() -> void
 	coordinator.configure(true, PROJECTS_DIR, false)
 
 	RecoveryStore.reset_validation_count()
+	var start_usec := Time.get_ticks_usec()
 	check_true(
 		coordinator.flush_project(managed_project, "autosave"),
 		"initial managed autosave must succeed",
 	)
+	print("256x256, 16 frames, 4 solid layers: first save us = ", Time.get_ticks_usec() - start_usec)
 	check_eq(
 		RecoveryStore.snapshot_validation_count,
 		1,
@@ -327,10 +333,12 @@ func test_p0_11_single_validation_per_save_and_pause_flush_idempotency() -> void
 	second_cel.get_image().fill(Color(0.9, 0.8, 0.1, 1.0))
 	managed_project.has_changed = true
 	RecoveryStore.reset_validation_count()
+	start_usec = Time.get_ticks_usec()
 	check_true(
 		coordinator.flush_project(managed_project, "background"),
 		"background flush over existing formal PXO must succeed",
 	)
+	print("256x256, 16 frames, 4 solid layers: overwrite us = ", Time.get_ticks_usec() - start_usec)
 	check_eq(
 		RecoveryStore.snapshot_validation_count,
 		1,
