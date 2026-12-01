@@ -79,10 +79,19 @@ func test_theme_bridge_applies_pixel_styleboxes_without_nested_panel_borders() -
 			t.get_stylebox(&"normal", &"LineEdit") is StyleBoxTexture,
 			"LineEdit normal uses pixel nine-slice"
 		)
-		check_true(
-			t.get_icon(&"checked", &"CheckBox") is ImageTexture,
-			"CheckBox checked uses pixel ImageTexture"
-		)
+		var chk_tex := t.get_icon(&"checked", &"CheckBox") as ImageTexture
+		check_true(chk_tex != null, "CheckBox checked uses pixel ImageTexture")
+		if chk_tex != null:
+			var chk_img := chk_tex.get_image()
+			var has_white := false
+			for y in range(chk_img.get_height()):
+				for x in range(chk_img.get_width()):
+					if chk_img.get_pixel(x, y).is_equal_approx(Color.WHITE):
+						has_white = true
+			check_true(
+				not has_white,
+				"CheckBox checked uses solid accent fill without white checkmark"
+			)
 		check_true(
 			t.get_icon(&"grabber", &"HSlider") is ImageTexture,
 			"HSlider grabber uses pixel ImageTexture"

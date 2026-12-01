@@ -248,24 +248,10 @@ static func _make_pixel_checkbox(
 				continue
 			var is_border := x == 0 or x == 11 or y == 0 or y == 11 or (radio and corner_dist == 3)
 			img.set_pixel(x, y, ink if is_border else fill)
-	if checked:
-		if radio:
-			for y in range(5, 9):
-				for x in range(5, 9):
-					img.set_pixel(x, y, Color.WHITE)
-		else:
-			for pt in [
-				Vector2i(3, 7),
-				Vector2i(4, 8),
-				Vector2i(5, 9),
-				Vector2i(6, 8),
-				Vector2i(7, 7),
-				Vector2i(8, 6),
-				Vector2i(9, 5),
-				Vector2i(10, 4),
-			]:
-				img.set_pixel(pt.x, pt.y, Color.WHITE)
-				img.set_pixel(pt.x, pt.y + 1, Color.WHITE)
+	if checked and radio:
+		for y in range(5, 9):
+			for x in range(5, 9):
+				img.set_pixel(x, y, Color.WHITE)
 	return ImageTexture.create_from_image(img)
 
 
@@ -298,21 +284,6 @@ static func make_large_pixel_checkbox(
 				continue
 			var is_border := x <= 1 or x >= side - 2 or y <= 1 or y >= side - 2 or corner_dist == 2
 			img.set_pixel(x, y, border_color if is_border else fill)
-	if checked:
-		var mid_x := int(round(side * 0.42))
-		var bottom_y := int(round(side * 0.72))
-		var left_x := int(round(side * 0.23))
-		var right_x := int(round(side * 0.77))
-		for x in range(left_x, mid_x + 1):
-			var y := bottom_y - (mid_x - x)
-			for dy in range(-1, 2):
-				if y + dy >= 2 and y + dy < side - 2:
-					img.set_pixel(x, y + dy, Color.WHITE)
-		for x in range(mid_x, right_x + 1):
-			var y := bottom_y - (x - mid_x)
-			for dy in range(-1, 2):
-				if y + dy >= 2 and y + dy < side - 2:
-					img.set_pixel(x, y + dy, Color.WHITE)
 	return ImageTexture.create_from_image(img)
 
 
