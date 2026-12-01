@@ -647,12 +647,18 @@ func save_pxo_file(
 			archive.add("image_data/final_images/%s" % frame_index, blended.get_data())
 		var cel_index := 1
 		for cel in frame.cels:
-			var cel_image := cel.get_image() as ImageExtended
-			if is_instance_valid(cel_image) and cel is PixelCel:
+			if cel is PixelCel:
+				var cel_image := cel.get_image() as ImageExtended
+				if not is_instance_valid(cel_image):
+					archive.check(ERR_INVALID_DATA)
+					break
 				archive.add(
 					"image_data/frames/%s/layer_%s" % [frame_index, cel_index], cel_image.get_data()
 				)
-				if project.is_indexed() and is_instance_valid(cel_image.indices_image):
+				if project.is_indexed():
+					if not is_instance_valid(cel_image.indices_image):
+						archive.check(ERR_INVALID_DATA)
+						break
 					archive.add(
 						"image_data/frames/%s/indices_layer_%s" % [frame_index, cel_index],
 						cel_image.indices_image.get_data()

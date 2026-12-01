@@ -311,7 +311,7 @@ func create_preview_surface(texture: Texture2D, document_size: Vector2i) -> Cont
 	surface.add_child(preview)
 
 	surface.resized.connect(_layout_preview_surface.bind(surface))
-	call_deferred("_layout_preview_surface", surface)
+	surface.ready.connect(_layout_preview_surface.bind(surface), CONNECT_ONE_SHOT)
 	return surface
 
 

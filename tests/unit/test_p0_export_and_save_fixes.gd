@@ -319,7 +319,9 @@ func test_p0_11_single_validation_per_save_and_pause_flush_idempotency() -> void
 		coordinator.flush_project(managed_project, "autosave"),
 		"initial managed autosave must succeed",
 	)
-	print("256x256, 16 frames, 4 solid layers: first save us = ", Time.get_ticks_usec() - start_usec)
+	print(
+		"256x256, 16 frames, 4 solid layers: first save us = ", Time.get_ticks_usec() - start_usec
+	)
 	check_eq(
 		RecoveryStore.snapshot_validation_count,
 		1,
