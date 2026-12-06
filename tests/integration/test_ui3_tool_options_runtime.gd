@@ -251,3 +251,166 @@ func test_ui3_quick_bucket_modes_drive_existing_source_buttons() -> void:
 	profile._clear_quick_bindings()
 	root.queue_free()
 	await tree.process_frame
+
+
+func test_ui3_reclicking_active_tool_keeps_options_open_and_optionless_tools_hide_panel() -> void:
+	if (
+		is_instance_valid(Global.control)
+		and (not Tools._slots.has(MOUSE_BUTTON_LEFT) or not Tools._panels.has(MOUSE_BUTTON_LEFT))
+	):
+		Tools.prepare_editor_tools_sync(Global.control)
+		await tree.process_frame
+		await tree.process_frame
+
+	var original_tool := ""
+	if Tools._slots.has(MOUSE_BUTTON_LEFT):
+		var initial_slot: Tools.Slot = Tools._slots[MOUSE_BUTTON_LEFT]
+		if initial_slot != null and is_instance_valid(initial_slot.tool_node):
+			original_tool = initial_slot.tool_node.name
+
+	var left_panel := Tools._panels.get(MOUSE_BUTTON_LEFT) as Control
+	var left_options := left_panel.get_parent() as ScrollContainer if left_panel != null else null
+	check_true(is_instance_valid(left_options), "editor left tool options container exists")
+	if not is_instance_valid(left_options):
+		return
+
+	var root := Control.new()
+	root.size = Vector2(1200.0, 800.0)
+	tree.root.add_child(root)
+	var manager := WorkspaceModuleManager.new()
+	root.add_child(manager)
+	var dock_host := WorkspaceDockHost.new()
+	root.add_child(dock_host)
+	dock_host.size = root.size
+	var surface := WorkspaceSurface.new()
+	root.add_child(surface)
+	check_true(Builtins.register_defaults(manager), "workspace definitions register")
+	check_true(dock_host.setup(manager), "dock host initializes")
+	check_true(surface.setup(manager, dock_host), "workspace surface initializes")
+
+	var profile := Profile3.new()
+	root.add_child(profile)
+	check_true(profile.setup(root, left_options, surface), "UI3 profile initializes")
+	check_true(profile._capture_left_options_state(), "left options state captured")
+	check_true(profile._ensure_options_module(), "UI3 options module created")
+	profile._connect_runtime_signals()
+	profile.active = true
+
+	# 1. 切换到有配置项的工具应展开配置栏，再次点击已选中的该工具应保持展开。
+	profile._select_tool_and_toggle_options(&"Pencil")
+	await tree.process_frame
+	await tree.process_frame
+	check_true(profile._advanced_open, "selecting Pencil opens UI3 options panel")
+	check_eq(
+		surface.get_module_placement(Builtins.UI3_TOOL_OPTIONS_ID),
+		WorkspaceSurface.Placement.FLOATING,
+		"Pencil options module is floating",
+	)
+
+	profile._select_tool_and_toggle_options(&"Pencil")
+	await tree.process_frame
+	await tree.process_frame
+	check_true(profile._advanced_open, "re-clicking selected Pencil keeps UI3 options open")
+	check_eq(
+		surface.get_module_placement(Builtins.UI3_TOOL_OPTIONS_ID),
+		WorkspaceSurface.Placement.FLOATING,
+		"re-clicking selected Pencil keeps options module floating",
+	)
+
+	# 选区族工具再次点击同样应保持展开（含子工具切换行与工具配置）。
+	profile._select_tool_and_toggle_options(&"RectSelect")
+	await tree.process_frame
+	await tree.process_frame
+	check_true(profile._advanced_open, "selecting RectSelect opens UI3 options panel")
+	profile._select_tool_and_toggle_options(&"RectSelect")
+	await tree.process_frame
+	await tree.process_frame
+	check_true(profile._advanced_open, "re-clicking selected RectSelect keeps UI3 options open")
+	check_eq(
+		surface.get_module_placement(Builtins.UI3_TOOL_OPTIONS_ID),
+		WorkspaceSurface.Placement.FLOATING,
+		"re-clicking selected RectSelect keeps options module floating",
+	)
+
+	# 点击空白画布收起后，再次点击当前工具可重新展开配置栏。
+	profile._hide_advanced_panel()
+	check_true(not profile._advanced_open, "hiding options closes advanced state")
+	profile._select_tool_and_toggle_options(&"Pencil")
+	await tree.process_frame
+	await tree.process_frame
+	check_true(profile._advanced_open, "clicking Pencil after dismissal reopens UI3 options")
+	check_eq(
+		surface.get_module_placement(Builtins.UI3_TOOL_OPTIONS_ID),
+		WorkspaceSurface.Placement.FLOATING,
+		"reopened Pencil options module is floating",
+	)
+
+	# 2. 在配置栏已展开的情况下切换到无配置项工具（Move / CropTool），配置栏必须自动隐藏。
+	profile._select_tool_and_toggle_options(&"Move")
+	await tree.process_frame
+	await tree.process_frame
+	check_eq(profile._current_left_tool_name(), &"Move", "active tool switched to Move")
+	check_true(not profile._has_left_tool_options(), "Move exposes no left tool options")
+	check_true(not profile._has_options_panel_content(), "Move has no options panel content")
+	check_true(not profile._advanced_open, "switching to Move closes UI3 options panel")
+	check_eq(
+		surface.get_module_placement(Builtins.UI3_TOOL_OPTIONS_ID),
+		WorkspaceSurface.Placement.NONE,
+		"Move does not leave an empty floating options window",
+	)
+
+	profile._select_tool_and_toggle_options(&"Pencil")
+	await tree.process_frame
+	await tree.process_frame
+	check_true(profile._advanced_open, "Pencil reopens UI3 options before Crop test")
+
+	profile._select_tool_and_toggle_options(&"Crop")
+	await tree.process_frame
+	await tree.process_frame
+	check_eq(profile._current_left_tool_name(), &"Crop", "active tool switched to Crop")
+	check_true(not profile._has_left_tool_options(), "Crop exposes no visible options")
+	check_true(not profile._has_options_panel_content(), "Crop has no options panel content")
+	check_true(not profile._advanced_open, "switching to Crop closes UI3 options panel")
+	check_eq(
+		surface.get_module_placement(Builtins.UI3_TOOL_OPTIONS_ID),
+		WorkspaceSurface.Placement.NONE,
+		"Crop does not leave an empty floating options window",
+	)
+
+	# 再次点击无配置项工具也不应弹出空白框。
+	profile._select_tool_and_toggle_options(&"Crop")
+	await tree.process_frame
+	await tree.process_frame
+	check_true(not profile._advanced_open, "re-clicking Crop keeps options panel closed")
+	check_eq(
+		surface.get_module_placement(Builtins.UI3_TOOL_OPTIONS_ID),
+		WorkspaceSurface.Placement.NONE,
+		"re-clicking Crop does not open an empty window",
+	)
+
+	# 通过外部途径（如快捷键/Tools.assign_tool）切到 Move，也必须关闭已展开的配置栏。
+	profile._select_tool_and_toggle_options(&"Pencil")
+	await tree.process_frame
+	await tree.process_frame
+	check_true(profile._advanced_open, "Pencil reopens UI3 options before assign_tool test")
+	Tools.assign_tool("Move", MOUSE_BUTTON_LEFT)
+	await tree.process_frame
+	await tree.process_frame
+	await tree.process_frame
+	check_true(not profile._advanced_open, "assign_tool(Move) closes open UI3 options panel")
+	check_eq(
+		surface.get_module_placement(Builtins.UI3_TOOL_OPTIONS_ID),
+		WorkspaceSurface.Placement.NONE,
+		"assign_tool(Move) parks the options window",
+	)
+
+	# 清理并还原主编辑器状态。
+	profile._set_current_options_compact(false)
+	profile._restore_left_tool_options()
+	profile._disconnect_options_size_source()
+	profile.active = false
+	root.queue_free()
+	if not original_tool.is_empty():
+		Tools.assign_tool(original_tool, MOUSE_BUTTON_LEFT)
+	await tree.process_frame
+	await tree.process_frame

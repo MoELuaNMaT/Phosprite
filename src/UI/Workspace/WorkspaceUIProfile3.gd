@@ -612,13 +612,14 @@ func _on_toolbar_tool_pressed(_proxy: BaseButton, source: BaseButton) -> void:
 	_select_tool_and_toggle_options(target)
 
 
-## The top-right tool icon is the only entry into complete tool settings.
-## Selecting a different tool opens its settings; tapping the selected icon
-## again closes them. This leaves the canvas clear when settings are not needed.
+## UI3 中再次点击已选中且配置栏已展开的工具图标时保持打开；仅在关闭时重新展开。
 func _select_tool_and_toggle_options(tool_name: StringName) -> void:
 	if not active or not Tools.tools.has(String(tool_name)):
 		return
 	var already_selected := _current_left_tool_name() == tool_name
+	if already_selected and _advanced_open:
+		_refresh_taskbar()
+		return
 	if not already_selected:
 		Tools.assign_tool(String(tool_name), MOUSE_BUTTON_LEFT)
 		Tools.prev_tool_names[MOUSE_BUTTON_LEFT] = ""
@@ -626,11 +627,7 @@ func _select_tool_and_toggle_options(tool_name: StringName) -> void:
 			_quick_bar.visible = false
 	_refresh_taskbar.call_deferred()
 	_refresh_config_panel.call_deferred()
-	if already_selected and _advanced_open:
-		_hide_advanced_panel()
-	else:
-		# Refresh the original BaseTool controls first, then show their panel.
-		_show_advanced_panel.call_deferred()
+	_show_advanced_panel.call_deferred()
 
 
 func _on_family_tool_pressed(tool_name: StringName) -> void:
@@ -755,7 +752,9 @@ func _refresh_config_panel() -> void:
 	_options_host.visible = has_options
 	_options_separator.visible = _family_row.visible and has_options
 	_bind_options_size_source()
-	if _advanced_open:
+	if _advanced_open and not _has_options_panel_content():
+		_hide_advanced_panel()
+	elif _advanced_open:
 		_resize_advanced_to_content.call_deferred()
 	_refresh_quick_bar(current)
 
@@ -1459,12 +1458,9 @@ func _is_blank_canvas_point(pointer: Vector2) -> bool:
 
 
 func _show_advanced_panel() -> bool:
-	if not active:
-		return false
-	if (
-		not _has_left_tool_options()
-		and not (is_instance_valid(_family_row) and _family_row.visible)
-	):
+	if not active or not _has_options_panel_content():
+		if active and _advanced_open:
+			_hide_advanced_panel()
 		return false
 	if not _ensure_options_module_placement():
 		return false
@@ -1536,18 +1532,27 @@ func _current_tool_options() -> BaseTool:
 	return panel.get_child(panel.get_child_count() - 1) as BaseTool
 
 
+func _has_options_panel_content() -> bool:
+	return _has_left_tool_options() or (is_instance_valid(_family_row) and _family_row.visible)
+
+
 func _has_left_tool_options() -> bool:
 	var tool_node := _current_tool_options()
 	if tool_node == null:
 		return false
-	for child in tool_node.get_children():
-		if child is not Control:
+	var header := tool_node.get_node_or_null(^"Label")
+	var pending := tool_node.get_children()
+	while not pending.is_empty():
+		var child: Node = pending.pop_back()
+		if child is not Control or child == tool_node.color_rect or child == header:
 			continue
 		var control := child as Control
-		if control == tool_node.color_rect or control == tool_node.get_node_or_null(^"Label"):
-			continue
 		if control.visible:
-			return true
+			if control.has_meta(BaseTool.OPTION_DIVIDER_META):
+				continue
+			if control is ValueSliderV2 or control is not Container:
+				return true
+			pending.append_array(control.get_children())
 	return false
 
 

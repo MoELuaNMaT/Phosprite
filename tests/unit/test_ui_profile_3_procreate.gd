@@ -438,12 +438,39 @@ func test_ui3_top_right_tool_icons_own_full_settings() -> void:
 	check_has(
 		source,
 		"if already_selected and _advanced_open:",
-		"tapping the current tool a second time closes the complete settings",
+		"re-tapping an already-selected tool is handled explicitly",
+	)
+	var reclick_pos := source.find("if already_selected and _advanced_open:")
+	var switch_pos := source.find("if not already_selected:", reclick_pos)
+	var reclick_branch := (
+		source.substr(reclick_pos, switch_pos - reclick_pos)
+		if reclick_pos >= 0 and switch_pos > reclick_pos
+		else ""
+	)
+	check_true(
+		not reclick_branch.is_empty() and not reclick_branch.contains("_hide_advanced_panel"),
+		"tapping an already-selected tool when options are open must keep them open",
+	)
+	check_has(
+		reclick_branch,
+		"_refresh_taskbar()",
+		"tapping an already-selected tool restores button highlight without closing options",
 	)
 	check_has(
 		source,
 		"_show_advanced_panel.call_deferred()",
 		"switching tools opens settings after the new BaseTool is available",
+	)
+	check_has(
+		source,
+		"func _has_options_panel_content() -> bool:",
+		"UI3 checks whether a tool or its family row has visible options",
+	)
+	var lf_source := source.replace("\r\n", "\n")
+	check_has(
+		lf_source,
+		"if _advanced_open and not _has_options_panel_content():\n\t\t_hide_advanced_panel()",
+		"switching to an optionless tool closes an open options panel instead of leaving a blank window",
 	)
 	check_true(
 		not source.contains('current == &"CropTool" and not _advanced_open'),
