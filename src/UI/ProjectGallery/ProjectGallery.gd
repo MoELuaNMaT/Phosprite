@@ -21,6 +21,7 @@ const CARD_SCENE := preload("res://src/UI/ProjectGallery/ProjectGalleryCard.tscn
 const Tokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 const Chrome := preload("res://src/UI/DesignSystem/PhospriteStage2Chrome.gd")
 const Icons := preload("res://src/UI/DesignSystem/PhospriteStage2Icons.gd")
+const TrashDialogScript := preload("res://src/UI/ProjectGallery/ProjectTrashDialog.gd")
 
 const LANDSCAPE_COLUMNS := 6
 const PORTRAIT_COLUMNS := 4
@@ -30,6 +31,7 @@ const THUMBNAIL_PRELOAD_MARGIN := 96.0
 const INITIAL_WARM_THUMBNAIL_CAP := 12
 const REFLOW_DURATION := 0.18
 const FEEDBACK_DURATION := 2.4
+const UNDO_DELETE_DURATION := 5.0
 const FEEDBACK_NORMAL_COLOR := Color(0.65, 0.68, 0.74, 1.0)
 const FEEDBACK_ERROR_COLOR := Color(1.0, 0.45, 0.42, 1.0)
 
@@ -66,8 +68,19 @@ var _selection_status_label: Label
 var _batch_duplicate_button: Button
 var _batch_export_button: Button
 var _batch_delete_button: Button
+var _trash_button: Button
+var _trash_dialog: AcceptDialog
+var _undo_toast: PanelContainer
+var _undo_toast_label: Label
+var _undo_toast_button: Button
+var _undo_trashed_ids := PackedStringArray()
+var _undo_toast_generation := 0
+var _batch_progress_overlay: PanelContainer
+var _batch_progress_label: Label
+var _batch_progress_bar: ProgressBar
 var _last_observed_scroll_y := 0.0
 var _scroll_velocity_px_per_sec := 0.0
+var _saved_scroll_vertical := -1
 var _layout_update_queued := false
 var _thumbnail_load_queued := false
 
@@ -100,6 +113,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
 		_sync_multiselect_button_presentation()
 		_refresh_card_display_titles()
+		_update_trash_button()
 		if _stage2_mode != Tokens.LEGACY:
 			import_button.text = tr("Import")
 			new_button.text = tr("New")
@@ -108,10 +122,15 @@ func _notification(what: int) -> void:
 
 func _ready() -> void:
 	_capture_stage2_legacy()
+	_ensure_trash_controls()
+	_ensure_undo_toast()
+	_ensure_batch_progress_overlay()
 	if not Themes.theme_switched.is_connected(_refresh_stage2_theme):
 		Themes.theme_switched.connect(_refresh_stage2_theme)
 	if not Global.pixel_ui_unit_changed.is_connected(_refresh_stage2_theme):
 		Global.pixel_ui_unit_changed.connect(_refresh_stage2_theme)
+	if not Global.font_size_changed.is_connected(_on_font_size_changed):
+		Global.font_size_changed.connect(_on_font_size_changed)
 	_refresh_stage2_theme()
 	_configure_build_identity()
 	if library == null:
@@ -215,6 +234,9 @@ func _order_action_buttons_unified() -> void:
 			if node.get_parent() == top_bar_row:
 				top_bar_row.move_child(node, cursor)
 				cursor += 1
+	if is_instance_valid(_trash_button) and _trash_button.get_parent() == top_bar_row:
+		top_bar_row.move_child(_trash_button, cursor)
+		cursor += 1
 	for btn: Button in [multiselect_button, import_button, new_button]:
 		if btn.get_parent() != top_bar_row:
 			btn.reparent(top_bar_row)
@@ -249,6 +271,8 @@ func _sync_multiselect_toolbar() -> void:
 	_batch_duplicate_button.visible = show_batch
 	_batch_export_button.visible = show_batch
 	_batch_delete_button.visible = show_batch
+	if is_instance_valid(_trash_button):
+		_trash_button.visible = not show_batch
 	import_button.visible = not show_batch
 	new_button.visible = not show_batch
 	if not show_batch:
@@ -339,11 +363,15 @@ func _refresh_stage2_theme() -> void:
 		var foreground := Tokens.color(mode, &"text_primary")
 		var muted := Tokens.color(mode, &"text_muted")
 		brand_wordmark.add_theme_color_override(&"font_color", Tokens.color(mode, &"topbar_text"))
-		brand_wordmark.add_theme_font_size_override(&"font_size", Tokens.FONT_BRAND)
+		brand_wordmark.add_theme_font_size_override(
+			&"font_size", Tokens.scaled_font_size(Tokens.FONT_BRAND, Global.font_size)
+		)
 		build_identity_label.add_theme_color_override(
 			&"font_color", Tokens.color(mode, &"topbar_pill_surface")
 		)
-		build_identity_label.add_theme_font_size_override(&"font_size", Tokens.FONT_CAPTION)
+		build_identity_label.add_theme_font_size_override(
+			&"font_size", Tokens.scaled_font_size(Tokens.FONT_CAPTION, Global.font_size)
+		)
 		empty_title.add_theme_color_override(&"font_color", foreground)
 		empty_hint.add_theme_color_override(&"font_color", muted)
 		feedback_banner.add_theme_color_override(&"font_color", muted)
@@ -354,8 +382,11 @@ func _refresh_stage2_theme() -> void:
 			button.custom_minimum_size = Vector2(0.0, btn_h)
 			button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			button.expand_icon = false
+			var base_btn_font := (
+				Tokens.FONT_CARD_TITLE if button == new_button else Tokens.FONT_BODY
+			)
 			button.add_theme_font_size_override(
-				&"font_size", Tokens.FONT_CARD_TITLE if button == new_button else Tokens.FONT_BODY
+				&"font_size", Tokens.scaled_font_size(base_btn_font, Global.font_size)
 			)
 		Chrome.style_button_variant(import_button, mode, &"secondary", true)
 		Chrome.style_button_variant(new_button, mode, &"cta", true)
@@ -379,22 +410,40 @@ func _refresh_stage2_theme() -> void:
 		_selection_status_label.add_theme_color_override(
 			&"font_color", Tokens.color(mode, &"topbar_pill_text")
 		)
-		_selection_status_label.add_theme_font_size_override(&"font_size", Tokens.FONT_META)
+		_selection_status_label.add_theme_font_size_override(
+			&"font_size", Tokens.scaled_font_size(Tokens.FONT_META, Global.font_size)
+		)
 
 		for batch_btn: Button in [
 			_batch_duplicate_button, _batch_export_button, _batch_delete_button
 		]:
 			batch_btn.custom_minimum_size = Vector2(0.0, btn_h)
-			batch_btn.add_theme_font_size_override(&"font_size", Tokens.FONT_BODY)
+			batch_btn.add_theme_font_size_override(
+				&"font_size", Tokens.scaled_font_size(Tokens.FONT_BODY, Global.font_size)
+			)
 		Chrome.style_button_variant(_batch_duplicate_button, mode, &"subtle", true)
 		Chrome.style_button_variant(_batch_export_button, mode, &"subtle", true)
 		Chrome.style_button_variant(_batch_delete_button, mode, &"danger", true)
+		if is_instance_valid(_trash_button):
+			_trash_button.custom_minimum_size = Vector2(0.0, btn_h)
+			_trash_button.add_theme_font_size_override(
+				&"font_size", Tokens.scaled_font_size(Tokens.FONT_BODY, Global.font_size)
+			)
+			Chrome.style_button_variant(_trash_button, mode, &"secondary", true)
+	if not themed and is_instance_valid(_trash_button):
+		Chrome.clear_button(_trash_button)
+		_trash_button.remove_theme_font_size_override(&"font_size")
+	_update_trash_button()
 
 	_sync_multiselect_button_presentation()
 	for card: ProjectGalleryCard in _cards:
 		card.apply_stage2_theme(mode)
 		card.set_multiselect_mode(multiselect_mode)
 	call_deferred("_update_layout")
+
+
+func _on_font_size_changed(_new_size: int) -> void:
+	_refresh_stage2_theme()
 
 
 ## The gallery displays the identity of the app actually running on the iPad.
@@ -537,6 +586,7 @@ func refresh() -> Array[ProjectLibraryEntry]:
 	refresh_count += 1
 	_prune_selection()
 	_rebuild_cards()
+	_update_trash_button()
 	if not visible:
 		var expected_cols := columns_for_viewport_size(_current_orientation_size())
 		var live_width := _current_layout_width()
@@ -551,11 +601,28 @@ func refresh() -> Array[ProjectLibraryEntry]:
 
 func reset_scroll_position() -> void:
 	_pending_scroll_fraction = -1.0
+	_saved_scroll_vertical = -1
 	_scroll_layout_generation += 1
 	scroll_container.scroll_horizontal = 0
 	scroll_container.scroll_vertical = 0
 	scroll_reset_count += 1
 	call_deferred("_apply_scroll_top_after_layout", scroll_reset_count)
+	_queue_visible_thumbnail_load()
+
+
+func remember_scroll_position() -> void:
+	if is_instance_valid(scroll_container):
+		_saved_scroll_vertical = maxi(scroll_container.scroll_vertical, 0)
+
+
+func restore_saved_scroll_position() -> void:
+	if _saved_scroll_vertical < 0 or not is_instance_valid(scroll_container):
+		return
+	var saved := _saved_scroll_vertical
+	_scroll_layout_generation += 1
+	var generation := _scroll_layout_generation
+	scroll_container.scroll_vertical = saved
+	call_deferred("_apply_saved_scroll_after_layout", saved, generation)
 	_queue_visible_thumbnail_load()
 
 
@@ -656,20 +723,41 @@ func duplicate_projects(paths: PackedStringArray) -> Dictionary:
 
 func delete_projects(paths: PackedStringArray) -> Dictionary:
 	var deleted := PackedStringArray()
+	var trashed_ids := PackedStringArray()
 	var errors: Array[Dictionary] = []
 	for path in paths:
 		var entry := find_entry(path)
 		var project_uuid := "" if entry == null else entry.uuid
-		var error := library.delete_project(path, project_uuid)
-		if error == OK:
+		var canvas_size := Vector2i.ZERO if entry == null else entry.canvas_size
+		var result := library.move_project_to_trash(path, project_uuid, canvas_size)
+		if bool(result.get("ok", false)):
 			deleted.append(path)
+			var item := result.get("item", {}) as Dictionary
+			var trash_id := str(item.get("trash_id", ""))
+			if not trash_id.is_empty():
+				trashed_ids.append(trash_id)
 			_selected_paths.erase(_normalized_path(path))
 		else:
-			errors.append({"path": path, "error": error})
+			errors.append({"path": path, "error": int(result.get("error", FAILED))})
 	if not deleted.is_empty():
 		projects_deleted.emit(deleted)
 		refresh()
-	return {"deleted": deleted, "errors": errors}
+	return {"deleted": deleted, "trashed_ids": trashed_ids, "errors": errors}
+
+
+func restore_trashed_projects(trash_ids: PackedStringArray) -> PackedStringArray:
+	var restored := PackedStringArray()
+	if library == null:
+		return restored
+	for trash_id in trash_ids:
+		var result := library.restore_trashed_project(trash_id)
+		if bool(result.get("ok", false)):
+			restored.append(str(result.get("path", "")))
+	if not restored.is_empty():
+		refresh()
+		if is_instance_valid(_trash_dialog) and _trash_dialog.visible:
+			_trash_dialog.update_items(library.list_trashed_projects())
+	return restored
 
 
 func _entry_signature(entry: ProjectLibraryEntry) -> String:
@@ -778,6 +866,7 @@ func _rebuild_cards() -> void:
 			card.pointer_down.connect(_on_card_pointer_down)
 			card.pointer_up.connect(_on_card_pointer_up)
 			card.pointer_cancel.connect(_on_card_pointer_cancel)
+			card.menu_requested.connect(_on_card_menu_requested)
 		if cached_card_width > 0.0:
 			card.set_card_width(cached_card_width)
 		if needs_warm_thumb and is_instance_valid(OpenSave):
@@ -924,6 +1013,13 @@ func _on_resolved_long_press(path: String, position: Vector2) -> void:
 		call_deferred("_show_batch_action_menu", position, path)
 		return
 	call_deferred("_show_project_action_menu", path, position)
+
+
+func _on_card_menu_requested(path: String, global_pos: Vector2) -> void:
+	if multiselect_mode or not _interaction_locks.is_empty():
+		return
+	_gesture_resolver.pointer_cancel(path)
+	call_deferred("_show_project_action_menu", path, global_pos)
 
 
 func _show_project_action_menu(path: String, position: Vector2) -> void:
@@ -1123,11 +1219,30 @@ func _begin_delete(paths: PackedStringArray, from_multiselect: bool) -> void:
 		return
 	_pending_delete_paths = paths.duplicate()
 	_delete_was_multiselect = from_multiselect
+	delete_dialog.title = tr("Move to Recently Deleted")
+	delete_dialog.ok_button_text = tr("Delete")
+	delete_dialog.cancel_button_text = tr("Cancel")
+	TrashDialogScript.apply_danger_button_style(delete_dialog.get_ok_button())
 	if paths.size() == 1:
-		delete_dialog.dialog_text = tr("Permanently delete this project? This cannot be undone.")
-	else:
+		var project_name := paths[0].get_file().get_basename()
 		delete_dialog.dialog_text = (
-			tr("Permanently delete %d projects? This cannot be undone.") % paths.size()
+			tr('Move "%s" to Recently Deleted? You can restore it within 30 days.') % project_name
+		)
+	else:
+		var preview_names := PackedStringArray()
+		for idx in mini(paths.size(), 3):
+			preview_names.append('"%s"' % paths[idx].get_file().get_basename())
+		var preview := ", ".join(preview_names)
+		if paths.size() > 3:
+			preview += "…"
+		delete_dialog.dialog_text = (
+			tr(
+				(
+					"Move %d projects (%s) to Recently Deleted? "
+					+ "You can restore them within 30 days."
+				)
+			)
+			% [paths.size(), preview]
 		)
 	Global.dialog_open(true)
 	delete_dialog.popup_centered_clamped()
@@ -1142,11 +1257,14 @@ func _on_delete_confirmed() -> void:
 	var result := delete_projects(paths)
 	_report_action_errors(result)
 	var errors: Array = result.get("errors", [])
+	var trashed_ids: PackedStringArray = result.get("trashed_ids", PackedStringArray())
 	if errors.is_empty():
 		if paths.size() == 1:
-			show_feedback(tr("Project deleted."))
+			show_feedback(tr("Moved to Recently Deleted."))
 		else:
-			show_feedback(tr("%d projects deleted.") % paths.size())
+			show_feedback(tr("%d projects moved to Recently Deleted.") % paths.size())
+	if not trashed_ids.is_empty():
+		_show_undo_delete_toast(trashed_ids, trashed_ids.size())
 	if was_multiselect:
 		set_multiselect_mode(false)
 
@@ -1232,6 +1350,8 @@ func _sync_interaction_state() -> void:
 	import_button.disabled = not enabled
 	new_button.disabled = not enabled
 	multiselect_button.disabled = not enabled
+	if is_instance_valid(_trash_button):
+		_trash_button.disabled = not enabled
 	_sync_multiselect_toolbar()
 	for card: ProjectGalleryCard in _cards:
 		card.set_interaction_enabled(enabled)
@@ -1291,6 +1411,19 @@ func _apply_scroll_top_after_layout(generation: int) -> void:
 	scroll_container.scroll_vertical = 0
 
 
+func _apply_saved_scroll_after_layout(target_vertical: int, generation: int) -> void:
+	if generation != _scroll_layout_generation or not is_instance_valid(scroll_container):
+		return
+	var vertical_scroll := scroll_container.get_v_scroll_bar()
+	var max_scroll := (
+		maxi(int(vertical_scroll.max_value - vertical_scroll.page), 0)
+		if is_instance_valid(vertical_scroll)
+		else target_vertical
+	)
+	scroll_container.scroll_vertical = clampi(target_vertical, 0, max_scroll)
+	_queue_visible_thumbnail_load()
+
+
 func _hide_feedback_if_current(generation: int) -> void:
 	if generation == _feedback_generation:
 		feedback_banner.visible = false
@@ -1298,3 +1431,221 @@ func _hide_feedback_if_current(generation: int) -> void:
 
 func _normalized_path(path: String) -> String:
 	return ProjectSettings.globalize_path(path).replace("\\", "/").simplify_path()
+
+
+func _ensure_trash_controls() -> void:
+	if is_instance_valid(_trash_button) or not is_instance_valid(top_bar_row):
+		return
+	_trash_button = Button.new()
+	_trash_button.name = &"RecentlyDeleted"
+	_trash_button.focus_mode = Control.FOCUS_NONE
+	_trash_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_trash_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_trash_button.pressed.connect(_on_trash_button_pressed)
+	top_bar_row.add_child(_trash_button)
+	top_bar_row.move_child(_trash_button, multiselect_button.get_index())
+
+	_trash_dialog = TrashDialogScript.new()
+	_trash_dialog.restore_requested.connect(_on_trash_restore_requested)
+	_trash_dialog.permanent_delete_requested.connect(_on_trash_permanent_delete_requested)
+	_trash_dialog.empty_trash_requested.connect(_on_trash_empty_requested)
+	add_child(_trash_dialog)
+	_update_trash_button()
+
+
+func _update_trash_button() -> void:
+	if not is_instance_valid(_trash_button):
+		return
+	var trash_count := library.get_trash_count() if library != null else 0
+	var base := tr("Recently Deleted")
+	_trash_button.text = "%s (%d)" % [base, trash_count] if trash_count > 0 else base
+	_trash_button.tooltip_text = base
+
+
+func _on_trash_button_pressed() -> void:
+	if library == null or not is_instance_valid(_trash_dialog):
+		return
+	_hide_popovers()
+	_trash_dialog.show_items(library.list_trashed_projects(), get_viewport_rect().size)
+
+
+func _on_trash_restore_requested(trash_id: String) -> void:
+	var restored := restore_trashed_projects(PackedStringArray([trash_id]))
+	if restored.is_empty():
+		Global.popup_error(tr("Could not restore the selected project."))
+	else:
+		show_feedback(tr("Project restored."))
+
+
+func _on_trash_permanent_delete_requested(trash_id: String) -> void:
+	if library == null:
+		return
+	var err := library.permanently_delete_trashed(trash_id)
+	if err != OK:
+		Global.popup_error(tr("Could not permanently delete the selected project."))
+		return
+	_update_trash_button()
+	if is_instance_valid(_trash_dialog) and _trash_dialog.visible:
+		_trash_dialog.update_items(library.list_trashed_projects())
+
+
+func _on_trash_empty_requested() -> void:
+	if library == null:
+		return
+	library.empty_trash()
+	_update_trash_button()
+	if is_instance_valid(_trash_dialog) and _trash_dialog.visible:
+		_trash_dialog.update_items([])
+	show_feedback(tr("Recently Deleted emptied."))
+
+
+func _ensure_undo_toast() -> void:
+	if is_instance_valid(_undo_toast):
+		return
+	_undo_toast = PanelContainer.new()
+	_undo_toast.name = &"UndoDeleteToast"
+	_undo_toast.visible = false
+	_undo_toast.z_index = 900
+	_undo_toast.mouse_filter = Control.MOUSE_FILTER_STOP
+	_undo_toast.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_undo_toast.offset_left = -190.0
+	_undo_toast.offset_right = 190.0
+	_undo_toast.offset_top = -84.0
+	_undo_toast.offset_bottom = -24.0
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.13, 0.14, 0.17, 0.96)
+	style.border_color = Color(0.32, 0.35, 0.42, 1.0)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(10)
+	_undo_toast.add_theme_stylebox_override(&"panel", style)
+	add_child(_undo_toast)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 12)
+	_undo_toast.add_child(row)
+
+	_undo_toast_label = Label.new()
+	_undo_toast_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_undo_toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_undo_toast_label.add_theme_color_override(&"font_color", Color.WHITE)
+	row.add_child(_undo_toast_label)
+
+	_undo_toast_button = Button.new()
+	_undo_toast_button.name = &"UndoDeleteButton"
+	_undo_toast_button.custom_minimum_size = Vector2(76.0, 44.0)
+	_undo_toast_button.focus_mode = Control.FOCUS_NONE
+	_undo_toast_button.text = tr("Undo")
+	_undo_toast_button.pressed.connect(_on_undo_delete_pressed)
+	row.add_child(_undo_toast_button)
+
+
+func _show_undo_delete_toast(trashed_ids: PackedStringArray, deleted_count: int) -> void:
+	_ensure_undo_toast()
+	if not is_instance_valid(_undo_toast):
+		return
+	_undo_trashed_ids = trashed_ids.duplicate()
+	_undo_toast_generation += 1
+	var generation := _undo_toast_generation
+	_undo_toast_label.text = (
+		tr("Moved to Recently Deleted.")
+		if deleted_count == 1
+		else tr("%d projects moved to Recently Deleted.") % deleted_count
+	)
+	_undo_toast.visible = true
+	var tween := create_tween()
+	tween.tween_interval(UNDO_DELETE_DURATION)
+	tween.tween_callback(_hide_undo_toast_if_current.bind(generation))
+
+
+func _hide_undo_toast_if_current(generation: int) -> void:
+	if generation != _undo_toast_generation:
+		return
+	_undo_trashed_ids.clear()
+	if is_instance_valid(_undo_toast):
+		_undo_toast.visible = false
+
+
+func _on_undo_delete_pressed() -> void:
+	var ids := _undo_trashed_ids.duplicate()
+	_undo_toast_generation += 1
+	_undo_trashed_ids.clear()
+	if is_instance_valid(_undo_toast):
+		_undo_toast.visible = false
+	if ids.is_empty():
+		return
+	var restored := restore_trashed_projects(ids)
+	if restored.is_empty():
+		Global.popup_error(tr("Could not undo project deletion."))
+	elif restored.size() == 1:
+		show_feedback(tr("Project restored."))
+	else:
+		show_feedback(tr("%d projects restored.") % restored.size())
+
+
+func _ensure_batch_progress_overlay() -> void:
+	if is_instance_valid(_batch_progress_overlay):
+		return
+	_batch_progress_overlay = PanelContainer.new()
+	_batch_progress_overlay.name = &"BatchExportProgressOverlay"
+	_batch_progress_overlay.visible = false
+	_batch_progress_overlay.z_index = 950
+	_batch_progress_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_batch_progress_overlay.set_anchors_preset(Control.PRESET_CENTER)
+	_batch_progress_overlay.offset_left = -180.0
+	_batch_progress_overlay.offset_right = 180.0
+	_batch_progress_overlay.offset_top = -56.0
+	_batch_progress_overlay.offset_bottom = 56.0
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.13, 0.14, 0.17, 0.96)
+	style.border_color = Color(0.32, 0.35, 0.42, 1.0)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(16)
+	_batch_progress_overlay.add_theme_stylebox_override(&"panel", style)
+	add_child(_batch_progress_overlay)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override(&"separation", 10)
+	_batch_progress_overlay.add_child(col)
+
+	_batch_progress_label = Label.new()
+	_batch_progress_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_batch_progress_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_batch_progress_label.add_theme_color_override(&"font_color", Color.WHITE)
+	col.add_child(_batch_progress_label)
+
+	_batch_progress_bar = ProgressBar.new()
+	_batch_progress_bar.custom_minimum_size = Vector2(300.0, 20.0)
+	_batch_progress_bar.min_value = 0.0
+	_batch_progress_bar.max_value = 100.0
+	_batch_progress_bar.value = 0.0
+	col.add_child(_batch_progress_bar)
+
+
+func begin_batch_export_progress(total: int) -> void:
+	_ensure_batch_progress_overlay()
+	set_interaction_locked(&"batch_export", true)
+	if total <= 1:
+		return
+	_batch_progress_label.text = tr("Exporting 0 / %d…") % total
+	_batch_progress_bar.max_value = maxf(1.0, float(total))
+	_batch_progress_bar.value = 0.0
+	_batch_progress_overlay.visible = true
+
+
+func update_batch_export_progress(completed: int, total: int, path: String) -> void:
+	if not is_instance_valid(_batch_progress_overlay) or not _batch_progress_overlay.visible:
+		return
+	var name := path.get_file().get_basename()
+	_batch_progress_label.text = tr("Exporting %d / %d: %s") % [completed, total, name]
+	_batch_progress_bar.max_value = maxf(1.0, float(total))
+	_batch_progress_bar.value = float(completed)
+
+
+func finish_batch_export_progress(exported: PackedStringArray, _failed: PackedStringArray) -> void:
+	set_interaction_locked(&"batch_export", false)
+	if is_instance_valid(_batch_progress_overlay):
+		_batch_progress_overlay.visible = false
+	if not exported.is_empty() and multiselect_mode:
+		set_multiselect_mode(false)

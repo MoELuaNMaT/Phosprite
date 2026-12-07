@@ -70,8 +70,8 @@ func test_app_shell_runtime_routes_home_and_scopes_recovery_prompt() -> void:
 	)
 	check_eq(
 		gallery.scroll_reset_count,
-		reset_before + 1,
-		"returning Home must reset the Gallery scroll contract",
+		reset_before,
+		"returning Home must preserve the Gallery scroll position instead of forcing top reset",
 	)
 
 	_remove_tree(TEST_DIRECTORY)

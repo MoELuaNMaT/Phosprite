@@ -208,13 +208,12 @@ func reindex_colors_on_width_increase(old_width: int) -> void:
 
 ## Adds new color to the first empty swatch
 func add_color(new_color: Color, start_index := 0) -> void:
-	if start_index >= colors_max:
-		return
-
 	# If palette is full automatically increase the palette height
 	if is_full():
 		height += 1
 		colors_max = width * height
+	if start_index >= colors_max:
+		return
 
 	# Find the first empty index since start index and insert a new color
 	for i in range(start_index, colors_max):

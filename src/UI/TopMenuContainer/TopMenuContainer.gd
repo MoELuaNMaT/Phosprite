@@ -13,14 +13,17 @@ const PHOSPRITE_ICON := preload("res://assets/graphics/icons/icon.png")
 const HEART_ICON := preload("res://assets/graphics/misc/heart.svg")
 const PROJECTS_TOPBAR_ICON := preload("res://assets/graphics/ui/tabler/folders.svg")
 const SETTINGS_TOPBAR_ICON := preload("res://assets/graphics/ui/tabler/settings.svg")
+const CANVAS_VIEW_HELPER := preload("res://src/UI/TopMenuContainer/TopbarCanvasViewHelper.gd")
 const Tokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 const Chrome := preload("res://src/UI/DesignSystem/PhospriteStage2Chrome.gd")
 const Icons := preload("res://src/UI/DesignSystem/PhospriteStage2Icons.gd")
+const QIcons := preload("res://src/UI/DesignSystem/PhospriteQIcons.gd")
 const ThemeBridge := preload("res://src/UI/DesignSystem/PhospriteThemeBridge.gd")
 const TOPBAR_ICON_BUTTON_SIZE := Vector2(32, 32)
 const STAGE2_PROFILE_ID_BASE := 10000
 const EFFECTS_AUTO_OUTLINE_ID := 1000
-const EFFECTS_CHECKBOX_HIT_WIDTH := 38.0
+const EFFECTS_AUTO_OUTLINE_SETTINGS_ID := 1001
+const CANVAS_VIEW_IMPORT_REFERENCE_ID := CANVAS_VIEW_HELPER.IMPORT_REFERENCE_ID
 
 var recent_projects := []
 var selected_layout := 0
@@ -39,6 +42,7 @@ var effects_blur_submenu := PopupMenu.new()
 var effects_loaded_submenu: PopupMenu
 var ui_layout_button: MenuButton
 var settings_button: MenuButton
+var canvas_view_button: MenuButton
 var ui_menu: PopupMenu
 
 # Dialogs
@@ -87,9 +91,9 @@ var _ipad_panels_actions: PopupMenu
 var _ipad_layouts_actions: PopupMenu
 var _ipad_snap_actions: PopupMenu
 var _ipad_tile_actions: PopupMenu
-var _effects_pointer_active := false
-var _effects_pointer_local_x := -1.0
-var _effects_items_control: Control
+var _ipad_select_actions: PopupMenu
+var _ipad_select_modify_actions: PopupMenu
+var _reference_import_menu: PopupMenu
 
 @onready var main := $"../.." as Control
 @onready var main_ui := main.find_child("DockableContainer", true, false) as DockableContainer
@@ -178,12 +182,15 @@ func set_return_home_visible(should_show: bool) -> void:
 			ui_layout_button.visible = false
 		if is_instance_valid(settings_button):
 			settings_button.visible = false
+		if is_instance_valid(canvas_view_button):
+			canvas_view_button.visible = false
 		_detach_settings_project_menu()
 		ui_menu = desktop_ui_menu
 		handle_main_menu_collapse()
 		return
 	_ensure_ui_layout_button()
 	_ensure_settings_button()
+	_ensure_canvas_view_button()
 	if not is_instance_valid(ui_layout_button) or not is_instance_valid(settings_button):
 		return
 	ui_menu = ui_layout_button.get_popup()
@@ -236,6 +243,49 @@ func _ensure_settings_button() -> void:
 	popup.id_pressed.connect(_on_settings_root_item_pressed)
 
 
+func _ensure_canvas_view_button() -> void:
+	if is_instance_valid(canvas_view_button):
+		return
+	var row := return_home_button.get_parent()
+	if row == null:
+		return
+	canvas_view_button = CANVAS_VIEW_HELPER.create_canvas_view_button(
+		_on_canvas_view_menu_id_pressed, _sync_canvas_view_menu
+	)
+	row.add_child(canvas_view_button)
+
+
+func _sync_canvas_view_menu() -> void:
+	if is_instance_valid(canvas_view_button):
+		CANVAS_VIEW_HELPER.sync_view_popup_checks(canvas_view_button.get_popup())
+
+
+func _on_canvas_view_menu_id_pressed(id: int) -> void:
+	if id == CANVAS_VIEW_IMPORT_REFERENCE_ID:
+		open_reference_image_import(canvas_view_button)
+		return
+	view_menu_id_pressed(id)
+	_sync_canvas_view_menu()
+
+
+## iPad 端无预览窗时也允许从顶栏或参考图面板导入参考图，统一复用此入口。
+func open_reference_image_import(anchor_control: Control = null) -> void:
+	if Global.current_project == null or not is_instance_valid(Global.control):
+		return
+	if OS.get_name() == "iOS":
+		_reference_import_menu = CANVAS_VIEW_HELPER.ensure_reference_import_menu(
+			self, _reference_import_menu, _on_topbar_reference_import_source_selected
+		)
+		CANVAS_VIEW_HELPER.popup_reference_source_menu(_reference_import_menu, anchor_control)
+	else:
+		Global.control.call(&"request_reference_image_import", false)
+
+
+func _on_topbar_reference_import_source_selected(source: int) -> void:
+	if is_instance_valid(Global.control):
+		Global.control.call(&"request_reference_image_import", source == 1)
+
+
 func _on_settings_root_item_pressed(id: int) -> void:
 	if id in [STAGE2_PROFILE_ID_BASE + 1, STAGE2_PROFILE_ID_BASE + 3, STAGE2_PROFILE_ID_BASE + 4]:
 		# Reuse the one WorkspaceUIProfileController transaction, including
@@ -281,6 +331,8 @@ func _is_ipad_editor() -> bool:
 func _apply_ipad_topbar_visibility() -> void:
 	var ipad_editor := _is_ipad_editor()
 	_set_ipad_topbar_icons(ipad_editor)
+	if is_instance_valid(canvas_view_button):
+		canvas_view_button.visible = ipad_editor
 	menu_bar.visible = not ipad_editor
 	if not ipad_editor:
 		return
@@ -318,6 +370,9 @@ func _set_ipad_topbar_icons(ipad_editor: bool) -> void:
 		settings_button.custom_minimum_size = (
 			TOPBAR_ICON_BUTTON_SIZE if ipad_editor else Vector2.ZERO
 		)
+	CANVAS_VIEW_HELPER.style_canvas_view_button(
+		canvas_view_button, ipad_editor, TOPBAR_ICON_BUTTON_SIZE, false
+	)
 	menu_bar.custom_minimum_size = Vector2.ZERO
 	_refresh_stage2_topbar()
 
@@ -333,7 +388,7 @@ func _refresh_stage2_topbar() -> void:
 	if mode == Tokens.LEGACY:
 		custom_minimum_size.y = 0.0
 		remove_theme_stylebox_override(&"panel")
-		for button in [return_home_button, settings_button]:
+		for button in [return_home_button, settings_button, canvas_view_button]:
 			Chrome.clear_button(button)
 		if ipad_editor:
 			return_home_button.text = ""
@@ -345,10 +400,14 @@ func _refresh_stage2_topbar() -> void:
 				settings_button.icon = SETTINGS_TOPBAR_ICON
 				settings_button.flat = true
 				settings_button.custom_minimum_size = TOPBAR_ICON_BUTTON_SIZE
+			if is_instance_valid(canvas_view_button):
+				CANVAS_VIEW_HELPER.style_canvas_view_button(
+					canvas_view_button, true, TOPBAR_ICON_BUTTON_SIZE, false
+				)
 		return
 	custom_minimum_size.y = 48.0
 	add_theme_stylebox_override(&"panel", Chrome.make_topbar_style(mode))
-	for button in [return_home_button, settings_button]:
+	for button in [return_home_button, settings_button, canvas_view_button]:
 		if not is_instance_valid(button):
 			continue
 		Chrome.style_button_variant(button, mode, &"secondary", true)
@@ -364,6 +423,9 @@ func _refresh_stage2_topbar() -> void:
 	return_home_button.custom_minimum_size = Vector2(36, 36)
 	if is_instance_valid(settings_button):
 		settings_button.icon = Icons.icon_1x(&"settings")
+	CANVAS_VIEW_HELPER.style_canvas_view_button(
+		canvas_view_button, true, Vector2(36, 36), true, QIcons.standard_icon_1x(&"grid_toggle")
+	)
 
 
 func popup_effects_menu(anchor_control: Control) -> void:
@@ -416,9 +478,8 @@ func _setup_ipad_settings_menu() -> void:
 	_ipad_project_actions.id_pressed.connect(project_menu_id_pressed)
 
 	_ipad_canvas_actions = _new_ipad_submenu(popup, tr("Canvas Aids"))
-	_ipad_canvas_actions.add_check_item(tr("Show Rulers"), Global.ViewMenu.SHOW_RULERS)
-	_ipad_canvas_actions.add_check_item(tr("Show Guides"), Global.ViewMenu.SHOW_GUIDES)
-	_ipad_canvas_actions.id_pressed.connect(view_menu_id_pressed)
+	CANVAS_VIEW_HELPER.populate_ipad_canvas_aids(_ipad_canvas_actions)
+	_ipad_canvas_actions.id_pressed.connect(_on_ipad_canvas_action_pressed)
 	_ipad_snap_actions = _new_ipad_submenu(_ipad_canvas_actions, tr("Snap To"))
 	_ipad_tile_actions = _new_ipad_submenu(_ipad_canvas_actions, tr("Tile Mode"))
 	_ipad_snap_actions.id_pressed.connect(_forward_ipad_snap)
@@ -446,6 +507,19 @@ func _setup_ipad_settings_menu() -> void:
 	]:
 		edit_actions.add_item(tr(entry[1]), entry[0])
 	edit_actions.id_pressed.connect(edit_menu_id_pressed)
+
+	_ipad_select_actions = _new_ipad_submenu(popup, tr("Select"))
+	_ipad_select_modify_actions = _new_ipad_submenu(_ipad_select_actions, tr("Modify"))
+	(
+		CANVAS_VIEW_HELPER
+		. populate_ipad_select_actions(
+			_ipad_select_actions,
+			_ipad_select_modify_actions,
+			select_menu_id_pressed,
+			_selection_modify_submenu_id_pressed,
+		)
+	)
+	_ipad_select_actions.about_to_popup.connect(_sync_ipad_settings_menu)
 	popup.add_separator()
 	popup.add_item(tr("More Settings…"), Global.EditMenu.PREFERENCES)
 	popup.about_to_popup.connect(_sync_ipad_settings_menu)
@@ -482,11 +556,8 @@ func _sync_ipad_settings_menu() -> void:
 		popup.set_item_text(profile_index, _stage2_profile_title(profile_id))
 		var ui_index := ui_menu.get_item_index(profile_id) if ui_menu != null else -1
 		popup.set_item_checked(profile_index, ui_index >= 0 and ui_menu.is_item_checked(ui_index))
-	for item_id in [Global.ViewMenu.SHOW_RULERS, Global.ViewMenu.SHOW_GUIDES]:
-		var index := _ipad_canvas_actions.get_item_index(item_id)
-		_ipad_canvas_actions.set_item_checked(
-			index, view_menu.is_item_checked(view_menu.get_item_index(item_id))
-		)
+	CANVAS_VIEW_HELPER.sync_view_popup_checks(_ipad_canvas_actions)
+	CANVAS_VIEW_HELPER.sync_ipad_select_actions(_ipad_select_actions, select_menu)
 	var crop_index := _ipad_project_actions.get_item_index(Global.ProjectMenu.CROP_TO_SELECTION)
 	_ipad_project_actions.set_item_disabled(
 		crop_index,
@@ -495,6 +566,16 @@ func _sync_ipad_settings_menu() -> void:
 		)
 	)
 	_copy_ipad_source_menu(ui_menu, _ipad_ui_actions)
+	if is_instance_valid(_ipad_ui_actions):
+		for idx in _ipad_ui_actions.item_count:
+			var item_id := _ipad_ui_actions.get_item_id(idx)
+			if item_id in [1, 3, 4]:
+				_ipad_ui_actions.set_item_text(idx, _stage2_profile_title(item_id))
+	if is_instance_valid(_ipad_workspace_actions) and is_instance_valid(_ipad_ui_actions):
+		for idx in _ipad_workspace_actions.item_count:
+			if _ipad_workspace_actions.get_item_submenu(idx) == _ipad_ui_actions.name:
+				_ipad_workspace_actions.set_item_hidden(idx, pixel_active)
+				break
 	_copy_ipad_source_menu(panels_submenu, _ipad_panels_actions)
 	_sync_ipad_panel_checkmarks()
 	_copy_ipad_source_menu(layouts_submenu, _ipad_layouts_actions)
@@ -503,23 +584,7 @@ func _sync_ipad_settings_menu() -> void:
 
 
 func _copy_ipad_source_menu(source: PopupMenu, destination: PopupMenu) -> void:
-	if source == null or destination == null:
-		return
-	destination.clear()
-	for i in source.item_count:
-		var id := source.get_item_id(i)
-		var title := source.get_item_text(i)
-		if source.is_item_separator(i):
-			destination.add_separator(title, id)
-		elif source.is_item_radio_checkable(i):
-			destination.add_radio_check_item(title, id)
-		elif source.is_item_checkable(i):
-			destination.add_check_item(title, id)
-		else:
-			destination.add_item(title, id)
-		var target := destination.item_count - 1
-		destination.set_item_checked(target, source.is_item_checked(i))
-		destination.set_item_disabled(target, source.is_item_disabled(i))
+	CANVAS_VIEW_HELPER.copy_source_menu(source, destination)
 
 
 ## The original Window bridge owns actual panel visibility.
@@ -562,6 +627,14 @@ func _forward_ipad_snap(id: int) -> void:
 
 func _forward_ipad_tile(id: int) -> void:
 	tile_mode_submenu.id_pressed.emit(id)
+
+
+func _on_ipad_canvas_action_pressed(id: int) -> void:
+	if id == CANVAS_VIEW_IMPORT_REFERENCE_ID:
+		open_reference_image_import(settings_button)
+		return
+	view_menu_id_pressed(id)
+	_sync_ipad_settings_menu()
 
 
 func _detach_settings_project_menu() -> void:
@@ -644,7 +717,11 @@ func _arrange_topbar_menu_buttons() -> void:
 	if _is_ipad_editor() and is_instance_valid(settings_button):
 		row.move_child(return_home_button, 0)
 		row.move_child(settings_button, 1)
-		row.move_child(menu_bar, 2)
+		if is_instance_valid(canvas_view_button):
+			row.move_child(canvas_view_button, 2)
+			row.move_child(menu_bar, 3)
+		else:
+			row.move_child(menu_bar, 2)
 		return
 	if (
 		Global.collapse_main_menu
@@ -1116,8 +1193,8 @@ func _setup_effects_menu() -> void:
 	effects_menu.add_separator()
 	effects_menu.hide_on_checkable_item_selection = false
 	effects_menu.add_check_item(tr("Auto Outline"), EFFECTS_AUTO_OUTLINE_ID)
+	effects_menu.add_item(tr("Auto Outline Settings..."), EFFECTS_AUTO_OUTLINE_SETTINGS_ID)
 	_apply_effects_menu_checkbox_theme()
-	_bind_effects_menu_pointer_tracking()
 	if not effects_menu.about_to_popup.is_connected(_on_effects_menu_about_to_popup):
 		effects_menu.about_to_popup.connect(_on_effects_menu_about_to_popup)
 	if is_instance_valid(Global.current_project):
@@ -1746,48 +1823,25 @@ func _apply_effects_menu_checkbox_theme() -> void:
 	ThemeBridge.apply_large_checkbox_to_popup(effects_menu, Chrome.active_mode())
 
 
-func _bind_effects_menu_pointer_tracking() -> void:
-	if not is_instance_valid(effects_menu) or is_instance_valid(_effects_items_control):
-		return
-	_effects_items_control = ThemeBridge.find_popup_menu_items_control(effects_menu)
-	if is_instance_valid(_effects_items_control):
-		if not _effects_items_control.gui_input.is_connected(_on_effects_items_gui_input):
-			_effects_items_control.gui_input.connect(_on_effects_items_gui_input)
-
-
 func _on_effects_menu_about_to_popup() -> void:
-	_effects_pointer_active = false
-	_effects_pointer_local_x = -1.0
-	_bind_effects_menu_pointer_tracking()
 	_sync_effects_auto_outline_item()
-
-
-func _on_effects_items_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_LEFT:
-			_effects_pointer_active = true
-			_effects_pointer_local_x = mb.position.x
-	elif event is InputEventMouseMotion and _effects_pointer_active:
-		_effects_pointer_local_x = (event as InputEventMouseMotion).position.x
-	elif event is InputEventScreenTouch:
-		var st := event as InputEventScreenTouch
-		_effects_pointer_active = true
-		_effects_pointer_local_x = st.position.x
 
 
 func _sync_effects_auto_outline_item() -> void:
 	if not is_instance_valid(effects_menu):
 		return
 	var idx := effects_menu.get_item_index(EFFECTS_AUTO_OUTLINE_ID)
-	if idx < 0:
-		return
+	var settings_idx := effects_menu.get_item_index(EFFECTS_AUTO_OUTLINE_SETTINGS_ID)
 	var project := Global.current_project
 	var active_layer := project.get_active_pixel_layer() if is_instance_valid(project) else null
 	var has_pixel_layer := is_instance_valid(active_layer)
-	effects_menu.set_item_text(idx, tr("Auto Outline"))
-	effects_menu.set_item_disabled(idx, not has_pixel_layer)
-	effects_menu.set_item_checked(idx, has_pixel_layer and active_layer.auto_outline_enabled)
+	if idx >= 0:
+		effects_menu.set_item_text(idx, tr("Auto Outline"))
+		effects_menu.set_item_disabled(idx, not has_pixel_layer)
+		effects_menu.set_item_checked(idx, has_pixel_layer and active_layer.auto_outline_enabled)
+	if settings_idx >= 0:
+		effects_menu.set_item_text(settings_idx, tr("Auto Outline Settings..."))
+		effects_menu.set_item_disabled(settings_idx, not has_pixel_layer)
 
 
 func toggle_active_layer_auto_outline() -> void:
@@ -1816,16 +1870,9 @@ func effects_menu_id_pressed(id: int) -> void:
 			if last_applied_effect.has_signal("confirmed"):
 				last_applied_effect.confirmed.emit()
 	elif id == EFFECTS_AUTO_OUTLINE_ID:
-		var clicked_checkbox := (
-			_effects_pointer_active
-			and _effects_pointer_local_x >= 0.0
-			and _effects_pointer_local_x <= EFFECTS_CHECKBOX_HIT_WIDTH
-		)
-		_effects_pointer_active = false
-		_effects_pointer_local_x = -1.0
-		if clicked_checkbox:
-			toggle_active_layer_auto_outline()
-			return
+		toggle_active_layer_auto_outline()
+		return
+	elif id == EFFECTS_AUTO_OUTLINE_SETTINGS_ID:
 		_sync_effects_auto_outline_item()
 		if effects_menu.visible:
 			effects_menu.hide()

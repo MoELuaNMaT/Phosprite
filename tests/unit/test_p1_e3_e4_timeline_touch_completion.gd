@@ -25,8 +25,8 @@ func test_e3_direct_timeline_actions_use_finger_sized_targets() -> void:
 	for direct_action in [
 		"_add_frame,",
 		"_delete_frame,",
+		"_copy_frame,",
 		"_previous_frame,",
-		"_play_backwards,",
 		"_play_forward,",
 		"_next_frame,",
 		"_onion_skinning,",
@@ -48,7 +48,7 @@ func test_e3_direct_timeline_actions_use_finger_sized_targets() -> void:
 func test_e3_removes_obsolete_overflow_but_preserves_native_frame_handlers() -> void:
 	var src := FileAccess.get_file_as_string(MANAGER_SOURCE)
 	for hidden_button in [
-		"_copy_frame.hide()",
+		"_play_backwards.hide()",
 		"_move_frame_left.hide()",
 		"_move_frame_right.hide()",
 		"_first_frame.hide()",
@@ -90,8 +90,18 @@ func test_e4_frame_and_cel_actions_are_available_at_the_object_long_press() -> v
 	)
 	check_has(
 		frame_src,
-		"PROPERTIES, MOVE_LEFT, MOVE_RIGHT, NEW_TAG, IMPORT_TAG",
-		"iPad Frame context hides settings relocated to gestures or dedicated controls"
+		"MOVE_LEFT, MOVE_RIGHT, IMPORT_TAG",
+		"iPad Frame context hides settings relocated to gestures or dedicated controls",
+	)
+	check_has(
+		frame_src,
+		"popup_menu.set_item_hidden(PROPERTIES, false)",
+		"iPad Frame context exposes Frame duration Properties",
+	)
+	check_has(
+		frame_src,
+		"popup_menu.set_item_hidden(NEW_TAG, false)",
+		"iPad Frame context exposes New Tag for single and multiple frames",
 	)
 	check_has(
 		frame_src,
@@ -221,24 +231,28 @@ func test_tag_row_reacts_to_creation_deletion_and_project_switching() -> void:
 
 
 func test_frame_context_reveals_new_tag_only_for_frame_multi_selection() -> void:
-	var frame_src := FileAccess.get_file_as_string("res://src/UI/Timeline/FrameButton.gd")
-	var manager_src := FileAccess.get_file_as_string(
-		"res://src/UI/Timeline/TimelineTouchSelectionManager.gd"
+	var frame_src := FileAccess.get_file_as_string("res://src/UI/Timeline/FrameButton.gd").replace(
+		"\r\n", "\n"
+	)
+	var manager_src := (
+		FileAccess
+		. get_file_as_string("res://src/UI/Timeline/TimelineTouchSelectionManager.gd")
+		. replace("\r\n", "\n")
 	)
 	check_has(
 		frame_src,
 		"popup_menu.about_to_popup.connect(_sync_ios_new_tag_context)",
-		"Frame long-press must refresh New Tag visibility on each popup",
+		"Frame long-press must refresh context items on each popup",
 	)
 	check_has(
 		frame_src,
-		'project.has_meta(&"phosprite_animation_frame_swipe_multiselect")',
-		"New Tag checks swipe-selection mode, including one selected frame",
+		"popup_menu.set_item_hidden(PROPERTIES, false)",
+		"Frame duration properties must stay visible on iOS for single and multi frames",
 	)
 	check_has(
 		frame_src,
-		"popup_menu.set_item_hidden(NEW_TAG, not targeted or not in_multi_selection)",
-		"New Tag is hidden on unselected and normal single-focus Frames",
+		"popup_menu.set_item_hidden(NEW_TAG, false)",
+		"New Tag must stay visible on iOS for both single frames and multi-selections",
 	)
 	check_has(
 		manager_src, "if not has_target:", "long-press on a selected Frame keeps batch selection"

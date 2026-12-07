@@ -5,6 +5,7 @@ const CURSOR_SPEED_RATE := 6.0
 const TOUCH_TRANSFORM_HANDLE_ROUTER := preload(
 	"res://src/InputAdapter/TouchTransformHandleRouter.gd"
 )
+const TOUCH_GUIDE_ROUTER := preload("res://src/InputAdapter/TouchGuideRouter.gd")
 
 var current_pixel := Vector2.ZERO
 var sprite_changed_this_frame := false:  ## For optimization purposes
@@ -149,7 +150,11 @@ func _input(event: InputEvent) -> void:
 		return
 	if (
 		(event is InputEventMouseMotion or event is InputEventMouseButton)
-		and selection.is_selection_menu_point(event.position)
+		and (
+			selection.is_selection_menu_point(event.position)
+			or (is_instance_valid(crop_rect) and crop_rect.is_crop_menu_point(event.position))
+			or Tools.is_active_tool_overlay_point(event.position)
+		)
 	):
 		return
 	if (
@@ -187,6 +192,8 @@ func handle_adapter_tool_event(viewport_position: Vector2, event: InputEvent) ->
 	if event is InputEventMouse and not event.has_meta(&"canvas_adapter_synthetic"):
 		event.set_meta(&"canvas_adapter_synthetic", true)
 	if TOUCH_TRANSFORM_HANDLE_ROUTER.handle_event(self, viewport_position, event):
+		return
+	if TOUCH_GUIDE_ROUTER.handle_event(self, viewport_position, event):
 		return
 	var canvas_position := get_global_transform_with_canvas().affine_inverse() * viewport_position
 	if event is InputEventMouse:

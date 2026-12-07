@@ -53,6 +53,8 @@ const TOOL_VERTICAL_VALUE_INSET := 7.0
 @export var show_progress := true
 ## If false, clicking never enters text editing; horizontal dragging remains available.
 @export var allow_text_input := true
+## When true and allow_text_input is false, tapping opens a floating numeric keypad/stepper popup.
+@export var tap_value_popup_enabled := false
 ## Draws the read-only value as "< value >" to advertise horizontal drag adjustment.
 @export var show_drag_arrows := false
 ## The tool-option-only layout: transparent, vertical arrows and vertical dragging.
@@ -84,6 +86,10 @@ var _line_edit := LineEdit.new()
 var _value_up_button := TextureButton.new()
 var _value_down_button := TextureButton.new()
 var _timer := Timer.new()
+var _value_popup_layer: CanvasLayer
+var _value_popup: PanelContainer
+var _value_popup_input: LineEdit
+var _value_popup_start_value := 0.0
 
 
 func _init() -> void:
@@ -129,6 +135,12 @@ func _notification(what: int) -> void:
 			fill_mode = FILL_RIGHT_TO_LEFT
 		else:
 			fill_mode = FILL_LEFT_TO_RIGHT
+	elif what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+		_close_value_input_popup(false)
+
+
+func _exit_tree() -> void:
+	_close_value_input_popup(false)
 
 
 ## Use this only for numeric controls inside a tool's options panel. It
@@ -139,6 +151,7 @@ func configure_tool_vertical_drag() -> void:
 	show_arrows = false
 	show_progress = false
 	allow_text_input = false
+	tap_value_popup_enabled = true
 	_line_edit.offset_top = TOOL_VERTICAL_VALUE_INSET
 	_line_edit.offset_bottom = -TOOL_VERTICAL_VALUE_INSET
 	_line_edit.add_theme_font_size_override(&"font_size", 11)
@@ -247,6 +260,10 @@ func _gui_input(event: InputEvent) -> void:
 		if event.is_action_released("left_mouse"):
 			if allow_text_input:
 				_line_edit.grab_focus()
+			elif tap_value_popup_enabled:
+				state = NORMAL
+				remove_meta("mouse_start_position")
+				_open_value_input_popup()
 			else:
 				state = NORMAL
 				remove_meta("mouse_start_position")
@@ -512,3 +529,195 @@ func _on_timer_timeout() -> void:
 		_timer.wait_time = echo_arrow_time
 		_timer.one_shot = false
 		_timer.start()
+
+
+static func parse_and_clamp_numeric_text(
+	text: String, min_val: float, max_val: float, allow_less_val: bool, allow_greater_val: bool
+) -> Dictionary:
+	var trimmed := text.strip_edges()
+	if trimmed.is_empty():
+		return {"ok": false, "value": min_val}
+	var numeric_regex := RegEx.new()
+	if (
+		numeric_regex.compile("^[0-9\\s\\.\\+\\-\\*/\\(\\)]+$") == OK
+		and numeric_regex.search(trimmed) == null
+	):
+		return {"ok": false, "value": min_val}
+	var expression := Expression.new()
+	if expression.parse(trimmed, []) != OK:
+		return {"ok": false, "value": min_val}
+	var parsed: Variant = expression.execute([], expression, true)
+	if expression.has_execute_failed() or not (parsed is int or parsed is float):
+		return {"ok": false, "value": min_val}
+	var num := float(parsed)
+	if not allow_less_val:
+		num = maxf(num, min_val)
+	if not allow_greater_val:
+		num = minf(num, max_val)
+	return {"ok": true, "value": num}
+
+
+func _open_value_input_popup() -> void:
+	if Engine.is_editor_hint() or get_tree() == null or not editable:
+		return
+	_close_value_input_popup(false)
+	_value_popup_start_value = value
+	drag_started.emit()
+
+	_value_popup_layer = CanvasLayer.new()
+	_value_popup_layer.name = &"ValueSliderNumericLayer"
+	_value_popup_layer.layer = 110
+	get_tree().root.add_child(_value_popup_layer)
+
+	var dismiss_backdrop := ColorRect.new()
+	dismiss_backdrop.name = &"Backdrop"
+	dismiss_backdrop.color = Color(0.0, 0.0, 0.0, 0.01)
+	dismiss_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dismiss_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	dismiss_backdrop.gui_input.connect(
+		func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed:
+				_close_value_input_popup(false)
+			elif ev is InputEventScreenTouch and ev.pressed:
+				_close_value_input_popup(false)
+	)
+	_value_popup_layer.add_child(dismiss_backdrop)
+
+	_value_popup = PanelContainer.new()
+	_value_popup.name = &"ValueSliderNumericPopup"
+	_value_popup.mouse_filter = Control.MOUSE_FILTER_STOP
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.13, 0.16, 0.98)
+	style.border_color = Color(1.0, 1.0, 1.0, 0.22)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(10)
+	_value_popup.add_theme_stylebox_override(&"panel", style)
+	_value_popup_layer.add_child(_value_popup)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override(&"separation", 8)
+	_value_popup.add_child(vbox)
+
+	var title_text := tr(prefix).strip_edges().trim_suffix(":")
+	if title_text.is_empty():
+		title_text = name
+	var header := Label.new()
+	header.text = "%s (%g - %g)" % [title_text, min_value, max_value]
+	vbox.add_child(header)
+
+	_value_popup_input = LineEdit.new()
+	_value_popup_input.text = _format_float_string(true)
+	_value_popup_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+	_value_popup_input.custom_minimum_size = Vector2(210.0, 38.0)
+	_value_popup_input.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_value_popup_input.text_submitted.connect(
+		func(_t: String) -> void: _close_value_input_popup(true)
+	)
+	_value_popup_input.gui_input.connect(
+		func(ev: InputEvent) -> void:
+			if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+				_close_value_input_popup(false)
+	)
+	vbox.add_child(_value_popup_input)
+
+	var stepper_row := HBoxContainer.new()
+	stepper_row.add_theme_constant_override(&"separation", 4)
+	vbox.add_child(stepper_row)
+	var small_step := maxf(step, 0.01)
+	var big_step := maxf(small_step * 10.0, snap_step)
+	var deltas: Array[float] = [-big_step, -small_step, small_step, big_step]
+	for delta in deltas:
+		var step_btn := Button.new()
+		step_btn.text = "%+g" % delta
+		step_btn.custom_minimum_size = Vector2(48.0, 36.0)
+		step_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		step_btn.focus_mode = Control.FOCUS_NONE
+		step_btn.pressed.connect(_nudge_popup_value.bind(delta))
+		stepper_row.add_child(step_btn)
+
+	var button_row := HBoxContainer.new()
+	button_row.add_theme_constant_override(&"separation", 6)
+	vbox.add_child(button_row)
+	var cancel_btn := Button.new()
+	cancel_btn.text = tr("Cancel")
+	cancel_btn.custom_minimum_size = Vector2(80.0, 38.0)
+	cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cancel_btn.focus_mode = Control.FOCUS_NONE
+	cancel_btn.pressed.connect(_close_value_input_popup.bind(false))
+	button_row.add_child(cancel_btn)
+
+	var ok_btn := Button.new()
+	ok_btn.text = tr("OK")
+	ok_btn.custom_minimum_size = Vector2(80.0, 38.0)
+	ok_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ok_btn.focus_mode = Control.FOCUS_NONE
+	ok_btn.pressed.connect(_close_value_input_popup.bind(true))
+	button_row.add_child(ok_btn)
+
+	_position_value_input_popup()
+	_value_popup_input.grab_focus()
+	_value_popup_input.select_all()
+
+
+func _nudge_popup_value(delta: float) -> void:
+	if not is_instance_valid(_value_popup_input):
+		return
+	var current := value
+	var parsed := parse_and_clamp_numeric_text(
+		_value_popup_input.text, min_value, max_value, allow_lesser, allow_greater
+	)
+	if bool(parsed.get("ok", false)):
+		current = float(parsed.get("value", value))
+	var next_val := current + delta
+	if not allow_lesser:
+		next_val = maxf(next_val, min_value)
+	if not allow_greater:
+		next_val = minf(next_val, max_value)
+	value = next_val
+	_value_popup_input.text = _format_float_string(true)
+
+
+func _position_value_input_popup() -> void:
+	if not is_instance_valid(_value_popup):
+		return
+	_value_popup.reset_size()
+	var popup_size := _value_popup.get_combined_minimum_size()
+	var viewport_size := get_viewport_rect().size
+	var slider_rect := get_global_rect()
+	var x := clampf(
+		slider_rect.position.x - popup_size.x - 8.0,
+		8.0,
+		maxf(8.0, viewport_size.x - popup_size.x - 8.0),
+	)
+	if (
+		x + popup_size.x > slider_rect.position.x
+		and slider_rect.end.x + popup_size.x + 8.0 <= viewport_size.x
+	):
+		x = slider_rect.end.x + 8.0
+	var y := clampf(
+		slider_rect.position.y,
+		8.0,
+		maxf(8.0, viewport_size.y - popup_size.y - 8.0),
+	)
+	_value_popup.position = Vector2(x, y)
+	_value_popup.size = popup_size
+
+
+func _close_value_input_popup(commit: bool) -> void:
+	var had_popup := is_instance_valid(_value_popup_layer)
+	if commit and is_instance_valid(_value_popup_input):
+		var parsed := parse_and_clamp_numeric_text(
+			_value_popup_input.text, min_value, max_value, allow_lesser, allow_greater
+		)
+		if bool(parsed.get("ok", false)):
+			value = float(parsed.get("value", value))
+	elif had_popup:
+		value = _value_popup_start_value
+	_value_popup_input = null
+	_value_popup = null
+	if is_instance_valid(_value_popup_layer):
+		_value_popup_layer.queue_free()
+	_value_popup_layer = null
+	if had_popup:
+		drag_ended.emit(not is_equal_approx(_value_popup_start_value, value))

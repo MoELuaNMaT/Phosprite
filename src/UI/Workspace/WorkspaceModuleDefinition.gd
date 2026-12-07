@@ -25,6 +25,12 @@ const ALLOWED_ID_CHARACTERS := "abcdefghijklmnopqrstuvwxyz0123456789._-"
 @export var can_float := true
 @export var can_collapse := true
 
+var _base_captured := false
+var _base_minimum_size := Vector2.ZERO
+var _base_preferred_size := Vector2.ZERO
+var _base_maximum_size := Vector2.ZERO
+var _size_policies: Dictionary = {}
+
 
 func get_validation_errors() -> PackedStringArray:
 	var errors := PackedStringArray()
@@ -71,6 +77,84 @@ func is_horizontal_resize_locked() -> bool:
 
 func get_constrained_preferred_size() -> Vector2:
 	return get_constrained_size(preferred_size)
+
+
+func get_base_minimum_size() -> Vector2:
+	return _base_minimum_size if _base_captured else minimum_size
+
+
+func get_base_preferred_size() -> Vector2:
+	return _base_preferred_size if _base_captured else preferred_size
+
+
+func get_base_maximum_size() -> Vector2:
+	return _base_maximum_size if _base_captured else maximum_size
+
+
+func has_size_policy(policy_id: StringName) -> bool:
+	return _size_policies.has(policy_id)
+
+
+## 对模块尺寸施加带标识的临时覆写策略，始终从只读基线重算而不永久篡改原始定义。
+func set_size_policy(policy_id: StringName, overrides: Dictionary) -> void:
+	if not _base_captured:
+		_base_minimum_size = minimum_size
+		_base_preferred_size = preferred_size
+		_base_maximum_size = maximum_size
+		_base_captured = true
+	_size_policies[policy_id] = overrides.duplicate()
+	_recompute_effective_sizes()
+
+
+func clear_size_policy(policy_id: StringName) -> void:
+	if not _size_policies.has(policy_id):
+		return
+	_size_policies.erase(policy_id)
+	_recompute_effective_sizes()
+
+
+func clear_all_size_policies() -> void:
+	if _size_policies.is_empty():
+		return
+	_size_policies.clear()
+	_recompute_effective_sizes()
+
+
+func _recompute_effective_sizes() -> void:
+	if not _base_captured:
+		return
+	var min_sz := _base_minimum_size
+	var pref_sz := _base_preferred_size
+	var max_sz := _base_maximum_size
+	for policy_key in _size_policies.keys():
+		var policy := _size_policies[policy_key] as Dictionary
+		if policy.has(&"minimum_x"):
+			min_sz.x = float(policy[&"minimum_x"])
+		elif policy.has("minimum_x"):
+			min_sz.x = float(policy["minimum_x"])
+		if policy.has(&"minimum_y"):
+			min_sz.y = float(policy[&"minimum_y"])
+		elif policy.has("minimum_y"):
+			min_sz.y = float(policy["minimum_y"])
+		if policy.has(&"preferred_x"):
+			pref_sz.x = float(policy[&"preferred_x"])
+		elif policy.has("preferred_x"):
+			pref_sz.x = float(policy["preferred_x"])
+		if policy.has(&"preferred_y"):
+			pref_sz.y = float(policy[&"preferred_y"])
+		elif policy.has("preferred_y"):
+			pref_sz.y = float(policy["preferred_y"])
+		if policy.has(&"maximum_x"):
+			max_sz.x = float(policy[&"maximum_x"])
+		elif policy.has("maximum_x"):
+			max_sz.x = float(policy["maximum_x"])
+		if policy.has(&"maximum_y"):
+			max_sz.y = float(policy[&"maximum_y"])
+		elif policy.has("maximum_y"):
+			max_sz.y = float(policy["maximum_y"])
+	minimum_size = min_sz
+	preferred_size = pref_sz
+	maximum_size = max_sz
 
 
 func get_resolved_display_name() -> String:

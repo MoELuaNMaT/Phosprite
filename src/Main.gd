@@ -289,6 +289,25 @@ func _ready() -> void:
 		if is_instance_valid(export_dialog):
 			project_export_coordinator.configure(export_dialog)
 		add_child(project_export_coordinator)
+		if is_instance_valid(project_gallery_root):
+			if not project_export_coordinator.batch_started.is_connected(
+				project_gallery_root.begin_batch_export_progress
+			):
+				project_export_coordinator.batch_started.connect(
+					project_gallery_root.begin_batch_export_progress
+				)
+			if not project_export_coordinator.batch_progress.is_connected(
+				project_gallery_root.update_batch_export_progress
+			):
+				project_export_coordinator.batch_progress.connect(
+					project_gallery_root.update_batch_export_progress
+				)
+			if not project_export_coordinator.batch_finished.is_connected(
+				project_gallery_root.finish_batch_export_progress
+			):
+				project_export_coordinator.batch_finished.connect(
+					project_gallery_root.finish_batch_export_progress
+				)
 		if not project_gallery_root.export_projects_requested.is_connected(
 			_on_gallery_export_projects_requested
 		):

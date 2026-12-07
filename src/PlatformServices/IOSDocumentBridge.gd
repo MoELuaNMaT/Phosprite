@@ -10,6 +10,8 @@ var active := false
 var _pending_paths := PackedStringArray()
 var _busy := false
 var _current_temp_path := ""
+var _batch_total := 0
+var _batch_index := 0
 var _reference_import_source := ""
 var _reference_import_project: Project
 
@@ -47,9 +49,17 @@ func _process(_delta: float) -> void:
 
 
 func enqueue_import_paths(paths: PackedStringArray) -> void:
+	var added_count := 0
+	var starting_new_batch := not _busy and _pending_paths.is_empty()
 	for path in paths:
 		if not path.is_empty():
 			_pending_paths.append(path)
+			added_count += 1
+	if starting_new_batch:
+		_batch_total = added_count
+		_batch_index = 0
+	else:
+		_batch_total += added_count
 	call_deferred("_drain_next")
 
 
@@ -123,11 +133,20 @@ func _handle_native_event(event: Dictionary) -> void:
 
 
 func _drain_next() -> void:
-	if not active or _busy or _pending_paths.is_empty() or not is_instance_valid(app_shell):
+	if not active or _busy or not is_instance_valid(app_shell):
+		return
+	if _pending_paths.is_empty():
+		_batch_total = 0
+		_batch_index = 0
+		if app_shell.has_method(&"reset_batch_import_preferences"):
+			app_shell.reset_batch_import_preferences()
 		return
 	_busy = true
+	_batch_index += 1
 	_current_temp_path = _pending_paths[0]
 	_pending_paths.remove_at(0)
+	if app_shell.has_method(&"set_import_batch_context"):
+		app_shell.set_import_batch_context(_batch_index, maxi(_batch_total, _batch_index))
 	var enter_editor := _pending_paths.is_empty()
 	app_shell.handoff_import_path(_current_temp_path, enter_editor)
 
@@ -139,6 +158,11 @@ func _on_import_flow_finished(_success: bool) -> void:
 		native_bridge.cleanup_temp_file(_current_temp_path)
 	_current_temp_path = ""
 	_busy = false
+	if _pending_paths.is_empty():
+		_batch_total = 0
+		_batch_index = 0
+		if is_instance_valid(app_shell) and app_shell.has_method(&"reset_batch_import_preferences"):
+			app_shell.reset_batch_import_preferences()
 	call_deferred("_drain_next")
 
 

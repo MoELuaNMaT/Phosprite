@@ -24,6 +24,14 @@ func _init() -> void:
 	_clear_image.fill(Color(0, 0, 0, 0))
 
 
+func get_ui3_quick_controls_spec() -> Array[Dictionary]:
+	return [
+		{&"kind": &"slider", &"path": ^"Brush/BrushSize", &"title": "Size", &"is_size": true},
+		{&"kind": &"color_swatches"},
+		{&"kind": &"slider", &"path": ^"OpacitySlider", &"title": "Opacity", &"is_size": false},
+	]
+
+
 func get_config() -> Dictionary:
 	var config := super.get_config()
 	config.erase("brush_density")

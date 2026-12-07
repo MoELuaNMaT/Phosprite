@@ -36,18 +36,18 @@ func test_palette_touch_uses_empty_slot_fill_and_drag_outside_delete() -> void:
 	)
 	check_has(
 		panel,
-		"palette_grid.pending_empty_palette_index == index",
-		"the second tap on the same empty slot must confirm the pending color insertion",
+		"_current_palette_add_color(new_color, index, mouse_button)",
+		"single tap on an empty slot must add the active color immediately via undoable path",
 	)
 	check_has(
-		panel,
-		"_current_palette_add_color(new_color, index)",
-		"confirmed empty slots must add the active color through the undoable palette path",
+		grid,
+		"_is_ios_delete_zone_hit(event.position)",
+		"iPad drag-out deletion must require releasing inside the explicit delete drop zone",
 	)
 	check_has(
 		grid,
 		"swatch_dragged_outside.emit(palette_index)",
-		"an acquired iPad reorder released outside the palette must request deletion",
+		"an acquired iPad reorder released inside the delete drop zone must request deletion",
 	)
 	check_has(
 		panel,

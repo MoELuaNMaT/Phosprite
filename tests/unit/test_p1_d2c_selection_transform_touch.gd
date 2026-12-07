@@ -135,7 +135,7 @@ func test_adapter_cancellation_releases_acquired_transform_handle() -> void:
 		"focus/reset cancellation must continue through the selected tool cancellation boundary"
 	)
 	var takeover_start := adapter.find("func _try_promote_direct_content_to_navigation")
-	var takeover_cancel := adapter.find("_cancel_active_tool()", takeover_start)
+	var takeover_cancel := adapter.find("_cancel_active_tool(", takeover_start)
 	check_true(
 		takeover_start >= 0 and takeover_cancel > takeover_start,
 		"second-finger navigation takeover must cancel the active Selection tool before navigation"

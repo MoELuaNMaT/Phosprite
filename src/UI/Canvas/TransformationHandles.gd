@@ -179,6 +179,7 @@ func _draw() -> void:
 	if not Tools.selection_tool_has_selection():
 		return
 	# Draw handles
+	var image_size := transformed_selection_map.get_size()
 	for handle in handles:
 		var pos := get_handle_position(handle)
 		if handle.type == TransformHandle.Type.SCALE:
@@ -189,6 +190,38 @@ func _draw() -> void:
 				_circle_to_square(pos, (HANDLE_RADIUS - 0.3) * zoom_value),
 				Global.selection_border_color_1
 			)
+		elif handle.type == TransformHandle.Type.ROTATE:
+			var anchor_corner := (
+				preview_transform
+				* Vector2(image_size.x * handle.pos.x, image_size.y * handle.pos.y)
+			)
+			draw_line(anchor_corner, pos, Color(1.0, 1.0, 1.0, 0.65), zoom_value.x * 0.14)
+			var outer_r := HANDLE_RADIUS * 0.72 * zoom_value.x
+			var inner_r := HANDLE_RADIUS * 0.48 * zoom_value.x
+			draw_circle(pos, outer_r, Global.selection_border_color_2)
+			draw_circle(pos, inner_r, Global.selection_border_color_1)
+			draw_circle(pos, inner_r * 0.45, Global.selection_border_color_2)
+		elif handle.type == TransformHandle.Type.SKEW:
+			var r := HANDLE_RADIUS * 0.65 * zoom_value.x
+			var border_r := r + zoom_value.x * 0.18
+			var outer_diamond := PackedVector2Array(
+				[
+					pos + Vector2(0.0, -border_r),
+					pos + Vector2(border_r, 0.0),
+					pos + Vector2(0.0, border_r),
+					pos + Vector2(-border_r, 0.0),
+				]
+			)
+			var inner_diamond := PackedVector2Array(
+				[
+					pos + Vector2(0.0, -r),
+					pos + Vector2(r, 0.0),
+					pos + Vector2(0.0, r),
+					pos + Vector2(-r, 0.0),
+				]
+			)
+			draw_colored_polygon(outer_diamond, Global.selection_border_color_2)
+			draw_colored_polygon(inner_diamond, Color(0.98, 0.82, 0.35, 1.0))
 		elif handle.type == TransformHandle.Type.PIVOT:
 			if is_rotated_or_skewed():
 				var final_size := HANDLE_RADIUS * zoom_value.x
@@ -443,6 +476,15 @@ func shear_transform(angle: float) -> void:
 	var t_origin := preview_transform.origin
 
 	preview_transform = Transform2D(t_rotation, t_scale, angle, t_origin)
+	queue_redraw()
+
+
+func flip_transform(horizontal: bool) -> void:
+	if Tools.is_placing_tiles():
+		return
+	var scale_vec := Vector2(-1.0, 1.0) if horizontal else Vector2(1.0, -1.0)
+	var m := Transform2D().scaled(scale_vec)
+	preview_transform = transform_around(preview_transform, m, pivot)
 	queue_redraw()
 
 

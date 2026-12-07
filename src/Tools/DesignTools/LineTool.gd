@@ -6,11 +6,35 @@ var _offset := Vector2i.ZERO
 var _dest := Vector2i.ZERO
 var _drawing := false
 var _displace_origin := false
+var _angle_snap_enabled := false
+var _angle_snap_checkbox: CheckBox
+
+
+func get_ui3_quick_controls_spec() -> Array[Dictionary]:
+	return [
+		{&"kind": &"slider", &"path": ^"Brush/BrushSize", &"title": "Size", &"is_size": true},
+		{&"kind": &"color_swatches"},
+	]
 
 
 func _init() -> void:
 	_drawer.color_op = Drawer.ColorOp.new()
 	update_indicator()
+
+
+func _ready() -> void:
+	super()
+	_angle_snap_checkbox = CheckBox.new()
+	_angle_snap_checkbox.name = &"AngleSnapCheckbox"
+	_angle_snap_checkbox.text = tr("Snap angle")
+	_angle_snap_checkbox.tooltip_text = tr("Snap line to 22.5° / pixel-perfect steps")
+	_angle_snap_checkbox.focus_mode = Control.FOCUS_NONE
+	_angle_snap_checkbox.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_angle_snap_checkbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_angle_snap_checkbox.button_pressed = _angle_snap_enabled
+	_angle_snap_checkbox.toggled.connect(_on_angle_snap_toggled)
+	add_child(_angle_snap_checkbox)
+	_stack_checkbox(_angle_snap_checkbox)
 
 
 func update_indicator() -> void:
@@ -23,11 +47,25 @@ func update_indicator() -> void:
 
 func get_config() -> Dictionary:
 	var config := super.get_config()
+	config["angle_snap"] = _angle_snap_enabled
 	return config
 
 
 func set_config(config: Dictionary) -> void:
 	super.set_config(config)
+	_angle_snap_enabled = bool(config.get("angle_snap", _angle_snap_enabled))
+
+
+func update_config() -> void:
+	super.update_config()
+	if is_instance_valid(_angle_snap_checkbox):
+		_angle_snap_checkbox.set_pressed_no_signal(_angle_snap_enabled)
+
+
+func _on_angle_snap_toggled(toggled_on: bool) -> void:
+	_angle_snap_enabled = toggled_on
+	update_config()
+	save_config()
 
 
 func _input(event: InputEvent) -> void:
@@ -148,7 +186,7 @@ func _line_angle_constraint(start: Vector2, end: Vector2) -> Dictionary:
 	var result := {}
 	var angle := rad_to_deg(start.angle_to_point(end))
 	var distance := start.distance_to(end)
-	if Input.is_action_pressed("shape_perfect"):
+	if _angle_snap_enabled or Input.is_action_pressed("shape_perfect"):
 		angle = snappedf(angle, 22.5)
 		if step_decimals(angle) != 0:
 			var diff := end - start

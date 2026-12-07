@@ -85,7 +85,7 @@ func test_reorder_source_swatch_gets_distinct_dashed_outline() -> void:
 
 
 func test_reorder_scroll_is_relative_to_palette_visible_bounds() -> void:
-	var src := FileAccess.get_file_as_string(FEEDBACK_SOURCE)
+	var src := FileAccess.get_file_as_string(FEEDBACK_SOURCE).replace("\r\n", "\n")
 	check_has(
 		src,
 		"var visible_rect := scroll_container.get_global_rect()",
@@ -93,23 +93,23 @@ func test_reorder_scroll_is_relative_to_palette_visible_bounds() -> void:
 	)
 	check_has(
 		src,
-		"screen_position.y < visible_rect.position.y",
-		"auto-scroll may move upward only after the finger crosses the top boundary",
+		"INNER_SCROLL_ZONE_PX",
+		"auto-scroll must activate inside explicit top/bottom inner edge zones",
 	)
 	check_has(
 		src,
-		"screen_position.y > visible_rect.end.y",
-		"auto-scroll may move downward only after the finger crosses the bottom boundary",
+		"compute_inner_edge_scroll_velocity",
+		"scroll velocity must be computed from inner edge zones and stop outside visible_rect",
+	)
+	check_has(
+		src,
+		"PaletteDeleteDropZone",
+		"reordering must show a dedicated drag-to-delete drop zone",
 	)
 	check_has(
 		src,
 		"scroll_container.scroll_vertical = int(round(_managed_scroll))",
-		"inside the visible area reorder ownership must hold the Palette scroll position still",
-	)
-	check_has(
-		src,
-		"signf(overflow) * speed * delta",
-		"outside the visible area scrolling must follow the boundary-overflow direction",
+		"outside inner edge zones or over delete zone, reorder must hold scroll still",
 	)
 
 

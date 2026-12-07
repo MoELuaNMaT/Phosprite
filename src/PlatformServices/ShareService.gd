@@ -343,6 +343,8 @@ static func mime_type_for_path(path: String) -> String:
 			return "video/x-matroska"
 		"webm":
 			return "video/webm"
+		"zip":
+			return "application/zip"
 		_:
 			return "application/octet-stream"
 

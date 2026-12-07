@@ -260,6 +260,9 @@ func _on_tileset_option_button_item_selected(index: int) -> void:
 
 
 func _on_audio_file_button_pressed() -> void:
+	if OS.get_name() == "iOS":
+		Global.popup_error(tr("iOS 暂不支持通过本地文件浏览器导入音频图层。"))
+		return
 	audio_file_dialog.popup_centered_clamped()
 
 

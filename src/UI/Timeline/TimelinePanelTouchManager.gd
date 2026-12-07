@@ -182,8 +182,8 @@ func _configure_touch_geometry() -> void:
 	for button in [
 		_add_frame,
 		_delete_frame,
+		_copy_frame,
 		_previous_frame,
-		_play_backwards,
 		_play_forward,
 		_next_frame,
 		_onion_skinning,
@@ -192,9 +192,9 @@ func _configure_touch_geometry() -> void:
 		button.custom_minimum_size = Vector2(IOS_TOUCH_TARGET_PX, IOS_TOUCH_TARGET_PX)
 	_fps_value.custom_minimum_size = Vector2(IOS_FPS_TARGET_WIDTH, IOS_TOUCH_TARGET_PX)
 
-	# Preserve the desktop controls and their business handlers, but use gestures
-	# and Frame/Cel long-press menus on iPad instead of the overflow popup.
-	_copy_frame.hide()
+	# CopyFrame 放回 44pt 黄金工具栏，低频倒放与次高频位移按钮隐去以节省横向空间。
+	_copy_frame.show()
+	_play_backwards.hide()
 	_move_frame_left.hide()
 	_move_frame_right.hide()
 	_first_frame.hide()

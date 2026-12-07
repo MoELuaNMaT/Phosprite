@@ -37,6 +37,7 @@ var edit_palette_dialog: ConfirmationDialog:
 			add_child(edit_palette_dialog)
 			_apply_ios_edit_palette_policy(edit_palette_dialog)
 		return edit_palette_dialog
+var auto_add_colors_button: Button
 var _force_ios_palette_mode := false
 
 @onready var palette_select := $"%PaletteSelect" as OptionButton
@@ -74,6 +75,12 @@ func _ready() -> void:
 		"palettes", "palette_locked", palette_grid.grid_locked
 	)
 
+	Palettes.auto_add_colors = bool(
+		Global.config_cache.get_value("palettes", "auto_add_colors", Palettes.auto_add_colors)
+	)
+	sort_button_popup.set_item_checked(0, Palettes.auto_add_colors)
+	_install_auto_add_colors_button()
+
 	Palettes.palette_selected.connect(select_palette)
 	Palettes.new_palette_created.connect(_new_palette_created)
 	Palettes.palette_removed.connect(setup_palettes_selector)
@@ -85,8 +92,7 @@ func _ready() -> void:
 	sort_button_popup.id_pressed.connect(
 		func(id: int):
 			if id == 0:
-				sort_button_popup.set_item_checked(0, not Palettes.auto_add_colors)
-				Palettes.auto_add_colors = sort_button_popup.is_item_checked(0)
+				_set_auto_add_colors(not Palettes.auto_add_colors)
 	)
 
 	setup_palettes_selector()
@@ -388,10 +394,20 @@ func _on_PaletteGrid_swatch_double_clicked(_mb: int, index: int, click_position:
 	hidden_color_picker.color = color
 	hidden_color_picker.color_changed.emit(hidden_color_picker.color)
 
-	# Open color picker popup with its right bottom corner next to swatch
+	# Open color picker popup clamped within the visible viewport safe margins
 	var popup := hidden_color_picker.get_popup()
-	var popup_position := click_position - Vector2(popup.size)
-	popup.popup_on_parent(Rect2i(popup_position, Vector2i.ONE))
+	var popup_size := Vector2(popup.size)
+	if popup_size.x <= 1.0 or popup_size.y <= 1.0:
+		var min_sz := Vector2(popup.get_contents_minimum_size())
+		popup_size = Vector2(maxf(min_sz.x, 300.0), maxf(min_sz.y, 400.0))
+	var vp := get_viewport()
+	var vp_size := vp.get_visible_rect().size if vp != null else Vector2(1024.0, 768.0)
+	var desired := click_position - popup_size
+	var clamped_pos := Vector2(
+		clampf(desired.x, 8.0, maxf(8.0, vp_size.x - popup_size.x - 8.0)),
+		clampf(desired.y, 8.0, maxf(8.0, vp_size.y - popup_size.y - 8.0)),
+	)
+	popup.popup_on_parent(Rect2i(Vector2i(clamped_pos), Vector2i.ONE))
 
 
 func _on_PaletteGrid_swatch_dropped(s_index: int, t_index: int) -> void:
@@ -448,23 +464,13 @@ func _on_PaletteGrid_swatch_pressed(mouse_button: int, index: int) -> void:
 	if is_empty_swatch:
 		if mouse_button != MOUSE_BUTTON_LEFT and mouse_button != MOUSE_BUTTON_RIGHT:
 			return
+		palette_grid.clear_pending_empty_swatch()
+		pending_add_mouse_button = -1
 		var new_color := Tools.get_assigned_color(mouse_button)
 		# Empty cells only become an add target when the active color is not already in the palette.
 		if _palette_contains_color(new_color):
-			palette_grid.clear_pending_empty_swatch()
-			pending_add_mouse_button = -1
 			return
-		if (
-			palette_grid.pending_empty_palette_index == index
-			and pending_add_mouse_button == mouse_button
-		):
-			palette_grid.clear_pending_empty_swatch()
-			pending_add_mouse_button = -1
-			_current_palette_add_color(new_color, index)
-			palette_grid.find_and_select_color({"color": new_color}, mouse_button)
-		else:
-			palette_grid.set_pending_empty_swatch(index)
-			pending_add_mouse_button = mouse_button
+		_current_palette_add_color(new_color, index, mouse_button)
 		return
 
 	palette_grid.clear_pending_empty_swatch()
@@ -611,13 +617,16 @@ func commit_undo() -> void:
 	undo_redo.commit_action()
 
 
-func _current_palette_add_color(color: Color, start_index := 0) -> void:
+func _current_palette_add_color(color: Color, start_index := 0, select_mouse_button := -1) -> void:
 	var palette_in_focus := Palettes.current_palette
 	# Get an estimate of where the color will end up (used for undo)
 	var index := start_index
-	var color_max: int = palette_in_focus.colors_max
+	var was_full := palette_in_focus.is_full()
+	var old_height := palette_in_focus.height
+	var old_colors_max := palette_in_focus.colors_max
+	var color_max: int = old_colors_max
 	# If palette is full automatically increase the palette height
-	if palette_in_focus.is_full():
+	if was_full:
 		color_max = palette_in_focus.width * (palette_in_focus.height + 1)
 	for i in range(start_index, color_max):
 		if not palette_in_focus.colors.has(i):
@@ -629,10 +638,22 @@ func _current_palette_add_color(color: Color, start_index := 0) -> void:
 	palette_in_focus = undo_redo_get_or_create_local_version(palette_in_focus, undo_redo)
 	undo_redo.add_do_method(palette_in_focus.add_color.bind(color, start_index))
 	undo_redo.add_undo_method(palette_in_focus.remove_color.bind(index))
+	if was_full:
+		undo_redo.add_undo_property(palette_in_focus, "height", old_height)
+		undo_redo.add_undo_property(palette_in_focus, "colors_max", old_colors_max)
 	undo_redo.add_do_method(redraw_current_palette)
 	undo_redo.add_undo_method(redraw_current_palette)
 	undo_redo.add_do_method(toggle_add_delete_buttons)
 	undo_redo.add_undo_method(toggle_add_delete_buttons)
+	if select_mouse_button == MOUSE_BUTTON_LEFT or select_mouse_button == MOUSE_BUTTON_RIGHT:
+		undo_redo.add_do_method(
+			Palettes.current_palette_select_color.bind(select_mouse_button, index)
+		)
+		undo_redo.add_do_method(
+			palette_grid.find_and_select_color.bind(
+				{"color": color, "index": index}, select_mouse_button
+			)
+		)
 	commit_undo()
 
 
@@ -652,11 +673,55 @@ func _current_palette_undo_redo_remove_color(index := 0) -> void:
 	commit_undo()
 
 
+func _install_auto_add_colors_button() -> void:
+	var button_container := get_node_or_null(^"PaletteVBoxContainer/PaletteButtons")
+	if not is_instance_valid(button_container) or is_instance_valid(auto_add_colors_button):
+		return
+	auto_add_colors_button = Button.new()
+	auto_add_colors_button.name = &"AutoAddColors"
+	auto_add_colors_button.toggle_mode = true
+	auto_add_colors_button.focus_mode = Control.FOCUS_NONE
+	auto_add_colors_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	auto_add_colors_button.custom_minimum_size = Vector2(44.0, 24.0)
+	auto_add_colors_button.text = tr("Auto+")
+	auto_add_colors_button.tooltip_text = tr("Auto add new colors to palette while drawing")
+	auto_add_colors_button.set_pressed_no_signal(Palettes.auto_add_colors)
+	auto_add_colors_button.toggled.connect(_set_auto_add_colors)
+	button_container.add_child(auto_add_colors_button)
+	_update_auto_add_colors_visual()
+
+
+func _set_auto_add_colors(enabled: bool) -> void:
+	Palettes.auto_add_colors = enabled
+	if is_instance_valid(sort_button_popup) and sort_button_popup.item_count > 0:
+		sort_button_popup.set_item_checked(0, enabled)
+	if is_instance_valid(auto_add_colors_button):
+		auto_add_colors_button.set_pressed_no_signal(enabled)
+		_update_auto_add_colors_visual()
+	Global.config_cache.set_value("palettes", "auto_add_colors", enabled)
+
+
+func _update_auto_add_colors_visual() -> void:
+	if not is_instance_valid(auto_add_colors_button):
+		return
+	var active := Palettes.auto_add_colors
+	var mode := Stage4.active_mode()
+	if mode != Tokens.LEGACY and active:
+		auto_add_colors_button.modulate = Tokens.color(mode, &"accent_primary").lightened(0.18)
+	elif active:
+		auto_add_colors_button.modulate = Color(0.75, 0.92, 1.0, 1.0)
+	else:
+		auto_add_colors_button.modulate = Color.WHITE
+
+
 func _refresh_stage4_palette_chrome() -> void:
 	if not is_node_ready():
 		return
 	var mode := Stage4.active_mode()
 	Stage4.style_option(palette_select, mode)
+	if is_instance_valid(auto_add_colors_button):
+		Stage4.style_button(auto_add_colors_button, mode)
+		_update_auto_add_colors_visual()
 	var edit_pal_btn := get_node_or_null(^"PaletteVBoxContainer/PaletteButtons/EditPalette")
 	var add_pal_btn := get_node_or_null(^"PaletteVBoxContainer/PaletteButtons/AddPalette")
 	var btn_map := {
@@ -684,7 +749,13 @@ func _refresh_stage4_palette_chrome() -> void:
 			if btn == lock_grid and not lock_grid.button_pressed:
 				icon_id = &"lock_open"
 			if btn == edit_pal_btn or btn == add_pal_btn:
-				(btn as Control).custom_minimum_size = Vector2(26.0, 26.0)
+				var min_target := (
+					40.0 if (OS.get_name() == "iOS" or _force_ios_palette_mode) else 36.0
+				)
+				var cur_min := (btn as Control).custom_minimum_size
+				(btn as Control).custom_minimum_size = Vector2(
+					maxf(cur_min.x, min_target), maxf(cur_min.y, min_target)
+				)
 			var q_tex := (
 				QIcons.tool_icon_1x(&"Pencil")
 				if icon_id == &"edit_palette"

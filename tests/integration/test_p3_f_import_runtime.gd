@@ -184,14 +184,15 @@ func test_pxo_copy_in_preserves_source_and_repairs_only_imported_duplicate_uuid(
 	check_true(second != null, "second PXO copy-in should resolve the path collision")
 	if second == null:
 		return
-	check_true(
-		Factory.is_generated_untitled_name(second.name) and not second.name.ends_with("_1"),
-		"colliding PXO import must rename using 未命名+日期时间 without _1 suffix",
+	check_eq(
+		second.name,
+		"external_1",
+		"colliding PXO import must rename using incrementing _1 suffix",
 	)
 	check_eq(
 		second.save_path,
-		TEST_ROOT.path_join(second.name + ".pxo"),
-		"colliding PXO import save_path must match its timestamped untitled name",
+		TEST_ROOT.path_join("external_1.pxo"),
+		"colliding PXO import save_path must match its _1 suffixed name",
 	)
 	check_ne(
 		second.project_uuid,
@@ -302,9 +303,10 @@ func test_cold_launch_placeholder_never_saves_and_aseprite_import_handles_name_c
 	check_true(second_ase != null, "colliding Aseprite import must succeed")
 	if second_ase == null:
 		return
-	check_true(
-		Factory.is_generated_untitled_name(second_ase.name) and not second_ase.name.ends_with("_1"),
-		"colliding Aseprite import must rename via 未命名+日期时间 rather than knight_walk_1",
+	check_eq(
+		second_ase.name,
+		"knight_walk_1",
+		"colliding Aseprite import must rename using incrementing _1 suffix",
 	)
 	check_file_exists(
 		TEST_ROOT.path_join("knight_walk.pxo"),
@@ -315,8 +317,8 @@ func test_cold_launch_placeholder_never_saves_and_aseprite_import_handles_name_c
 	for card: ProjectGalleryCard in _main.project_gallery_root._cards:
 		card_titles.append(card._display_title)
 	check_true(
-		card_titles.has("knight_walk") and card_titles.has(second_ase.name),
-		"ProjectGallery cards must display knight_walk and 未命名+日期时间 directly without 未命名 1",
+		card_titles.has("knight_walk") and card_titles.has("knight_walk_1"),
+		"ProjectGallery cards must display knight_walk and knight_walk_1 directly",
 	)
 
 

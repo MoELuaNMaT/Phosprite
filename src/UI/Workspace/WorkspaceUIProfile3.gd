@@ -13,6 +13,7 @@ const CLOSE_Q_ICON := preload("res://assets/graphics/q_icons/chrome/window_close
 const QIcons := preload("res://src/UI/DesignSystem/PhospriteQIcons.gd")
 const Draw := preload("res://src/UI/DesignSystem/PhospriteDraw.gd")
 const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
+const ChromeHelper := preload("res://src/UI/Workspace/WorkspaceUIProfile3ChromeHelper.gd")
 
 const BRUSH_TOOL := &"Pencil"
 const ERASER_TOOL := &"Eraser"
@@ -55,9 +56,6 @@ const OPTIONS_MAX_VIEWPORT_RATIO := 0.82
 const SELECTED_TOOL_TINT := Color(0.45, 0.78, 1.0, 1.0)
 const UNSELECTED_TOOL_TINT := Color.WHITE
 
-static var _ui3_panel_cache: Dictionary = {}
-static var _ui3_slider_cache: Dictionary = {}
-
 var ui_root: Control
 var left_tool_options: ScrollContainer
 var surface: WorkspaceSurface
@@ -68,6 +66,9 @@ var _tool_buttons: Node
 var _taskbar: HBoxContainer
 var _taskbar_island: PanelContainer
 var _taskbar_scroller: ScrollContainer
+var _pinned_primary_bar: HBoxContainer
+var _left_overflow_hint: Label
+var _right_overflow_hint: Label
 var _brush_button: Button
 var _eraser_button: Button
 var _color_button: Button
@@ -116,6 +117,7 @@ var _palette_last_touch_msec := -1000
 var _original_left_options_state: Dictionary = {}
 var _compacted_tool: BaseTool
 var _last_active_tool := &""
+var _saved_palette_view_state: Dictionary = {}
 
 
 static func is_primary_tool(tool_name: StringName) -> bool:
@@ -166,6 +168,8 @@ func deactivate() -> void:
 	set_process_input(false)
 	if Global.headless_test_mode:
 		return
+	if is_instance_valid(_palette_content):
+		_saved_palette_view_state = ChromeHelper.capture_palette_view_state(_palette_content)
 	if is_instance_valid(_palette_popup):
 		_palette_popup.visible = false
 	_palette_pinned = false
@@ -320,14 +324,41 @@ func _create_taskbar() -> bool:
 	_taskbar_island.visible = false
 	_taskbar_island.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(_taskbar_island)
+	var island_row := HBoxContainer.new()
+	island_row.name = &"UI3IslandRow"
+	island_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	island_row.add_theme_constant_override(&"separation", 2)
+	_taskbar_island.add_child(island_row)
+	_left_overflow_hint = Label.new()
+	_left_overflow_hint.name = &"UI3LeftOverflowHint"
+	_left_overflow_hint.text = "‹"
+	_left_overflow_hint.visible = false
+	_left_overflow_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	island_row.add_child(_left_overflow_hint)
 	_taskbar_scroller = ScrollContainer.new()
 	_taskbar_scroller.name = &"UI3TopRightScroller"
 	_taskbar_scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_taskbar_scroller.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_taskbar_scroller.custom_minimum_size = Vector2(120.0, TASK_BUTTON_SIZE.y)
+	_taskbar_scroller.custom_minimum_size = Vector2(96.0, TASK_BUTTON_SIZE.y)
 	_taskbar_scroller.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_taskbar_scroller.mouse_filter = Control.MOUSE_FILTER_PASS
-	_taskbar_island.add_child(_taskbar_scroller)
+	island_row.add_child(_taskbar_scroller)
+	_right_overflow_hint = Label.new()
+	_right_overflow_hint.name = &"UI3RightOverflowHint"
+	_right_overflow_hint.text = "›"
+	_right_overflow_hint.visible = false
+	_right_overflow_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	island_row.add_child(_right_overflow_hint)
+	_pinned_primary_bar = HBoxContainer.new()
+	_pinned_primary_bar.name = &"UI3PinnedPrimaryTools"
+	_pinned_primary_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pinned_primary_bar.add_theme_constant_override(&"separation", 4)
+	island_row.add_child(_pinned_primary_bar)
+	var h_bar := _taskbar_scroller.get_h_scroll_bar()
+	if is_instance_valid(h_bar):
+		h_bar.value_changed.connect(_on_taskbar_scroller_changed)
+		h_bar.changed.connect(_update_taskbar_overflow_hints)
+	_taskbar_scroller.resized.connect(_update_taskbar_overflow_hints)
 	return true
 
 
@@ -420,6 +451,7 @@ func _ensure_options_module() -> bool:
 	var content := _options_module.get_content()
 	if not is_instance_valid(content):
 		return false
+	ChromeHelper.ensure_options_close_bar(content, _hide_advanced_panel)
 	_family_row = content.get_node_or_null(^"FamilyChooser") as HFlowContainer
 	_options_separator = content.get_node_or_null(^"OptionsSeparator") as HSeparator
 	_options_host = content.get_node_or_null(^"OptionsHost") as MarginContainer
@@ -524,7 +556,9 @@ func _create_palette_popup() -> bool:
 	_palette_header_label.text = tr("Palette & Color")
 	_palette_header_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_palette_header_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_palette_header_label.add_theme_font_size_override(&"font_size", 12)
+	_palette_header_label.add_theme_font_size_override(
+		&"font_size", Tokens.scaled_font_size(12, Global.font_size)
+	)
 	_palette_header_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	heading_row.add_child(_palette_header_label)
 	_palette_close_button = Button.new()
@@ -652,9 +686,15 @@ func _on_color_button_pressed() -> void:
 	_palette_pinned = false
 	_update_palette_pin_visual()
 	_place_popup_below(_palette_popup, _color_button, PALETTE_POPUP_SIZE)
+	if not _saved_palette_view_state.is_empty():
+		ChromeHelper.restore_palette_view_state.call_deferred(
+			_palette_content, _saved_palette_view_state
+		)
 
 
 func _close_palette_popup() -> void:
+	if is_instance_valid(_palette_content):
+		_saved_palette_view_state = ChromeHelper.capture_palette_view_state(_palette_content)
 	_palette_pinned = false
 	_palette_dragging = false
 	if is_instance_valid(_palette_popup):
@@ -663,12 +703,13 @@ func _close_palette_popup() -> void:
 
 
 func _update_palette_pin_visual() -> void:
-	if not is_instance_valid(_palette_header):
-		return
-	var pixel := _quick_pixel_mode != Tokens.LEGACY
-	_palette_header.visible = pixel
-	_palette_close_button.visible = pixel and _palette_pinned
-	_palette_header_label.text = tr("Palette & Color")
+	ChromeHelper.update_palette_header_hint(
+		_palette_header,
+		_palette_header_label,
+		_palette_close_button,
+		_quick_pixel_mode != Tokens.LEGACY,
+		_palette_pinned
+	)
 
 
 ## The header is a grip, not a second color editor. Holding and dragging
@@ -886,7 +927,9 @@ func _create_quick_bar() -> bool:
 	_quick_hud_label = Label.new()
 	_quick_hud_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_quick_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_quick_hud_label.add_theme_font_size_override(&"font_size", 20)
+	_quick_hud_label.add_theme_font_size_override(
+		&"font_size", Tokens.scaled_font_size(20, Global.font_size)
+	)
 	hud_column.add_child(_quick_hud_label)
 	_quick_hud_preview = Control.new()
 	_quick_hud_preview.custom_minimum_size = Vector2(76, 64)
@@ -997,34 +1040,42 @@ func _refresh_quick_bar(tool_name: StringName) -> void:
 	_clear_quick_bindings()
 	_quick_has_controls = false
 	_quick_bar.visible = false
-	if not is_primary_tool(tool_name):
+	var tool := _current_tool_options()
+	if tool == null:
+		_set_quick_reservation(Rect2())
+		return
+	var specs := tool.get_ui3_quick_controls_spec()
+	if specs.is_empty():
 		_set_quick_reservation(Rect2())
 		return
 	_quick_pixel_mode = Chrome.active_mode()
 	var pixel_theme := _quick_pixel_mode != Tokens.LEGACY
 	_quick_title.text = _tool_display_name(tool_name)
 	_quick_title.visible = not pixel_theme
-	var tool := _current_tool_options()
-	if tool == null:
-		return
-	if pixel_theme:
-		_add_stage3_quick_slider(tool, ^"Brush/BrushSize", tr("Size"), true)
-		_add_stage3_color_swatches()
-		_add_stage3_quick_slider(
-			tool, ^"Opacity" if tool_name == BRUSH_TOOL else ^"OpacitySlider", tr("Opacity"), false
-		)
-	else:
-		_add_quick_slider(tool, ^"Brush/BrushSize", tr("Size"), true)
-		_add_quick_slider(
-			tool, ^"Opacity" if tool_name == BRUSH_TOOL else ^"OpacitySlider", tr("Opacity"), false
-		)
+	for spec in specs:
+		var kind := spec.get(&"kind", &"") as StringName
+		if kind == &"color_swatches":
+			if pixel_theme:
+				_add_stage3_color_swatches()
+			continue
+		if kind == &"slider":
+			var path := spec.get(&"path", NodePath()) as NodePath
+			var title := tr(str(spec.get(&"title", "")))
+			var is_size := bool(spec.get(&"is_size", false))
+			var custom_suffix := str(spec.get(&"suffix", "__AUTO__"))
+			if pixel_theme:
+				_add_stage3_quick_slider(tool, path, title, is_size, custom_suffix)
+			else:
+				_add_quick_slider(tool, path, title, is_size, custom_suffix)
 	_quick_has_controls = _quick_controls.get_child_count() > 0
 	_place_quick_bar()
 	# Tool option controls can finish sizing on the next layout frame.
 	_place_quick_bar.call_deferred()
 
 
-func _add_quick_slider(tool: BaseTool, path: NodePath, title: String, size_value: bool) -> void:
+func _add_quick_slider(
+	tool: BaseTool, path: NodePath, title: String, size_value: bool, custom_suffix := "__AUTO__"
+) -> void:
 	var source := tool.get_node_or_null(path) as Range
 	if source == null:
 		return
@@ -1047,8 +1098,8 @@ func _add_quick_slider(tool: BaseTool, path: NodePath, title: String, size_value
 	var value_label := Label.new()
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	group.add_child(value_label)
-	var suffix := "px" if size_value else "%"
-	if size_value and tool is BaseDrawTool:
+	var suffix := ("px" if size_value else "%") if custom_suffix == "__AUTO__" else custom_suffix
+	if custom_suffix == "__AUTO__" and size_value and tool is BaseDrawTool:
 		suffix = str((source as ValueSlider).suffix) if source is ValueSlider else "px"
 	_update_quick_value_label(value_label, source.value, suffix)
 	slider.value_changed.connect(_on_quick_slider_changed.bind(source))
@@ -1060,7 +1111,9 @@ func _add_quick_slider(tool: BaseTool, path: NodePath, title: String, size_value
 ## Only the opt-in Phosprite themes use the two-zone touch response.
 ## The user-visible slider is a proxy; the existing ValueSlider still owns
 ## configuration, persistence, redraw and tool-specific unit conversions.
-func _add_stage3_quick_slider(tool: BaseTool, path: NodePath, title: String, is_size: bool) -> void:
+func _add_stage3_quick_slider(
+	tool: BaseTool, path: NodePath, title: String, is_size: bool, custom_suffix := "__AUTO__"
+) -> void:
 	var source := tool.get_node_or_null(path) as Range
 	if source == null:
 		return
@@ -1079,15 +1132,15 @@ func _add_stage3_quick_slider(tool: BaseTool, path: NodePath, title: String, is_
 	slider.custom_minimum_size = Vector2(Stage3.TRACK_WIDTH, Stage3.TRACK_HEIGHT)
 	slider.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	slider.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_style_stage3_vslider(slider, _quick_pixel_mode)
+	ChromeHelper.style_stage3_vslider(slider, _quick_pixel_mode)
 	group.add_child(slider)
 	var label := Label.new()
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_font_size_override(&"font_size", 10)
 	label.add_theme_color_override(&"font_color", Tokens.color(_quick_pixel_mode, &"text_primary"))
 	group.add_child(label)
-	var suffix := "px" if is_size else "%"
-	if is_size and source is ValueSlider:
+	var suffix := ("px" if is_size else "%") if custom_suffix == "__AUTO__" else custom_suffix
+	if custom_suffix == "__AUTO__" and is_size and source is ValueSlider:
 		suffix = str((source as ValueSlider).suffix)
 	var curve := (
 		is_size
@@ -1160,13 +1213,13 @@ func _add_stage3_color_swatches() -> void:
 	_quick_controls.add_child(spacer)
 	var overlap := Control.new()
 	overlap.name = &"UI3ColorOverlap"
-	overlap.custom_minimum_size = Vector2(32.0, 28.0)
+	overlap.custom_minimum_size = Vector2(46.0, 40.0)
 	overlap.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	spacer.add_child(overlap)
 	_quick_swatch_right = Button.new()
 	_quick_swatch_right.name = &"SecondaryColor"
-	_quick_swatch_right.position = Vector2(11, 0)
-	_quick_swatch_right.custom_minimum_size = Vector2(20, 20)
+	_quick_swatch_right.position = Vector2(16, 0)
+	_quick_swatch_right.custom_minimum_size = Vector2(30, 30)
 	_quick_swatch_right.focus_mode = Control.FOCUS_NONE
 	_quick_swatch_right.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_quick_swatch_right.tooltip_text = tr("Swap Colors")
@@ -1174,8 +1227,8 @@ func _add_stage3_color_swatches() -> void:
 	overlap.add_child(_quick_swatch_right)
 	_quick_swatch_left = Button.new()
 	_quick_swatch_left.name = &"PrimaryColor"
-	_quick_swatch_left.position = Vector2(1, 7)
-	_quick_swatch_left.custom_minimum_size = Vector2(20, 20)
+	_quick_swatch_left.position = Vector2(0, 10)
+	_quick_swatch_left.custom_minimum_size = Vector2(30, 30)
 	_quick_swatch_left.focus_mode = Control.FOCUS_NONE
 	_quick_swatch_left.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_quick_swatch_left.tooltip_text = tr("Swap Colors")
@@ -1538,22 +1591,7 @@ func _has_options_panel_content() -> bool:
 
 func _has_left_tool_options() -> bool:
 	var tool_node := _current_tool_options()
-	if tool_node == null:
-		return false
-	var header := tool_node.get_node_or_null(^"Label")
-	var pending := tool_node.get_children()
-	while not pending.is_empty():
-		var child: Node = pending.pop_back()
-		if child is not Control or child == tool_node.color_rect or child == header:
-			continue
-		var control := child as Control
-		if control.visible:
-			if control.has_meta(BaseTool.OPTION_DIVIDER_META):
-				continue
-			if control is ValueSliderV2 or control is not Container:
-				return true
-			pending.append_array(control.get_children())
-	return false
+	return tool_node != null and tool_node.has_tool_options()
 
 
 func _reparent_left_options(parent: Node) -> void:
@@ -1686,14 +1724,16 @@ func _refresh_stage3_visuals() -> void:
 	)
 	if pixel:
 		_quick_bar.add_theme_stylebox_override(
-			&"panel", _make_ui3_card_style(mode, &"panel_surface", 6, true)
+			&"panel", ChromeHelper.make_ui3_card_style(mode, &"panel_surface", 6, true)
 		)
 		_palette_popup.add_theme_stylebox_override(
-			&"panel", _make_ui3_card_style(mode, &"panel_surface", 6, true)
+			&"panel", ChromeHelper.make_ui3_card_style(mode, &"panel_surface", 6, true)
 		)
-		_palette_header.add_theme_stylebox_override(&"panel", _make_ui3_header_style(mode))
+		_palette_header.add_theme_stylebox_override(
+			&"panel", ChromeHelper.make_ui3_header_style(mode)
+		)
 		_quick_hud.add_theme_stylebox_override(
-			&"panel", _make_ui3_card_style(mode, &"panel_surface", 6, true)
+			&"panel", ChromeHelper.make_ui3_card_style(mode, &"panel_surface", 6, true)
 		)
 		Stage4.style_button(_palette_close_button, mode)
 	else:
@@ -1720,13 +1760,21 @@ func _refresh_stage3_visuals() -> void:
 func _sync_stage3_taskbar_island(pixel: bool, _mode: StringName) -> void:
 	if not is_instance_valid(_taskbar_island) or not is_instance_valid(_taskbar):
 		return
+	var row := _taskbar_island.get_parent() as HBoxContainer
 	if pixel and active:
 		if _taskbar.get_parent() != _taskbar_scroller:
 			_taskbar.reparent(_taskbar_scroller)
+		# 将核心高频入口（Brush / Eraser / Color）固定在滚区右侧，防止窄屏下被裁出视口。
+		for core_btn in [_brush_button, _eraser_button, _color_button]:
+			if is_instance_valid(core_btn) and is_instance_valid(_pinned_primary_bar):
+				if core_btn.get_parent() != _pinned_primary_bar:
+					core_btn.reparent(_pinned_primary_bar)
+				core_btn.custom_minimum_size = Vector2(34.0, 34.0)
+				core_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_taskbar_island.visible = true
 		_taskbar.add_theme_constant_override(&"separation", 4)
 		_taskbar_island.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		_taskbar_scroller.custom_minimum_size = Vector2(120.0, 36.0)
+		_taskbar_scroller.custom_minimum_size = Vector2(96.0, 36.0)
 		for child in _taskbar.get_children():
 			if child is Button:
 				var btn := child as Button
@@ -1734,19 +1782,36 @@ func _sync_stage3_taskbar_island(pixel: bool, _mode: StringName) -> void:
 				btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 				btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_taskbar_island.add_theme_stylebox_override(&"panel", StyleBoxEmpty.new())
+		call_deferred("_update_taskbar_overflow_hints")
 	else:
-		var row := _taskbar_island.get_parent() as HBoxContainer
 		if row != null and _taskbar.get_parent() != row:
 			_taskbar.reparent(row)
 			row.move_child(_taskbar, row.get_child_count() - 1)
+		for core_btn in [_brush_button, _eraser_button, _color_button]:
+			if is_instance_valid(core_btn) and core_btn.get_parent() != _taskbar:
+				core_btn.reparent(_taskbar)
 		_taskbar.add_theme_constant_override(&"separation", 3)
 		for child in _taskbar.get_children():
 			if child is Button:
 				(child as Button).custom_minimum_size = TASK_BUTTON_SIZE
 		_taskbar_island.visible = false
 		_taskbar_island.remove_theme_stylebox_override(&"panel")
+		if is_instance_valid(_left_overflow_hint):
+			_left_overflow_hint.visible = false
+		if is_instance_valid(_right_overflow_hint):
+			_right_overflow_hint.visible = false
 	if active:
 		_refresh_taskbar()
+
+
+func _on_taskbar_scroller_changed(_value: float) -> void:
+	_update_taskbar_overflow_hints()
+
+
+func _update_taskbar_overflow_hints() -> void:
+	ChromeHelper.update_scroller_overflow_hints(
+		_taskbar_scroller, _left_overflow_hint, _right_overflow_hint
+	)
 
 
 func _on_workspace_resized() -> void:
@@ -1912,88 +1977,3 @@ func _draw_color_indicator() -> void:
 			true,
 		)
 	)
-
-
-func _make_ui3_card_style(
-	mode: StringName, fill_role: StringName, radius: int, with_shadow: bool
-) -> StyleBoxFlat:
-	var key := "%s:%s:%d:%s" % [mode, fill_role, radius, str(with_shadow)]
-	if _ui3_panel_cache.has(key):
-		return _ui3_panel_cache[key] as StyleBoxFlat
-	var style := StyleBoxFlat.new()
-	style.bg_color = Tokens.color(mode, fill_role)
-	style.border_color = Tokens.color(mode, &"border_subtle")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(radius)
-	if with_shadow:
-		style.shadow_color = Color(0.10, 0.08, 0.18, 0.18 if mode == Tokens.SUNNY else 0.34)
-		style.shadow_size = 2
-		style.shadow_offset = Vector2(0, 2)
-	_ui3_panel_cache[key] = style
-	return style
-
-
-func _make_ui3_header_style(mode: StringName) -> StyleBoxFlat:
-	var key := "hdr:%s" % mode
-	if _ui3_panel_cache.has(key):
-		return _ui3_panel_cache[key] as StyleBoxFlat
-	var style := StyleBoxFlat.new()
-	style.bg_color = Tokens.color(mode, &"accent_soft")
-	style.border_color = Tokens.color(mode, &"border_subtle")
-	style.border_width_bottom = 1
-	style.corner_radius_top_left = 5
-	style.corner_radius_top_right = 5
-	_ui3_panel_cache[key] = style
-	return style
-
-
-func _style_stage3_vslider(slider: VSlider, mode: StringName) -> void:
-	if not is_instance_valid(slider) or mode == Tokens.LEGACY:
-		return
-	var cache_key := String(mode)
-	var pack: Dictionary
-	if _ui3_slider_cache.has(cache_key):
-		pack = _ui3_slider_cache[cache_key] as Dictionary
-	else:
-		var track := StyleBoxFlat.new()
-		track.bg_color = Tokens.color(mode, &"well_surface")
-		track.border_color = Tokens.color(mode, &"border_subtle")
-		track.set_border_width_all(1)
-		track.set_corner_radius_all(3)
-		track.content_margin_left = 3.0
-		track.content_margin_right = 3.0
-
-		var fill := StyleBoxFlat.new()
-		fill.bg_color = Tokens.color(mode, &"accent_primary")
-		fill.set_corner_radius_all(2)
-		fill.content_margin_left = 3.0
-		fill.content_margin_right = 3.0
-
-		var grabber_img := Image.create(12, 10, false, Image.FORMAT_RGBA8)
-		var border_col := (
-			Tokens.color(mode, &"outline_ink")
-			if mode == Tokens.SUNNY
-			else Tokens.color(mode, &"text_primary")
-		)
-		var face_col := Tokens.color(mode, &"elevated_surface")
-		var lip_col := Tokens.color(mode, &"topbar_shade")
-		for y in range(10):
-			for x in range(12):
-				var is_corner := (x == 0 or x == 11) and (y == 0 or y == 9)
-				if is_corner:
-					grabber_img.set_pixel(x, y, Color(0, 0, 0, 0))
-				elif x == 0 or x == 11 or y == 0 or y == 9:
-					grabber_img.set_pixel(x, y, border_col)
-				elif y == 8:
-					grabber_img.set_pixel(x, y, lip_col)
-				else:
-					grabber_img.set_pixel(x, y, face_col)
-		var grabber_tex := ImageTexture.create_from_image(grabber_img)
-		pack = {"track": track, "fill": fill, "grabber": grabber_tex}
-		_ui3_slider_cache[cache_key] = pack
-
-	slider.add_theme_stylebox_override(&"slider", pack["track"] as StyleBoxFlat)
-	slider.add_theme_stylebox_override(&"grabber_area", pack["fill"] as StyleBoxFlat)
-	slider.add_theme_stylebox_override(&"grabber_area_highlight", pack["fill"] as StyleBoxFlat)
-	slider.add_theme_icon_override(&"grabber", pack["grabber"] as Texture2D)
-	slider.add_theme_icon_override(&"grabber_highlight", pack["grabber"] as Texture2D)

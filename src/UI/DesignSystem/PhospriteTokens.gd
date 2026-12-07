@@ -25,6 +25,7 @@ const SPACE_LG := 16
 const SPACE_XL := 24
 
 ## Unified Typography Scale (Fusion Pixel 12px Proportional + Noto CJK Fallback)
+const BASE_FONT_SIZE := 16
 const FONT_BRAND := 24
 const FONT_TITLE := 14
 const FONT_CARD_TITLE := 12
@@ -293,3 +294,10 @@ static func corner_cutoffs(tier: StringName, pixel_unit := 1) -> PackedInt32Arra
 		for _repeat in range(unit):
 			scaled.append(cutoff * unit)
 	return scaled
+
+
+## 基于 Global.font_size（默认 16px）等比缩放可读 UI 字号；16px 时严格返回原值。
+static func scaled_font_size(base_size: int, current_font_size: int = BASE_FONT_SIZE) -> int:
+	var effective: int = current_font_size if current_font_size > 0 else BASE_FONT_SIZE
+	var scale := clampf(float(effective) / float(BASE_FONT_SIZE), 0.75, 2.0)
+	return maxi(9, roundi(float(base_size) * scale))

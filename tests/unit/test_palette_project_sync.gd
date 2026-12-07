@@ -58,13 +58,18 @@ func test_empty_slot_confirmation_and_drag_out_delete_are_shared_across_inputs()
 	var swatch := FileAccess.get_file_as_string(SWATCH_SOURCE)
 	check_has(
 		panel,
-		"palette_grid.pending_empty_palette_index == index",
-		"an empty slot must require a second activation before inserting the active color",
+		"_current_palette_add_color(new_color, index, mouse_button)",
+		"an empty slot must immediately insert the active color on single activation",
+	)
+	check_has(
+		grid,
+		"_is_ios_delete_zone_hit(event.position)",
+		"iPad reorder release must check the explicit delete drop zone",
 	)
 	check_has(
 		grid,
 		"swatch_dragged_outside.emit(palette_index)",
-		"iPad reorder release outside the palette must emit the shared deletion request",
+		"iPad reorder release in the delete zone must emit the shared deletion request",
 	)
 	check_has(
 		swatch,

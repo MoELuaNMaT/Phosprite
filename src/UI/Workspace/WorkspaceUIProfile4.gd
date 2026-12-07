@@ -17,14 +17,12 @@ const SPLIT_GRAB_HEIGHT := 20.0
 const PREVIEW_SPLIT_GRAB_HEIGHT := 26.0
 const PREVIEW_MIN_HEIGHT := 112.0
 const PALETTE_MIN_HEIGHT := 240.0
+const SIZE_POLICY_ID := &"profile_ui4_u_frame"
 
 var ui_root: Control
 var surface: WorkspaceSurface
 var active := false
 
-var _tools_width_state: Dictionary = {}
-var _palette_width_state: Dictionary = {}
-var _preview_width_state: Dictionary = {}
 var _module_position_states: Dictionary = {}
 var _palette_stretch_state := Vector2(-1.0, -1.0)
 var _palette_root: Control
@@ -87,9 +85,8 @@ func deactivate() -> void:
 		if module != null:
 			module.set_position_adjustment_enabled(bool(_module_position_states[id_variant]))
 	_module_position_states.clear()
-	_restore_tools_width()
-	_restore_palette_width()
-	_restore_preview_width()
+	if surface != null and surface.manager != null:
+		surface.manager.clear_size_policy(SIZE_POLICY_ID)
 
 
 func refresh_after_tools_ready() -> bool:
@@ -152,40 +149,32 @@ func apply_initial_workspace() -> bool:
 
 func _configure_fixed_layout() -> void:
 	var manager := surface.manager
-	var palette_definition := manager.get_definition(Builtins.PALETTE_ID)
-	if palette_definition != null:
-		if _palette_width_state.is_empty():
-			_palette_width_state = {
-				"minimum": palette_definition.minimum_size.x,
-				"preferred": palette_definition.preferred_size.x,
-				"maximum": palette_definition.maximum_size.x,
-			}
-		palette_definition.minimum_size.x = 156.0
-		palette_definition.preferred_size.x = LEFT_WIDTH
-		palette_definition.maximum_size.x = 440.0
-	var preview_definition := manager.get_definition(Builtins.PREVIEW_ID)
-	if preview_definition != null:
-		if _preview_width_state.is_empty():
-			_preview_width_state = {
-				"minimum": preview_definition.minimum_size.x,
-				"preferred": preview_definition.preferred_size.x,
-				"maximum": preview_definition.maximum_size.x,
-			}
-		preview_definition.minimum_size.x = 156.0
-		preview_definition.preferred_size.x = LEFT_WIDTH
-		preview_definition.maximum_size.x = 440.0
-	var tools_definition := manager.get_definition(Builtins.TOOLS_ID)
-	if tools_definition != null:
-		if _tools_width_state.is_empty():
-			_tools_width_state = {
-				"minimum": tools_definition.minimum_size.x,
-				"preferred": tools_definition.preferred_size.x,
-				"maximum": tools_definition.maximum_size.x,
-			}
-		# UI1 and UI4 share the same fixed tool-plus-options width for every tool.
-		tools_definition.minimum_size.x = RIGHT_WIDTH
-		tools_definition.preferred_size.x = RIGHT_WIDTH
-		tools_definition.maximum_size.x = RIGHT_WIDTH
+	(
+		manager
+		. apply_size_policy(
+			SIZE_POLICY_ID,
+			{
+				Builtins.PALETTE_ID:
+				{
+					&"minimum_x": 156.0,
+					&"preferred_x": LEFT_WIDTH,
+					&"maximum_x": 440.0,
+				},
+				Builtins.PREVIEW_ID:
+				{
+					&"minimum_x": 156.0,
+					&"preferred_x": LEFT_WIDTH,
+					&"maximum_x": 440.0,
+				},
+				Builtins.TOOLS_ID:
+				{
+					&"minimum_x": RIGHT_WIDTH,
+					&"preferred_x": RIGHT_WIDTH,
+					&"maximum_x": RIGHT_WIDTH,
+				},
+			},
+		)
+	)
 	surface.dock_host.set_u_frame_layout(true)
 	(
 		surface
@@ -206,39 +195,6 @@ func _configure_fixed_layout() -> void:
 			if not _module_position_states.has(module_id):
 				_module_position_states[module_id] = module.is_position_adjustment_enabled()
 			module.set_position_adjustment_enabled(false)
-
-
-func _restore_tools_width() -> void:
-	if _tools_width_state.is_empty() or surface == null:
-		return
-	var definition := surface.manager.get_definition(Builtins.TOOLS_ID)
-	if definition != null:
-		definition.minimum_size.x = float(_tools_width_state["minimum"])
-		definition.preferred_size.x = float(_tools_width_state["preferred"])
-		definition.maximum_size.x = float(_tools_width_state["maximum"])
-	_tools_width_state.clear()
-
-
-func _restore_palette_width() -> void:
-	if _palette_width_state.is_empty() or surface == null:
-		return
-	var definition := surface.manager.get_definition(Builtins.PALETTE_ID)
-	if definition != null:
-		definition.minimum_size.x = float(_palette_width_state["minimum"])
-		definition.preferred_size.x = float(_palette_width_state["preferred"])
-		definition.maximum_size.x = float(_palette_width_state["maximum"])
-	_palette_width_state.clear()
-
-
-func _restore_preview_width() -> void:
-	if _preview_width_state.is_empty() or surface == null:
-		return
-	var definition := surface.manager.get_definition(Builtins.PREVIEW_ID)
-	if definition != null:
-		definition.minimum_size.x = float(_preview_width_state["minimum"])
-		definition.preferred_size.x = float(_preview_width_state["preferred"])
-		definition.maximum_size.x = float(_preview_width_state["maximum"])
-	_preview_width_state.clear()
 
 
 func _place_fixed_module(

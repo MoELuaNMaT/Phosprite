@@ -29,10 +29,11 @@ func _ready() -> void:
 	if DisplayServer.is_touchscreen_available():
 		mouse_filter = Control.MOUSE_FILTER_PASS
 	if OS.get_name() == "iOS":
-		# Duration remains in the data format, but is not an iPad editing command.
-		# Gestures own frame ordering; tags have their own toolbar buttons.
-		for item_id in [PROPERTIES, MOVE_LEFT, MOVE_RIGHT, NEW_TAG, IMPORT_TAG]:
+		# 触摸手势负责帧排序，iOS 菜单仅隐藏左右移动与导入标签，保留帧属性(时长)与新建标签。
+		for item_id in [MOVE_LEFT, MOVE_RIGHT, IMPORT_TAG]:
 			popup_menu.set_item_hidden(item_id, true)
+		popup_menu.set_item_hidden(PROPERTIES, false)
+		popup_menu.set_item_hidden(NEW_TAG, false)
 		popup_menu.about_to_popup.connect(_sync_ios_new_tag_context)
 	if not Global.cel_switched.is_connected(_on_cel_switched):
 		Global.cel_switched.connect(_on_cel_switched)
@@ -72,21 +73,12 @@ func _refresh_stage4_visuals() -> void:
 
 
 func _sync_ios_new_tag_context() -> void:
-	# The dedicated New Tag button remains available for a single focused
-	# frame. Put New Tag in the held Frame menu only for a multi-selection.
 	var project := Global.current_project
 	if project == null:
 		return
-	var targeted := false
-	for selected_cel in project.selected_cels:
-		if int(selected_cel[0]) == frame:
-			targeted = true
-			break
-	var in_multi_selection := (
-		project.has_meta(&"phosprite_animation_frame_swipe_multiselect")
-		or _get_frame_indices().size() > 1
-	)
-	popup_menu.set_item_hidden(NEW_TAG, not targeted or not in_multi_selection)
+	# 单帧长按与多选帧长按均可直接编辑帧时长(Properties)和创建 Tag。
+	popup_menu.set_item_hidden(PROPERTIES, false)
+	popup_menu.set_item_hidden(NEW_TAG, false)
 
 
 func _update_tooltip() -> void:

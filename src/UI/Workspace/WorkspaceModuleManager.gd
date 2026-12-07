@@ -50,6 +50,25 @@ func get_definition(module_id: StringName) -> WorkspaceModuleDefinition:
 	return _definitions.get(module_id) as WorkspaceModuleDefinition
 
 
+## 批量向模块定义施加命名尺寸策略（先清除旧策略再应用新覆写），避免手工保存与还原字典。
+func apply_size_policy(policy_id: StringName, module_overrides: Dictionary) -> void:
+	clear_size_policy(policy_id)
+	for module_id_variant in module_overrides:
+		var module_id := module_id_variant as StringName
+		var definition := get_definition(module_id)
+		if definition == null:
+			continue
+		var overrides := module_overrides[module_id_variant] as Dictionary
+		definition.set_size_policy(policy_id, overrides)
+
+
+func clear_size_policy(policy_id: StringName) -> void:
+	for definition_variant in _definitions.values():
+		var definition := definition_variant as WorkspaceModuleDefinition
+		if definition != null:
+			definition.clear_size_policy(policy_id)
+
+
 func get_registered_ids() -> Array[StringName]:
 	var ids: Array[StringName] = []
 	for module_id: StringName in _definitions:

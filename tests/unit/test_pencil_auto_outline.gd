@@ -37,8 +37,8 @@ func test_auto_outline_removed_from_pencil_and_moved_to_effects_menu() -> void:
 	)
 	check_has(
 		top_menu,
-		"EFFECTS_CHECKBOX_HIT_WIDTH",
-		"Effects menu splits enlarged checkbox toggle from label dialog launch",
+		"EFFECTS_AUTO_OUTLINE_SETTINGS_ID",
+		"Effects menu separates Auto Outline toggle from its settings dialog entry",
 	)
 
 

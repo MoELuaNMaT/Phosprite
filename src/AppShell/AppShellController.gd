@@ -15,6 +15,7 @@ const ProjectFactoryScript := preload("res://src/ProjectLibrary/ProjectFactory.g
 const ProjectImportServiceScript := preload("res://src/ProjectLibrary/ProjectImportService.gd")
 const CanvasSizeResolverScript := preload("res://src/ProjectLibrary/CanvasSizeResolver.gd")
 const EditorEntryTrace := preload("res://src/AppShell/EditorEntryTrace.gd")
+const ShareService := preload("res://src/PlatformServices/ShareService.gd")
 
 const MODE_TRANSITION_DURATION := 0.16
 const MODE_TRANSITION_OFFSET := 10.0
@@ -45,6 +46,26 @@ var _gallery_base_position := Vector2.ZERO
 var _editor_base_instance_id := 0
 var _gallery_base_instance_id := 0
 var _editor_entry_generation := 0
+var _save_failure_dialog: ConfirmationDialog
+var _save_toast_layer: CanvasLayer
+var _save_toast_panel: PanelContainer
+var _save_toast_label: Label
+var _save_toast_tween: Tween
+var _save_toast_generation := 0
+var _busy_layer: CanvasLayer
+var _busy_panel: PanelContainer
+var _busy_label: Label
+var _busy_depth := 0
+var _import_busy_held := false
+var _operation_in_progress := false
+var _batch_import_index := 0
+var _batch_import_total := 0
+var _batch_import_mode := -1
+var _batch_queue := PackedStringArray()
+var _batch_queue_active := false
+var _batch_queue_total := 0
+var _batch_queue_index := 0
+var _advancing_batch_queue := false
 
 
 func configure(
@@ -81,6 +102,8 @@ func configure(
 	_connect_recovery_dialog()
 	_connect_new_project_dialog()
 	_connect_import_dialogs()
+	_connect_save_coordinator()
+	reset_batch_import_preferences()
 	_sync_placeholder_projects_for_mode(managed_mode)
 	if managed_mode:
 		_set_mode(Mode.GALLERY, false)
@@ -108,12 +131,7 @@ func startup() -> void:
 			gallery_root.warm_initial_thumbnails()
 		var interrupted_phase := EditorEntryTrace.consume_interrupted_phase()
 		if not interrupted_phase.is_empty():
-			Global.popup_error(
-				(
-					"Previous editor entry stopped at: %s. " % interrupted_phase
-					+ "Please report this checkpoint and the iPad crash log."
-				)
-			)
+			Global.popup_error(tr("上次打开画布时异常中断，已自动回到作品库（诊断节点：%s）。") % interrupted_phase)
 	else:
 		_set_mode(Mode.EDITOR, false)
 
@@ -122,12 +140,15 @@ func is_gallery() -> bool:
 	return mode == Mode.GALLERY
 
 
-func show_gallery(refresh := true, animate := true) -> bool:
+func show_gallery(refresh := true, animate := true, reset_scroll := true) -> bool:
 	if not managed_mode:
 		return false
 	if refresh and is_instance_valid(gallery_root):
 		gallery_root.refresh()
-		gallery_root.reset_scroll_position()
+		if reset_scroll:
+			gallery_root.reset_scroll_position()
+		else:
+			gallery_root.restore_saved_scroll_position()
 	_set_mode(Mode.GALLERY, animate)
 	return true
 
@@ -148,8 +169,10 @@ func attach_editor_root(editor: Control) -> void:
 
 
 func _ensure_editor_ready() -> void:
-	if ensure_editor_ready_callback.is_valid():
+	if not is_instance_valid(editor_root) and ensure_editor_ready_callback.is_valid():
+		begin_busy_operation(tr("正在准备画布…"))
 		ensure_editor_ready_callback.call()
+		end_busy_operation()
 
 
 func show_editor(animate := true) -> void:
@@ -158,14 +181,47 @@ func show_editor(animate := true) -> void:
 
 
 func return_home() -> bool:
+	if not managed_mode or _operation_in_progress:
+		return false
+	_operation_in_progress = true
+	begin_busy_operation(tr("正在保存作品…"))
+	var saved_ok := true
+	if is_instance_valid(save_coordinator):
+		saved_ok = save_coordinator.flush_before_leaving_editor()
+	end_busy_operation()
+	_operation_in_progress = false
+	if not saved_ok:
+		_show_save_failure_escape_dialog()
+		return false
+	return show_gallery(true, true, false)
+
+
+func force_leave_editor_discarding_unsaved() -> bool:
 	if not managed_mode:
 		return false
-	if is_instance_valid(save_coordinator) and not save_coordinator.flush_before_leaving_editor():
-		return false
-	return show_gallery(true)
+	if is_instance_valid(save_coordinator):
+		for project: Project in Global.projects:
+			save_coordinator.discard_unsaved_changes(project)
+	if is_instance_valid(_save_failure_dialog):
+		_save_failure_dialog.hide()
+	Global.dialog_open(false)
+	return show_gallery(true, true, false)
 
 
 func open_project_path(path: String) -> bool:
+	if _operation_in_progress:
+		return false
+	_operation_in_progress = true
+	if managed_mode and is_instance_valid(gallery_root):
+		gallery_root.remember_scroll_position()
+	begin_busy_operation(tr("正在打开作品…"))
+	var result := _open_project_path_inner(path)
+	end_busy_operation()
+	_operation_in_progress = false
+	return result
+
+
+func _open_project_path_inner(path: String) -> bool:
 	_ensure_editor_ready()
 	EditorEntryTrace.record("01_open_requested")
 	if not managed_mode:
@@ -272,23 +328,102 @@ func _connect_new_project_dialog() -> void:
 		new_project_dialog.canceled.connect(_on_new_project_canceled)
 
 
+func _connect_save_coordinator() -> void:
+	if not is_instance_valid(save_coordinator):
+		return
+	if not save_coordinator.save_succeeded.is_connected(_on_save_succeeded):
+		save_coordinator.save_succeeded.connect(_on_save_succeeded)
+
+
+func set_import_batch_context(index: int, total: int) -> void:
+	_batch_import_index = maxi(index, 0)
+	_batch_import_total = maxi(total, 0)
+
+
+func reset_batch_import_preferences() -> void:
+	_batch_import_index = 0
+	_batch_import_total = 0
+	_batch_import_mode = -1
+
+
+func handoff_import_paths(paths: PackedStringArray) -> bool:
+	var valid_paths := PackedStringArray()
+	for path in paths:
+		if not path.is_empty():
+			valid_paths.append(path)
+	if valid_paths.is_empty():
+		return false
+	if valid_paths.size() == 1 and not _batch_queue_active:
+		reset_batch_import_preferences()
+		return handoff_import_path(valid_paths[0], true)
+	for path in valid_paths:
+		_batch_queue.append(path)
+	if not _batch_queue_active:
+		_batch_queue_active = true
+		_batch_queue_total = _batch_queue.size()
+		_batch_queue_index = 0
+		reset_batch_import_preferences()
+		_advance_batch_queue()
+	else:
+		_batch_queue_total += valid_paths.size()
+	return true
+
+
+func _advance_batch_queue() -> void:
+	if not _batch_queue_active or _advancing_batch_queue:
+		return
+	_advancing_batch_queue = true
+	while _batch_queue_active:
+		if _batch_queue.is_empty():
+			_batch_queue_active = false
+			_batch_queue_total = 0
+			_batch_queue_index = 0
+			reset_batch_import_preferences()
+			break
+		var next_path := _batch_queue[0]
+		_batch_queue.remove_at(0)
+		_batch_queue_index += 1
+		var total := maxi(_batch_queue_total, _batch_queue_index)
+		set_import_batch_context(_batch_queue_index, total)
+		var enter_editor := _batch_queue.is_empty()
+		handoff_import_path(next_path, enter_editor)
+		var waiting_dialog := (
+			not pending_import_path.is_empty()
+			or pending_new_project_purpose == NewProjectPurpose.IMPORT_LAYER
+		)
+		if waiting_dialog:
+			break
+	_advancing_batch_queue = false
+
+
+func _emit_import_flow_finished(success: bool) -> void:
+	if _import_busy_held:
+		_import_busy_held = false
+		end_busy_operation()
+	import_flow_finished.emit(success)
+	if _batch_queue_active and not _advancing_batch_queue:
+		call_deferred("_advance_batch_queue")
+
+
 func handoff_import_path(source_path: String, enter_editor := true) -> bool:
 	_ensure_editor_ready()
 	if not managed_mode or import_service == null:
-		import_flow_finished.emit(false)
+		_emit_import_flow_finished(false)
 		return false
 	_clear_pending_import()
 	pending_import_enter_editor = enter_editor
+	_import_busy_held = true
+	begin_busy_operation(tr("正在导入文件…"))
 	match import_service.classify_path(source_path):
 		ProjectImportService.ImportKind.PXO:
 			var project := import_service.import_pxo(source_path)
 			var success := _finish_managed_import(project, source_path, enter_editor)
-			import_flow_finished.emit(success)
+			_emit_import_flow_finished(success)
 			return success
 		ProjectImportService.ImportKind.ASEPRITE:
 			var project := import_service.import_aseprite(source_path)
 			var success := _finish_managed_import(project, source_path, enter_editor)
-			import_flow_finished.emit(success)
+			_emit_import_flow_finished(success)
 			return success
 		ProjectImportService.ImportKind.GIF:
 			return _handoff_document_import(source_path, enter_editor)
@@ -305,25 +440,42 @@ func handoff_import_path(source_path: String, enter_editor := true) -> bool:
 			if image == null:
 				_report_import_failure(source_path)
 				_refresh_gallery_after_partial_batch_if_needed()
-				import_flow_finished.emit(false)
+				_emit_import_flow_finished(false)
 				return false
+			if _batch_import_total > 1 and _batch_import_mode != -1:
+				var batch_canvas := (
+					image.get_size()
+					if _batch_import_mode == ProjectImportService.ImageMode.LAYER
+					else CanvasSizeResolverScript.resolve(image.get_size())
+				)
+				var batch_project := import_service.import_image(
+					source_path, image, _batch_import_mode, batch_canvas
+				)
+				var batch_ok := _finish_managed_import(batch_project, source_path, enter_editor)
+				_emit_import_flow_finished(batch_ok)
+				return batch_ok
 			pending_import_path = source_path
 			pending_import_image = image
 			if not is_instance_valid(image_import_mode_dialog):
 				_report_import_failure(source_path)
 				_clear_pending_import()
 				_refresh_gallery_after_partial_batch_if_needed()
-				import_flow_finished.emit(false)
+				_emit_import_flow_finished(false)
 				return false
+			if _import_busy_held:
+				_import_busy_held = false
+				end_busy_operation()
 			Global.dialog_open(true)
-			image_import_mode_dialog.popup_for_image()
+			image_import_mode_dialog.popup_for_image(
+				_batch_import_index, _batch_import_total, source_path.get_file()
+			)
 			return true
 		_:
 			Global.popup_error(
 				tr("This file type is not supported by the Project Gallery import pipeline.")
 			)
 			_refresh_gallery_after_partial_batch_if_needed()
-			import_flow_finished.emit(false)
+			_emit_import_flow_finished(false)
 			return false
 
 
@@ -347,6 +499,17 @@ func _connect_import_dialogs() -> void:
 
 
 func create_new_project(canvas_size: Vector2i) -> bool:
+	if _operation_in_progress:
+		return false
+	_operation_in_progress = true
+	begin_busy_operation(tr("正在创建画布…"))
+	var created := _create_new_project_inner(canvas_size)
+	end_busy_operation()
+	_operation_in_progress = false
+	return created
+
+
+func _create_new_project_inner(canvas_size: Vector2i) -> bool:
 	_ensure_editor_ready()
 	EditorEntryTrace.record("01_new_requested")
 	if not managed_mode or not is_instance_valid(save_coordinator):
@@ -426,7 +589,27 @@ func _on_image_layer_requested() -> void:
 	if pending_import_image == null or pending_import_path.is_empty():
 		_clear_pending_import()
 		Global.dialog_open(false)
-		import_flow_finished.emit(false)
+		_emit_import_flow_finished(false)
+		return
+	if (
+		_batch_import_total > 1
+		and is_instance_valid(image_import_mode_dialog)
+		and image_import_mode_dialog.should_apply_to_remaining()
+	):
+		_batch_import_mode = ProjectImportService.ImageMode.LAYER
+		var source_path := pending_import_path
+		var image := pending_import_image
+		var enter_editor := pending_import_enter_editor
+		var canvas_size := image.get_size()
+		_import_busy_held = true
+		begin_busy_operation(tr("正在导入图层…"))
+		var project := import_service.import_image(
+			source_path, image, ProjectImportService.ImageMode.LAYER, canvas_size
+		)
+		_clear_pending_import()
+		Global.dialog_open(false)
+		var success := _finish_managed_import(project, source_path, enter_editor)
+		_emit_import_flow_finished(success)
 		return
 	pending_new_project_purpose = NewProjectPurpose.IMPORT_LAYER
 	# Import-as-layer is a pixel-preserving path. The default project must match
@@ -441,26 +624,35 @@ func _on_image_reference_requested() -> void:
 	if pending_import_image == null or pending_import_path.is_empty():
 		_clear_pending_import()
 		Global.dialog_open(false)
-		import_flow_finished.emit(false)
+		_emit_import_flow_finished(false)
 		return
+	if (
+		_batch_import_total > 1
+		and is_instance_valid(image_import_mode_dialog)
+		and image_import_mode_dialog.should_apply_to_remaining()
+	):
+		_batch_import_mode = ProjectImportService.ImageMode.REFERENCE
 	var source_path := pending_import_path
 	var image := pending_import_image
 	var enter_editor := pending_import_enter_editor
 	var canvas_size := CanvasSizeResolverScript.resolve(image.get_size())
+	_import_busy_held = true
+	begin_busy_operation(tr("正在导入参考图…"))
 	var project := import_service.import_image(
 		source_path, image, ProjectImportService.ImageMode.REFERENCE, canvas_size
 	)
 	_clear_pending_import()
 	Global.dialog_open(false)
 	var success := _finish_managed_import(project, source_path, enter_editor)
-	import_flow_finished.emit(success)
+	_emit_import_flow_finished(success)
 
 
 func _on_image_mode_dismissed() -> void:
+	_batch_import_mode = -1
 	_clear_pending_import()
 	Global.dialog_open(false)
 	_refresh_gallery_after_partial_batch_if_needed()
-	import_flow_finished.emit(false)
+	_emit_import_flow_finished(false)
 
 
 func _on_new_project_create_requested(canvas_size: Vector2i) -> void:
@@ -470,33 +662,37 @@ func _on_new_project_create_requested(canvas_size: Vector2i) -> void:
 		var source_path := pending_import_path
 		var image := pending_import_image
 		var enter_editor := pending_import_enter_editor
+		_import_busy_held = true
+		begin_busy_operation(tr("正在导入图层…"))
 		var project := import_service.import_image(
 			source_path, image, ProjectImportService.ImageMode.LAYER, canvas_size
 		)
 		_clear_pending_import()
 		pending_new_project_purpose = NewProjectPurpose.NONE
 		var success := _finish_managed_import(project, source_path, enter_editor)
-		import_flow_finished.emit(success)
+		_emit_import_flow_finished(success)
 		return
 	pending_new_project_purpose = NewProjectPurpose.NONE
-	create_new_project(canvas_size)
+	if create_new_project(canvas_size):
+		NewProjectDialog.remember_last_created_size(canvas_size)
 
 
 func _on_new_project_canceled() -> void:
 	var canceled_import := pending_new_project_purpose == NewProjectPurpose.IMPORT_LAYER
 	if canceled_import:
+		_batch_import_mode = -1
 		_clear_pending_import()
 	pending_new_project_purpose = NewProjectPurpose.NONE
 	Global.dialog_open(false)
 	if canceled_import:
 		_refresh_gallery_after_partial_batch_if_needed()
-		import_flow_finished.emit(false)
+		_emit_import_flow_finished(false)
 
 
 func _handoff_document_import(source_path: String, enter_editor: bool) -> bool:
 	var project := import_service.import_document(source_path)
 	var success := _finish_managed_import(project, source_path, enter_editor)
-	import_flow_finished.emit(success)
+	_emit_import_flow_finished(success)
 	return success
 
 
@@ -589,11 +785,90 @@ func _clear_pending_import() -> void:
 		pending_new_project_purpose = NewProjectPurpose.NONE
 
 
+static func format_file_size(byte_count: int) -> String:
+	if byte_count < 0:
+		return "--"
+	if byte_count < 1024:
+		return "%d B" % byte_count
+	if byte_count < 1048576:
+		return "%.1f KB" % (float(byte_count) / 1024.0)
+	return "%.2f MB" % (float(byte_count) / 1048576.0)
+
+
+static func format_unix_datetime(unix_time: int) -> String:
+	if unix_time <= 0:
+		return "--"
+	var tz := Time.get_time_zone_from_system()
+	var local_unix := unix_time + int(tz.get("bias", 0)) * 60
+	var dt := Time.get_datetime_dict_from_unix_time(local_unix)
+	return (
+		"%04d-%02d-%02d %02d:%02d:%02d"
+		% [
+			int(dt.get("year", 0)),
+			int(dt.get("month", 0)),
+			int(dt.get("day", 0)),
+			int(dt.get("hour", 0)),
+			int(dt.get("minute", 0)),
+			int(dt.get("second", 0)),
+		]
+	)
+
+
+static func _read_file_byte_length(path: String) -> int:
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return -1
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return -1
+	return file.get_length()
+
+
+static func build_recovery_comparison_text(
+	entry: ProjectLibraryEntry, formal_path: String, recovery_path: String
+) -> String:
+	var formal_mtime := entry.modified_time if entry != null else 0
+	if formal_mtime <= 0 and not formal_path.is_empty() and FileAccess.file_exists(formal_path):
+		formal_mtime = int(FileAccess.get_modified_time(formal_path))
+	var formal_size := entry.file_size if entry != null else -1
+	if formal_size < 0:
+		formal_size = _read_file_byte_length(formal_path)
+	var recovery_mtime := (
+		int(FileAccess.get_modified_time(recovery_path))
+		if not recovery_path.is_empty() and FileAccess.file_exists(recovery_path)
+		else 0
+	)
+	var recovery_size := _read_file_byte_length(recovery_path)
+	var project_title: String = (
+		formal_path.get_file().get_basename()
+		if not formal_path.is_empty()
+		else str(TranslationServer.translate("当前作品"))
+	)
+	return (
+		str(
+			TranslationServer.translate(
+				(
+					"检测到作品“%s”存在未合并的恢复副本：\n"
+					+ "• 正式文件：%s（大小：%s）\n"
+					+ "• 恢复副本：%s（大小：%s）\n\n"
+					+ "是否在打开前从恢复副本还原？"
+				)
+			)
+		)
+		% [
+			project_title,
+			format_unix_datetime(formal_mtime),
+			format_file_size(formal_size),
+			format_unix_datetime(recovery_mtime),
+			format_file_size(recovery_size),
+		]
+	)
+
+
 func _show_recovery_prompt(entry: ProjectLibraryEntry) -> void:
 	pending_recovery_uuid = entry.uuid
 	pending_recovery_path = entry.path
-	recovery_dialog.dialog_text = tr(
-		"Phosprite found recovery data for this project. Restore it before opening the project?"
+	recovery_dialog.dialog_text = build_recovery_comparison_text(
+		entry, entry.path, RecoveryStore.recovery_path(entry.uuid)
 	)
 	Global.dialog_open(true)
 	recovery_dialog.popup_centered_clamped()
@@ -793,3 +1068,215 @@ func _normalized_path(path: String) -> String:
 	if path.is_empty():
 		return ""
 	return ProjectSettings.globalize_path(path).replace("\\", "/").simplify_path()
+
+
+func is_busy() -> bool:
+	return _busy_depth > 0
+
+
+func begin_busy_operation(message := "") -> void:
+	_busy_depth += 1
+	if is_instance_valid(gallery_root):
+		gallery_root.set_interaction_locked(&"busy_op", true)
+	_ensure_busy_overlay()
+	if is_instance_valid(_busy_label):
+		_busy_label.text = message if not message.is_empty() else tr("正在处理，请稍候…")
+	if is_instance_valid(_busy_layer):
+		_busy_layer.visible = true
+
+
+func end_busy_operation() -> void:
+	_busy_depth = maxi(_busy_depth - 1, 0)
+	if _busy_depth > 0:
+		return
+	if is_instance_valid(_busy_layer):
+		_busy_layer.visible = false
+	if is_instance_valid(gallery_root):
+		gallery_root.set_interaction_locked(&"busy_op", false)
+
+
+func _ensure_busy_overlay() -> void:
+	if is_instance_valid(_busy_layer):
+		return
+	_busy_layer = CanvasLayer.new()
+	_busy_layer.name = &"AppShellBusyOverlay"
+	_busy_layer.layer = 95
+	_busy_layer.visible = false
+	add_child(_busy_layer)
+
+	var blocker := ColorRect.new()
+	blocker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	blocker.color = Color(0.02, 0.03, 0.05, 0.34)
+	blocker.mouse_filter = Control.MOUSE_FILTER_STOP
+	_busy_layer.add_child(blocker)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_busy_layer.add_child(center)
+
+	_busy_panel = PanelContainer.new()
+	_busy_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.11, 0.12, 0.16, 0.94)
+	style.border_color = Color(0.32, 0.36, 0.45, 1.0)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(10)
+	style.content_margin_left = 18.0
+	style.content_margin_right = 18.0
+	style.content_margin_top = 12.0
+	style.content_margin_bottom = 12.0
+	_busy_panel.add_theme_stylebox_override(&"panel", style)
+	center.add_child(_busy_panel)
+
+	_busy_label = Label.new()
+	_busy_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_busy_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_busy_label.add_theme_color_override(&"font_color", Color.WHITE)
+	_busy_label.text = tr("正在处理，请稍候…")
+	_busy_panel.add_child(_busy_label)
+
+
+func _on_save_succeeded(_project: Project, reason: String) -> void:
+	if not managed_mode or mode != Mode.EDITOR:
+		return
+	if reason in ["autosave", "shortcut_save", "forced"]:
+		show_save_toast(tr("已保存"))
+
+
+func show_save_toast(message: String, duration := 1.5) -> void:
+	_ensure_save_toast()
+	if not is_instance_valid(_save_toast_layer) or not is_instance_valid(_save_toast_label):
+		return
+	_save_toast_generation += 1
+	var generation := _save_toast_generation
+	_save_toast_label.text = message
+	_save_toast_layer.visible = true
+	if is_instance_valid(_save_toast_panel):
+		_save_toast_panel.modulate = Color(1.0, 1.0, 1.0, 0.0)
+		if is_instance_valid(_save_toast_tween):
+			_save_toast_tween.kill()
+		_save_toast_tween = create_tween()
+		_save_toast_tween.tween_property(_save_toast_panel, "modulate:a", 1.0, 0.15)
+		_save_toast_tween.tween_interval(maxf(duration, 0.2))
+		_save_toast_tween.tween_property(_save_toast_panel, "modulate:a", 0.0, 0.25)
+		_save_toast_tween.tween_callback(_hide_save_toast_if_current.bind(generation))
+
+
+func _hide_save_toast_if_current(generation: int) -> void:
+	if generation != _save_toast_generation:
+		return
+	if is_instance_valid(_save_toast_layer):
+		_save_toast_layer.visible = false
+
+
+func _ensure_save_toast() -> void:
+	if is_instance_valid(_save_toast_layer):
+		return
+	_save_toast_layer = CanvasLayer.new()
+	_save_toast_layer.name = &"EditorSaveToastLayer"
+	_save_toast_layer.layer = 92
+	_save_toast_layer.visible = false
+	add_child(_save_toast_layer)
+
+	var anchor := Control.new()
+	anchor.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	anchor.offset_top = 48.0
+	anchor.offset_bottom = 84.0
+	anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_save_toast_layer.add_child(anchor)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	anchor.add_child(center)
+
+	_save_toast_panel = PanelContainer.new()
+	_save_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.10, 0.12, 0.16, 0.86)
+	style.border_color = Color(0.32, 0.72, 0.50, 0.85)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(14)
+	style.content_margin_left = 14.0
+	style.content_margin_right = 14.0
+	style.content_margin_top = 5.0
+	style.content_margin_bottom = 5.0
+	_save_toast_panel.add_theme_stylebox_override(&"panel", style)
+	center.add_child(_save_toast_panel)
+
+	_save_toast_label = Label.new()
+	_save_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_save_toast_label.add_theme_font_size_override(&"font_size", 13)
+	_save_toast_label.add_theme_color_override(&"font_color", Color(0.92, 0.98, 0.94, 1.0))
+	_save_toast_panel.add_child(_save_toast_label)
+
+
+func _ensure_save_failure_dialog() -> void:
+	if is_instance_valid(_save_failure_dialog):
+		return
+	_save_failure_dialog = ConfirmationDialog.new()
+	_save_failure_dialog.name = &"SaveFailureEscapeDialog"
+	_save_failure_dialog.title = tr("保存失败")
+	_save_failure_dialog.ok_button_text = tr("重试保存")
+	_save_failure_dialog.cancel_button_text = tr("继续编辑")
+	_save_failure_dialog.add_button(tr("导出 .pxo 备份"), false, &"export_backup")
+	_save_failure_dialog.add_button(tr("放弃改动并返回"), false, &"discard_and_leave")
+	_save_failure_dialog.confirmed.connect(_on_save_failure_retry_pressed)
+	_save_failure_dialog.custom_action.connect(_on_save_failure_custom_action)
+	_save_failure_dialog.canceled.connect(_on_save_failure_canceled)
+	add_child(_save_failure_dialog)
+
+
+func _show_save_failure_escape_dialog() -> void:
+	_ensure_save_failure_dialog()
+	if not is_instance_valid(_save_failure_dialog):
+		return
+	var err_code := save_coordinator.last_error if is_instance_valid(save_coordinator) else FAILED
+	var project_name := (
+		Global.current_project.name if Global.current_project != null else tr("当前作品")
+	)
+	_save_failure_dialog.dialog_text = (
+		tr("离开画布前无法保存作品“%s”（错误码 %s：%s）。\n" + "你可以重试保存、先导出临时 .pxo 备份，或放弃未保存改动并返回作品库。")
+		% [project_name, err_code, error_string(err_code)]
+	)
+	Global.dialog_open(true)
+	_save_failure_dialog.popup_centered_clamped()
+
+
+func _on_save_failure_retry_pressed() -> void:
+	Global.dialog_open(false)
+	return_home()
+
+
+func _on_save_failure_custom_action(action: StringName) -> void:
+	if action == &"discard_and_leave":
+		force_leave_editor_discarding_unsaved()
+		return
+	if action == &"export_backup":
+		_export_emergency_backup()
+
+
+func _on_save_failure_canceled() -> void:
+	Global.dialog_open(false)
+
+
+func _export_emergency_backup() -> void:
+	var project := Global.current_project
+	if project == null:
+		return
+	var safe_name := ProjectFactoryScript.StoragePolicy.sanitize_project_name(project.name)
+	var backup_dir := "user://backups"
+	if not DirAccess.dir_exists_absolute(backup_dir):
+		DirAccess.make_dir_recursive_absolute(backup_dir)
+	var backup_path := backup_dir.path_join(
+		"emergency_%s_%d.pxo" % [safe_name, int(Time.get_unix_time_from_system())]
+	)
+	var saved := OpenSave.save_pxo_file(backup_path, false, false, project, false)
+	if not saved:
+		Global.popup_error(tr("未能导出紧急 .pxo 备份，请检查设备剩余存储空间。"))
+		return
+	if ShareService.is_share_export_platform():
+		ShareService.share_file(backup_path, tr("紧急备份 .pxo"))
+	else:
+		Global.popup_error(tr("已导出紧急备份：\n%s") % ProjectSettings.globalize_path(backup_path))

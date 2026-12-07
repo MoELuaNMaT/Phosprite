@@ -71,6 +71,8 @@ static var presets: Array[Dictionary] = [
 		_on_resize()
 var curve_editor := Control.new()
 var hbox := HBoxContainer.new()
+var selected_point_index := -1
+var _delete_point_button: Button
 
 
 class CurvePoint:
@@ -109,6 +111,14 @@ func _ready() -> void:
 	invert_button.pressed.connect(_on_invert_button_pressed)
 	hbox.add_child(presets_button)
 	hbox.add_child(invert_button)
+	_delete_point_button = Button.new()
+	_delete_point_button.name = &"DeletePointButton"
+	_delete_point_button.text = tr("Delete Point")
+	_delete_point_button.disabled = true
+	_delete_point_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_delete_point_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_delete_point_button.pressed.connect(_on_delete_point_button_pressed)
+	hbox.add_child(_delete_point_button)
 	_on_resize.call_deferred()
 
 
@@ -116,11 +126,15 @@ func update_controls() -> void:
 	for c in curve_editor.get_children():
 		if c is CurveEditControlPoint:
 			c.queue_free()
+	if selected_point_index <= 0 or selected_point_index >= curve.point_count - 1:
+		selected_point_index = -1
 	for i in curve.point_count:
 		var p := curve.get_point_position(i)
 		var control_point := CurveEditControlPoint.new()
 		curve_editor.add_child(control_point)
 		control_point.initialize(curve, i)
+		control_point.can_delete = i > 0 and i < curve.point_count - 1
+		control_point.selected = i == selected_point_index
 		control_point.position = transform_point(p) - control_point.OFFSET
 		if i == 0 or i == curve.point_count - 1:
 			control_point.set_constraint(
@@ -141,6 +155,8 @@ func update_controls() -> void:
 			)
 		control_point.moved.connect(_on_control_point_moved)
 		control_point.removed.connect(_on_control_point_removed)
+		control_point.selected_changed.connect(_on_control_point_selected)
+	_update_delete_point_button()
 	value_changed.emit(curve)
 
 
@@ -228,31 +244,73 @@ func _on_control_point_moved(index: int) -> void:
 	curve.set_point_offset(index, new_point.x)
 	curve.set_point_value(index, new_point.y)
 	if is_instance_valid(control_point.left_slope):
-		var slope_vector := control_point.left_slope.position / available_size()
+		var slope_vector := (
+			(control_point.left_slope.position + control_point.SLOPE_CENTER - control_point.OFFSET)
+			/ available_size()
+		)
 		if slope_vector.x != 0:
 			curve.set_point_left_tangent(index, -slope_vector.y / slope_vector.x)
 	if is_instance_valid(control_point.right_slope):
-		var slope_vector := control_point.right_slope.position / available_size()
+		var slope_vector := (
+			(control_point.right_slope.position + control_point.SLOPE_CENTER - control_point.OFFSET)
+			/ available_size()
+		)
 		if slope_vector.x != 0:
 			curve.set_point_right_tangent(index, -slope_vector.y / slope_vector.x)
 	queue_redraw()
 	value_changed.emit(curve)
 
 
+func _on_control_point_selected(index: int) -> void:
+	selected_point_index = index
+	for i in curve_editor.get_child_count():
+		var cp := curve_editor.get_child(i) as CurveEditControlPoint
+		if is_instance_valid(cp):
+			cp.selected = i == index
+	_update_delete_point_button()
+
+
+func _on_delete_point_button_pressed() -> void:
+	if selected_point_index > 0 and selected_point_index < curve.point_count - 1:
+		_on_control_point_removed(selected_point_index)
+
+
+func _update_delete_point_button() -> void:
+	if is_instance_valid(_delete_point_button):
+		_delete_point_button.disabled = (
+			selected_point_index <= 0 or selected_point_index >= curve.point_count - 1
+		)
+
+
 func _on_control_point_removed(index: int) -> void:
-	if index > 0 and index < curve.point_count:
+	if index > 0 and index < curve.point_count - 1:
 		curve.remove_point(index)
+		selected_point_index = -1
 		queue_redraw()
 		update_controls()
 
 
 func _on_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_LEFT and event.double_click:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		var mb := event as InputEventMouseButton
+		if mb.double_click:
 			var new_point_position := reverse_transform_point(get_local_mouse_position())
-			curve.add_point(new_point_position, 0.0, 0.0)
+			var new_idx := curve.add_point(new_point_position, 0.0, 0.0)
+			selected_point_index = new_idx
 			queue_redraw()
 			update_controls()
+		elif mb.pressed:
+			var local_pos := mb.position
+			var norm := reverse_transform_point(local_pos)
+			if norm.x <= 0.02 or norm.x >= 0.98:
+				return
+			var curve_y := curve.sample_baked(clampf(norm.x, 0.0, 1.0))
+			var screen_curve_pos := transform_point(Vector2(norm.x, curve_y))
+			if absf(local_pos.y - screen_curve_pos.y) <= 22.0:
+				var new_idx := curve.add_point(norm, 0.0, 0.0)
+				selected_point_index = new_idx
+				queue_redraw()
+				update_controls()
 
 
 func _on_resize() -> void:

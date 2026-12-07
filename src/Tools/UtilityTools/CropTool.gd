@@ -8,6 +8,16 @@ var _syncing := false
 var _locked_ratio := false
 var _drag_changed := false
 var _crop_registered := false
+var _active_handle: CropRect.Handle = CropRect.Handle.NONE
+var _drag_start_rect := Rect2i()
+
+
+func _init() -> void:
+	pass
+
+
+func has_tool_options() -> bool:
+	return false
 
 
 func _enter_tree() -> void:
@@ -38,6 +48,7 @@ func _register_crop_overlay() -> void:
 
 
 func _unregister_crop_overlay() -> void:
+	_active_handle = CropRect.Handle.NONE
 	if not _crop_registered or not is_instance_valid(_crop):
 		return
 	_crop.tool_count -= 1
@@ -47,6 +58,12 @@ func _unregister_crop_overlay() -> void:
 func draw_start(pos: Vector2i) -> void:
 	super.draw_start(pos)
 	_drag_changed = false
+	var zoom_x := Global.camera.zoom.x if is_instance_valid(Global.camera) else 1.0
+	_active_handle = CropRect.hit_test_rect_handle(
+		_crop.rect, Vector2(pos), zoom_x, _crop.has_pending_crop
+	)
+	_crop.active_handle = _active_handle
+	_drag_start_rect = _crop.rect
 	_offset = pos - _crop.rect.position
 	_start_pos = pos
 
@@ -54,7 +71,11 @@ func draw_start(pos: Vector2i) -> void:
 func draw_move(pos: Vector2i) -> void:
 	super.draw_move(pos)
 	_drag_changed = true
-	if _crop.locked_size:
+	if _active_handle != CropRect.Handle.NONE:
+		_crop.rect = CropRect.apply_handle_drag(
+			_drag_start_rect, _active_handle, Vector2i(_start_pos), pos
+		)
+	elif _crop.locked_size:
 		_crop.rect.position = pos - _offset
 	else:
 		if _crop.mode == CropRect.Mode.POSITION_SIZE and _locked_ratio:
@@ -78,6 +99,7 @@ func draw_move(pos: Vector2i) -> void:
 		# Ensure that the size is at least 1:
 		_crop.rect.size.x = maxi(1, _crop.rect.size.x)
 		_crop.rect.size.y = maxi(1, _crop.rect.size.y)
+	_crop.has_pending_crop = true
 	_crop.updated.emit()
 
 
@@ -123,10 +145,14 @@ func _sync_ui() -> void:
 
 func draw_end(pos: Vector2i) -> void:
 	super.draw_end(pos)
+	_active_handle = CropRect.Handle.NONE
+	if is_instance_valid(_crop):
+		_crop.active_handle = CropRect.Handle.NONE
 	if not _drag_changed:
 		return
 	_drag_changed = false
-	_crop.apply()
+	_crop.has_pending_crop = true
+	_crop.updated.emit()
 
 
 func _hide_crop_options() -> void:

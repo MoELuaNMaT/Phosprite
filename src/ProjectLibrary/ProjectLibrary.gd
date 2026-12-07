@@ -5,6 +5,7 @@ const StoragePolicy := preload("res://src/PlatformServices/StoragePolicy.gd")
 const ProjectIdentityScript := preload("res://src/ProjectLibrary/ProjectIdentity.gd")
 const Entry := preload("res://src/ProjectLibrary/ProjectLibraryEntry.gd")
 const RecoveryStore := preload("res://src/ProjectLibrary/ProjectRecoveryStore.gd")
+const TrashStoreScript := preload("res://src/ProjectLibrary/ProjectTrashStore.gd")
 
 const GALLERY_SCHEMA := 1
 const GALLERY_ENTRY := "gallery.json"
@@ -12,6 +13,7 @@ const DATA_ENTRY := "data.json"
 const PREVIEW_ENTRY := "preview.png"
 
 var projects_directory := StoragePolicy.PROJECTS_DIRECTORY
+var trash_store: RefCounted
 var last_scan_cache_hits := 0
 var last_scan_cache_misses := 0
 
@@ -20,6 +22,7 @@ var _metadata_cache: Dictionary = {}
 
 func _init(directory := StoragePolicy.PROJECTS_DIRECTORY) -> void:
 	projects_directory = directory
+	trash_store = TrashStoreScript.new(directory)
 
 
 ## Returns the current managed-project library without instantiating target documents.
@@ -28,6 +31,8 @@ func _init(directory := StoragePolicy.PROJECTS_DIRECTORY) -> void:
 func scan(include_thumbnails := true) -> Array[ProjectLibraryEntry]:
 	last_scan_cache_hits = 0
 	last_scan_cache_misses = 0
+	if trash_store != null:
+		trash_store.purge_expired()
 	var entries: Array[ProjectLibraryEntry] = []
 	if not DirAccess.dir_exists_absolute(projects_directory):
 		_metadata_cache.clear()
@@ -188,6 +193,55 @@ func delete_project(path: String, project_uuid := "") -> Error:
 		RecoveryStore.remove_staging(project_uuid)
 		RecoveryStore.discard(project_uuid, true)
 	return OK
+
+
+func move_project_to_trash(
+	path: String, project_uuid := "", canvas_size := Vector2i.ZERO
+) -> Dictionary:
+	if trash_store == null:
+		trash_store = TrashStoreScript.new(projects_directory)
+	var result: Dictionary = trash_store.move_to_trash(path, project_uuid, canvas_size)
+	if bool(result.get("ok", false)):
+		_invalidate_cache_path(path)
+		if is_instance_valid(OpenSave):
+			OpenSave.invalidate_cached_preview(path)
+	return result
+
+
+func restore_trashed_project(trash_id: String) -> Dictionary:
+	if trash_store == null:
+		trash_store = TrashStoreScript.new(projects_directory)
+	var result: Dictionary = trash_store.restore_item(trash_id)
+	if bool(result.get("ok", false)):
+		var restored_path := str(result.get("path", ""))
+		_invalidate_cache_path(restored_path)
+		if is_instance_valid(OpenSave):
+			OpenSave.invalidate_cached_preview(restored_path)
+	return result
+
+
+func permanently_delete_trashed(trash_id: String) -> Error:
+	if trash_store == null:
+		trash_store = TrashStoreScript.new(projects_directory)
+	return trash_store.permanently_delete(trash_id)
+
+
+func empty_trash() -> int:
+	if trash_store == null:
+		trash_store = TrashStoreScript.new(projects_directory)
+	return trash_store.empty_trash()
+
+
+func list_trashed_projects() -> Array[Dictionary]:
+	if trash_store == null:
+		trash_store = TrashStoreScript.new(projects_directory)
+	return trash_store.list_items()
+
+
+func get_trash_count() -> int:
+	if trash_store == null:
+		trash_store = TrashStoreScript.new(projects_directory)
+	return trash_store.count()
 
 
 func _read_entry_cached(path: String, include_thumbnail := true) -> ProjectLibraryEntry:

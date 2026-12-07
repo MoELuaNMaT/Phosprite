@@ -6,7 +6,9 @@ const REFERENCE_IMAGE_BUTTON := preload("res://src/UI/ReferenceImages/ReferenceI
 
 var list_btn_group := ButtonGroup.new()
 var transform_button_group: ButtonGroup
+var _import_button: Button
 
+@onready var header := $ScrollContainer/Container/Header as HBoxContainer
 @onready var list := %List as HFlowContainer
 @onready var drag_highlight := $Overlay/DragHighlight as ColorRect
 @onready var remove_btn := $ScrollContainer/Container/ReferenceEdit/Remove as Button
@@ -28,9 +30,39 @@ func _ready() -> void:
 	Global.canvas.reference_image_container.reference_image_changed.connect(
 		_on_reference_image_changed
 	)
+	_ensure_import_button()
 	# We call this function to update the buttons
 	_on_references_changed()
 	_update_ui()
+
+
+func _ensure_import_button() -> void:
+	if not is_instance_valid(header) or is_instance_valid(_import_button):
+		return
+	var title_label := header.get_node_or_null(^"Label") as Control
+	if is_instance_valid(title_label):
+		title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_import_button = Button.new()
+	_import_button.name = &"ImportReferenceButton"
+	_import_button.text = tr("+ Import")
+	_import_button.tooltip_text = tr("Import Reference…")
+	_import_button.custom_minimum_size = Vector2(0.0, 32.0)
+	_import_button.focus_mode = Control.FOCUS_NONE
+	_import_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_import_button.pressed.connect(_on_import_reference_pressed)
+	header.add_child(_import_button)
+
+
+func _on_import_reference_pressed() -> void:
+	if Global.current_project == null:
+		return
+	if (
+		is_instance_valid(Global.top_menu_container)
+		and Global.top_menu_container.has_method(&"open_reference_image_import")
+	):
+		Global.top_menu_container.open_reference_image_import(_import_button)
+	elif is_instance_valid(Global.control):
+		Global.control.call(&"request_reference_image_import", false)
 
 
 func _notification(what: int) -> void:

@@ -4,6 +4,88 @@ const PixelTokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 const PixelStyle := preload("res://src/UI/DesignSystem/PhospritePixelStyle.gd")
 const Stage2Chrome := preload("res://src/UI/DesignSystem/PhospriteStage2Chrome.gd")
 
+## iPad 偏好设置分类的中英文关键词与同义词表，弥补默认仅按英文 prop_name 搜索的缺失
+const IPAD_SEARCH_SYNONYMS: Dictionary = {
+	"Project": ["项目", "工程", "色彩模式", "颜色模式", "索引", "rgba", "属性", "作者", "署名", "版权", "license"],
+	"Canvas & Display":
+	[
+		"画布",
+		"显示",
+		"网格",
+		"像素网格",
+		"参考线",
+		"棋盘格",
+		"透明背景",
+		"缩放",
+		"整数缩放",
+		"平滑缩放",
+		"吸附",
+		"平铺",
+		"参考图",
+		"图层效果",
+		"像素索引",
+		"grid",
+		"zoom",
+		"snap",
+		"guide",
+		"checker",
+	],
+	"Workspace & Panels":
+	["工作区", "布局", "面板", "预设", "经典", "极简", "触控", "停靠", "ui1", "ui3", "ui4", "layout", "panel"],
+	"Tools & Input":
+	[
+		"工具",
+		"输入",
+		"手势",
+		"手指",
+		"触控",
+		"吸色",
+		"长按",
+		"撤销",
+		"重做",
+		"apple pencil",
+		"防误触",
+		"选区",
+		"蚂蚁线",
+		"蚂蚁",
+		"选框",
+		"共享选项",
+		"touch",
+		"gesture",
+		"finger",
+		"selection",
+	],
+	"Animation & Layers":
+	["动画", "时间轴", "图层", "洋葱皮", "帧", "锁定", "可见性", "onion", "timeline", "layer"],
+	"Interface & Appearance":
+	[
+		"界面",
+		"外观",
+		"主题",
+		"暖纸",
+		"暗卡",
+		"像素",
+		"边框",
+		"粗细",
+		"字号",
+		"字体",
+		"大小",
+		"语言",
+		"中文",
+		"英语",
+		"通知",
+		"弹窗",
+		"方向",
+		"font",
+		"size",
+		"theme",
+		"language",
+		"locale",
+	],
+	"Advanced & System": ["高级", "系统", "性能", "撤销步数", "持续刷新", "重置", "恢复默认", "还原", "undo", "reset"],
+	"Help & About": ["帮助", "关于", "版本", "phosprite", "about"],
+}
+
 var pref_theme_base_color := Preference.new(
 	"theme_base_color",
 	"Interface/ThemeOptions/BaseColor",
@@ -605,9 +687,17 @@ func _show_node_when_searching(node: Control, search_text: String) -> void:
 		label = node_parent.get_parent().get_child(node_parent_index - 2)
 	var show_node := true
 	if not search_text.is_empty():
-		show_node = search_text.is_subsequence_ofn(node.name)
-		if label is Label:
-			show_node = show_node or search_text.is_subsequence_ofn(label.text)
+		var translated_label := tr(label.text) if label is Label else ""
+		show_node = (
+			_text_matches_search(node.name, search_text)
+			or (
+				label is Label
+				and (
+					_text_matches_search(label.text, search_text)
+					or _text_matches_search(translated_label, search_text)
+				)
+			)
+		)
 	node.visible = show_node
 	default_button.visible = node.visible
 	label.visible = node.visible
@@ -716,7 +806,7 @@ func _setup_ipad_settings_pages() -> void:
 	_ipad_add_category("Project", ["CurrentProjectSettings", "Attribution"])
 	_ipad_add_category("Canvas & Display", ["Canvas", "iPadCanvasDisplay"])
 	_ipad_add_category("Workspace & Panels", ["WorkspaceSettings"])
-	_ipad_add_category("Tools & Input", ["Tools", "Selection", "Shortcuts"])
+	_ipad_add_category("Tools & Input", ["Tools", "Selection"])
 	_ipad_add_category("Animation & Layers", ["Timeline"])
 	_ipad_add_category("Interface & Appearance", ["iPadPixelUISettings", "Interface", "Language"])
 	_ipad_add_category("Advanced & System", ["Performance", "Reset"])
@@ -827,18 +917,7 @@ func _filter_ipad_navigation(query: String) -> void:
 	for index in _ipad_categories.size():
 		var category := _ipad_categories[index]
 		var title := str(category["title"])
-		var matches := query.is_empty() or query.is_subsequence_ofn(title)
-		if not matches:
-			for pref in preferences:
-				if not right_side.has_node(pref.node_path):
-					continue
-				for page_name in category["pages"]:
-					if pref.node_path.begins_with(page_name + "/"):
-						if query.is_subsequence_ofn(pref.prop_name):
-							matches = true
-						break
-				if matches:
-					break
+		var matches := _ipad_category_matches_query(category, query)
 		if matches:
 			_ipad_filtered_categories.append(index)
 			list.add_item(" " + tr(title))
@@ -851,6 +930,76 @@ func _filter_ipad_navigation(query: String) -> void:
 	else:
 		for child in right_side.get_children():
 			child.visible = false
+
+
+static func _text_matches_search(haystack: String, needle: String) -> bool:
+	var clean_needle := needle.strip_edges()
+	if clean_needle.is_empty():
+		return true
+	if haystack.is_empty():
+		return false
+	return haystack.containsn(clean_needle) or clean_needle.is_subsequence_ofn(haystack)
+
+
+func _control_tree_matches_search(root: Node, needle: String) -> bool:
+	if not is_instance_valid(root):
+		return false
+	if root is Control and not (root as Control).visible:
+		return false
+	if root is Label:
+		var lbl_text := (root as Label).text
+		if _text_matches_search(lbl_text, needle) or _text_matches_search(tr(lbl_text), needle):
+			return true
+	if root is Button:
+		var btn_text := (root as Button).text
+		if _text_matches_search(btn_text, needle) or _text_matches_search(tr(btn_text), needle):
+			return true
+	if root is OptionButton:
+		var opt := root as OptionButton
+		for item_idx in range(opt.item_count):
+			var item_text := opt.get_item_text(item_idx)
+			if (
+				_text_matches_search(item_text, needle)
+				or _text_matches_search(tr(item_text), needle)
+			):
+				return true
+	for child in root.get_children():
+		if _control_tree_matches_search(child, needle):
+			return true
+	return false
+
+
+func _ipad_category_matches_query(category: Dictionary, query: String) -> bool:
+	var clean_query := query.strip_edges()
+	if clean_query.is_empty():
+		return true
+	var title := str(category.get("title", ""))
+	if _text_matches_search(title, clean_query) or _text_matches_search(tr(title), clean_query):
+		return true
+	var synonyms: Array = IPAD_SEARCH_SYNONYMS.get(title, [])
+	for keyword in synonyms:
+		if _text_matches_search(str(keyword), clean_query):
+			return true
+	var pages: Array = category.get("pages", [])
+	for pref in preferences:
+		if not right_side.has_node(pref.node_path):
+			continue
+		var pref_node := right_side.get_node(pref.node_path) as Control
+		if pref_node != null and not pref_node.visible:
+			continue
+		for page_name in pages:
+			if pref.node_path.begins_with(str(page_name) + "/"):
+				if _text_matches_search(pref.prop_name, clean_query):
+					return true
+				break
+	for page_name in pages:
+		var page_node := right_side.get_node_or_null(NodePath(str(page_name)))
+		if page_node != null:
+			# 临时评估分类下页面控件：页面可能因当前未选中分类而 visible=false，但内部已隐藏桌面子项仍保持 false
+			for child in page_node.get_children():
+				if _control_tree_matches_search(child, clean_query):
+					return true
+	return false
 
 
 func _show_ipad_settings_category(index: int) -> void:
@@ -889,7 +1038,7 @@ func _ipad_change_project_color_mode(index: int) -> void:
 
 
 func _refresh_ipad_project_settings() -> void:
-	if Global.current_project != null:
+	if Global.current_project != null and is_instance_valid(_ipad_color_mode_select):
 		_ipad_color_mode_select.select(1 if Global.current_project.is_indexed() else 0)
 
 
@@ -931,7 +1080,7 @@ func _refresh_ipad_profile_selected_state() -> void:
 	var ui: Node = top.get("main_ui")
 	if ui == null:
 		return
-	var controller := ui.get_parent().get("workspace_ui_profile_controller")
+	var controller: Node = ui.get_parent().get("workspace_ui_profile_controller")
 	if controller == null:
 		return
 	var layout_store := controller.get("store") as WorkspaceLayoutStore
@@ -953,6 +1102,7 @@ func _ipad_change_ui_profile_id(id: int) -> void:
 	if menu != null:
 		menu.id_pressed.emit(id)
 	_refresh_ipad_profile_selected_state()
+	_refresh_ipad_workspace_settings.call_deferred()
 
 
 func _ipad_change_ui_profile(index: int) -> void:
@@ -1069,8 +1219,8 @@ func _hide_legacy_custom_theme_controls() -> void:
 
 
 func _hide_ipad_desktop_only_controls() -> void:
-	# Startup, Backup, Image defaults, and Extensions are hidden on iPad.
-	for hidden_page in ["Startup", "Backup", "Image", "Extensions"]:
+	# Startup, Backup, Image, Extensions, and Shortcuts are hidden on iPad.
+	for hidden_page in ["Startup", "Backup", "Image", "Extensions", "Shortcuts"]:
 		var page_node := right_side.get_node_or_null(NodePath(hidden_page)) as Control
 		if page_node != null:
 			page_node.hide()
@@ -1078,6 +1228,14 @@ func _hide_ipad_desktop_only_controls() -> void:
 		"Interface/InterfaceOptions/CollapseMainMenu",
 		"Interface/InterfaceOptions/NativeFileDialogs",
 		"Interface/InterfaceOptions/SingleWindowMode",
+		"Interface/InterfaceOptions/ToolButtonSizeOptionButton",
+		"Tools/ToolOptions/SingleToolModeCheckBox",
+		"Tools/ToolOptions/ResetSwapCheckBox",
+		"Tools/ToolOptions/SwapColorWithToolCheckBox",
+		"Tools/ToolOptions/LeftToolColorButton",
+		"Tools/ToolOptions/RightToolColorButton",
+		"Performance/PerformanceContainer/PauseAppFocus",
+		"Performance/PerformanceContainer/SetFPSLimit",
 		"Performance/PerformanceContainer/WindowTransparency",
 		"Performance/PerformanceContainer/DummyAudioDriver",
 	]:
@@ -1100,8 +1258,11 @@ func _on_shrink_apply_button_pressed() -> void:
 
 
 func _on_font_size_apply_button_pressed() -> void:
-	Global.control.theme.default_font_size = Global.font_size
-	Global.control.theme.set_font_size("font_size", "HeaderSmall", Global.font_size + 2)
+	if is_instance_valid(Global.control) and Global.control.theme != null:
+		Global.control.theme.default_font_size = Global.font_size
+		Global.control.theme.set_font_size("font_size", "HeaderSmall", Global.font_size + 2)
+	Global.config_cache.set_value("preferences", "font_size", Global.font_size)
+	Global.font_size_changed.emit(Global.font_size)
 
 
 func _on_language_pressed(index: int) -> void:

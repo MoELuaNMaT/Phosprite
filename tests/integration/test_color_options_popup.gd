@@ -32,7 +32,7 @@ func test_numeric_picker_excludes_wheel_but_includes_mode_sliders() -> void:
 	var picker := ColorPicker.new()
 	picker.color_modes_visible = true
 	picker.sliders_visible = true
-	picker.hex_visible = false
+	picker.hex_visible = true
 	picker.sampler_visible = false
 	picker.presets_visible = false
 	tree.root.add_child(picker)
@@ -43,8 +43,8 @@ func test_numeric_picker_excludes_wheel_but_includes_mode_sliders() -> void:
 	check_true(spinboxes.size() > 0, "native RGB/HSV mode includes numeric spin boxes")
 	for spinner in spinboxes:
 		var edit := spinner.get_line_edit()
-		check_true(not edit.editable, "numeric text input is disabled")
-		check_eq(edit.focus_mode, Control.FOCUS_NONE, "numeric field cannot gain typing focus")
+		check_true(edit.editable, "numeric text input is editable on tap")
+		check_eq(edit.focus_mode, Control.FOCUS_ALL, "numeric field accepts focus for keypad input")
 		check_true(
 			spinner.mouse_filter != Control.MOUSE_FILTER_IGNORE, "arrow control remains active"
 		)
@@ -105,6 +105,29 @@ func test_popup_preserves_palette_size_and_anchors_below_settings_button() -> vo
 	check_true(
 		editor.right_color_button.get_parent() == editor.expand_button.get_parent(),
 		"right color and settings are in the same stable control row",
+	)
+	check_true(
+		(
+			editor.color_switch.visible
+			and editor.color_switch.get_parent() == editor.expand_button.get_parent()
+		),
+		"color switch is visible in the main color control row",
+	)
+	check_true(
+		(
+			is_instance_valid(editor.color_defaults)
+			and editor.color_defaults.visible
+			and editor.color_defaults.get_parent() == editor.expand_button.get_parent()
+		),
+		"color defaults reset button is visible in the main color control row",
+	)
+	check_true(
+		(
+			is_instance_valid(editor.copy_average)
+			and editor.copy_average.visible
+			and editor.copy_average.get_parent() == editor.expand_button.get_parent()
+		),
+		"copy average color button is visible in the main color control row",
 	)
 	for button_and_swatch in [
 		[editor.left_color_button, editor.left_color_rect],

@@ -8,8 +8,62 @@ var _had_active_drag := false
 var _started_selection_transform := false
 var _pre_drag_preview_transform := Transform2D()
 var _initial_cel_offsets: Dictionary = {}
+var _axis_snap_enabled := false
+var _grid_snap_enabled := false
+var _move_snap_bar: PanelContainer
+var _axis_snap_button: Button
+var _grid_snap_button: Button
 
 @onready var selection_node := Global.canvas.selection if is_instance_valid(Global.canvas) else null
+
+
+func has_tool_options() -> bool:
+	return false
+
+
+func _ready() -> void:
+	super()
+	if not visibility_changed.is_connected(_update_move_snap_bar):
+		visibility_changed.connect(_update_move_snap_bar)
+	_update_move_snap_bar()
+
+
+func _exit_tree() -> void:
+	_destroy_move_snap_bar()
+	super()
+
+
+func get_config() -> Dictionary:
+	var config := super.get_config()
+	config["axis_snap"] = _axis_snap_enabled
+	config["grid_snap"] = _grid_snap_enabled
+	return config
+
+
+func set_config(config: Dictionary) -> void:
+	super.set_config(config)
+	_axis_snap_enabled = bool(config.get("axis_snap", _axis_snap_enabled))
+	_grid_snap_enabled = bool(config.get("grid_snap", _grid_snap_enabled))
+
+
+func update_config() -> void:
+	super.update_config()
+	if is_instance_valid(_axis_snap_button):
+		_axis_snap_button.set_pressed_no_signal(_axis_snap_enabled)
+	if is_instance_valid(_grid_snap_button):
+		_grid_snap_button.set_pressed_no_signal(_grid_snap_enabled)
+
+
+func is_tool_overlay_point(screen_point: Vector2) -> bool:
+	return (
+		is_instance_valid(_move_snap_bar)
+		and _move_snap_bar.visible
+		and _move_snap_bar.is_visible_in_tree()
+		and is_instance_valid(Global.main_viewport)
+		and _move_snap_bar.get_global_rect().has_point(
+			Global.main_viewport.get_global_transform_with_canvas() * screen_point
+		)
+	)
 
 
 func _input(event: InputEvent) -> void:
@@ -218,13 +272,13 @@ func _can_layer_be_moved(layer: BaseLayer) -> bool:
 
 
 func _snap_position(pos: Vector2) -> Vector2:
-	if Input.is_action_pressed("transform_snap_axis"):
+	if _axis_snap_enabled or Input.is_action_pressed("transform_snap_axis"):
 		var angle := pos.angle_to_point(_start_pos)
 		if absf(angle) <= PI / 4 or absf(angle) >= 3 * PI / 4:
 			pos.y = _start_pos.y
 		else:
 			pos.x = _start_pos.x
-	if _snap_to_grid:  # Snap to grid
+	if _grid_snap_enabled or _snap_to_grid:  # Snap to grid
 		var grid_size := Global.grids[0].grid_size
 		pos = pos.snapped(grid_size)
 		# The part below only corrects the offset for situations when there is no selection
@@ -288,3 +342,103 @@ func _get_undo_data() -> Dictionary:
 			cels.append(cel)
 	project.serialize_cel_undo_data(cels, data)
 	return data
+
+
+func _ensure_move_snap_bar() -> void:
+	if is_instance_valid(_move_snap_bar) and not _move_snap_bar.is_queued_for_deletion():
+		return
+	if not is_inside_tree() or not is_instance_valid(Global.control):
+		return
+	if not is_instance_valid(Global.main_viewport):
+		return
+	_move_snap_bar = PanelContainer.new()
+	_move_snap_bar.name = &"MoveSnapBar"
+	_move_snap_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_move_snap_bar.visible = false
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.11, 0.12, 0.15, 0.94)
+	style.border_color = Color(1.0, 1.0, 1.0, 0.18)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(5)
+	_move_snap_bar.add_theme_stylebox_override(&"panel", style)
+	_move_snap_bar.tree_entered.connect(_position_move_snap_bar)
+	Global.control.add_child.call_deferred(_move_snap_bar)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 6)
+	_move_snap_bar.add_child(row)
+
+	_axis_snap_button = Button.new()
+	_axis_snap_button.text = tr("Axis Snap")
+	_axis_snap_button.toggle_mode = true
+	_axis_snap_button.button_pressed = _axis_snap_enabled
+	_axis_snap_button.custom_minimum_size = Vector2(82.0, 44.0)
+	_axis_snap_button.focus_mode = Control.FOCUS_NONE
+	_axis_snap_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_axis_snap_button.toggled.connect(
+		func(on: bool) -> void:
+			_axis_snap_enabled = on
+			save_config()
+	)
+	row.add_child(_axis_snap_button)
+
+	_grid_snap_button = Button.new()
+	_grid_snap_button.text = tr("Grid Snap")
+	_grid_snap_button.toggle_mode = true
+	_grid_snap_button.button_pressed = _grid_snap_enabled
+	_grid_snap_button.custom_minimum_size = Vector2(82.0, 44.0)
+	_grid_snap_button.focus_mode = Control.FOCUS_NONE
+	_grid_snap_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_grid_snap_button.toggled.connect(
+		func(on: bool) -> void:
+			_grid_snap_enabled = on
+			save_config()
+	)
+	row.add_child(_grid_snap_button)
+
+
+func _update_move_snap_bar() -> void:
+	if not is_inside_tree():
+		return
+	_ensure_move_snap_bar()
+	if not is_instance_valid(_move_snap_bar):
+		return
+	update_config()
+	if _move_snap_bar.is_inside_tree():
+		_position_move_snap_bar()
+	_move_snap_bar.show()
+
+
+func _destroy_move_snap_bar() -> void:
+	_axis_snap_button = null
+	_grid_snap_button = null
+	if is_instance_valid(_move_snap_bar):
+		_move_snap_bar.queue_free()
+	_move_snap_bar = null
+
+
+func _position_move_snap_bar() -> void:
+	if (
+		not is_instance_valid(_move_snap_bar)
+		or not is_instance_valid(Global.control)
+		or not is_instance_valid(Global.main_viewport)
+	):
+		return
+	var viewport_to_screen := Global.main_viewport.get_global_transform_with_canvas()
+	var screen_to_root := Global.control.get_global_transform_with_canvas().affine_inverse()
+	var viewport_to_root := screen_to_root * viewport_to_screen
+	var top_left := viewport_to_root * Vector2.ZERO
+	var bottom_right := viewport_to_root * Global.main_viewport.size
+	var area := Rect2(top_left, bottom_right - top_left).abs()
+	var bar_size := _move_snap_bar.get_combined_minimum_size()
+	var pos := Vector2(
+		area.position.x + (area.size.x - bar_size.x) * 0.5, area.end.y - bar_size.y - 16.0
+	)
+	pos.x = clampf(
+		pos.x, area.position.x + 8.0, maxf(area.position.x + 8.0, area.end.x - bar_size.x - 8.0)
+	)
+	pos.y = clampf(
+		pos.y, area.position.y + 8.0, maxf(area.position.y + 8.0, area.end.y - bar_size.y - 8.0)
+	)
+	_move_snap_bar.position = pos

@@ -46,6 +46,12 @@ var empty := true:
 		else:
 			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
+var is_expand_slot := false:
+	set(value):
+		if is_expand_slot == value:
+			return
+		is_expand_slot = value
+		queue_redraw()
 var _show_pending_empty_highlight := false
 var _drag_active := false
 
@@ -111,6 +117,8 @@ func _draw() -> void:
 		_draw_dragging_outline()
 	if show_dragging_outline and not empty:
 		_draw_dragging_outline()
+	if is_expand_slot:
+		_draw_expand_plus()
 
 	if Global.show_pixel_indices:
 		_draw_color_index()
@@ -185,6 +193,19 @@ func _draw_dragging_outline() -> void:
 		_draw_drag_dash(Vector2(right, float(y)), Vector2(right, end_y))
 
 
+func _draw_expand_plus() -> void:
+	var center := size * 0.5
+	var arm := maxf(3.0, minf(size.x, size.y) * 0.24)
+	var h_from := center + Vector2(-arm, 0.0)
+	var h_to := center + Vector2(arm, 0.0)
+	var v_from := center + Vector2(0.0, -arm)
+	var v_to := center + Vector2(0.0, arm)
+	draw_line(h_from, h_to, Color(0.0, 0.0, 0.0, 0.55), 3.0)
+	draw_line(v_from, v_to, Color(0.0, 0.0, 0.0, 0.55), 3.0)
+	draw_line(h_from, h_to, Color(0.92, 0.94, 0.98, 0.9), 1.5)
+	draw_line(v_from, v_to, Color(0.92, 0.94, 0.98, 0.9), 1.5)
+
+
 func _draw_drag_dash(from: Vector2, to: Vector2) -> void:
 	# A dark underlay plus a white 1 px dash stays legible on both light and dark swatches.
 	draw_line(from, to, Color.BLACK, 2.0)
@@ -208,6 +229,8 @@ func show_selected_highlight(new_value: bool, mouse_button: int) -> void:
 
 
 func _get_drag_data(_position: Vector2) -> Variant:
+	if is_expand_slot:
+		return null
 	if (
 		DisplayServer.is_touchscreen_available()
 		and not (show_left_highlight or show_right_highlight)

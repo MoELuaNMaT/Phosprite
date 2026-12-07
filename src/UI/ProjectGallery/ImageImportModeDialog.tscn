@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://src/UI/ProjectGallery/ImageImportModeDialog.gd" id="1"]
 
 [node name="ImageImportModeDialog" type="PopupPanel"]
-size = Vector2i(360, 168)
+size = Vector2i(360, 212)
 script = ExtResource("1")
 
 [node name="Margin" type="MarginContainer" parent="."]
@@ -40,6 +40,15 @@ custom_minimum_size = Vector2(0, 44)
 focus_mode = 0
 mouse_default_cursor_shape = 2
 text = "作为参考图"
+
+[node name="ApplyAll" type="CheckBox" parent="Margin/Content"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+custom_minimum_size = Vector2(0, 36)
+focus_mode = 0
+mouse_default_cursor_shape = 2
+text = "对剩余图片应用相同模式"
 
 [connection signal="pressed" from="Margin/Content/Layer" to="." method="_on_layer_pressed"]
 [connection signal="pressed" from="Margin/Content/Reference" to="." method="_on_reference_pressed"]

@@ -14,6 +14,9 @@ const ProjectFactoryScript := preload("res://src/ProjectLibrary/ProjectFactory.g
 const COMPACT_VIEWPORT_WIDTH := 760
 const DEFAULT_DIALOG_SIZE := Vector2i(720, 310)
 const COMPACT_MIN_WIDTH := 320
+const LAST_SIZE_SECTION := "new_project"
+const LAST_WIDTH_KEY := "last_width"
+const LAST_HEIGHT_KEY := "last_height"
 
 var selected_size := ProjectFactoryScript.DEFAULT_SIZE
 var active_ratio := PresetRatio.SQUARE
@@ -53,6 +56,10 @@ func _ready() -> void:
 			line_edit.text_submitted.connect(_on_dimension_text_submitted)
 
 	_rebuild_preset_selector()
+	if is_instance_valid(custom_ratio):
+		# 保留场景节点以兼容既有布局结构，但在界面上隐藏永久禁用的 Custom 占位项。
+		custom_ratio.disabled = true
+		custom_ratio.visible = false
 	_apply_size(ProjectFactoryScript.DEFAULT_SIZE)
 
 
@@ -69,8 +76,43 @@ func _process(_delta: float) -> void:
 			_adjust_for_virtual_keyboard(vp_size)
 
 
+static func get_remembered_size() -> Vector2i:
+	if Global.config_cache == null:
+		return ProjectFactoryScript.DEFAULT_SIZE
+	if (
+		not Global.config_cache.has_section_key(LAST_SIZE_SECTION, LAST_WIDTH_KEY)
+		or not Global.config_cache.has_section_key(LAST_SIZE_SECTION, LAST_HEIGHT_KEY)
+	):
+		return ProjectFactoryScript.DEFAULT_SIZE
+	var saved_size := Vector2i(
+		int(Global.config_cache.get_value(LAST_SIZE_SECTION, LAST_WIDTH_KEY, 0)),
+		int(Global.config_cache.get_value(LAST_SIZE_SECTION, LAST_HEIGHT_KEY, 0))
+	)
+	if ProjectFactoryScript.is_canvas_size_supported(saved_size):
+		return saved_size
+	return ProjectFactoryScript.DEFAULT_SIZE
+
+
+static func remember_last_created_size(canvas_size: Vector2i) -> void:
+	if (
+		Global.config_cache == null
+		or not ProjectFactoryScript.is_canvas_size_supported(canvas_size)
+	):
+		return
+	Global.config_cache.set_value(LAST_SIZE_SECTION, LAST_WIDTH_KEY, canvas_size.x)
+	Global.config_cache.set_value(LAST_SIZE_SECTION, LAST_HEIGHT_KEY, canvas_size.y)
+
+
+static func clear_remembered_size() -> void:
+	if Global.config_cache == null:
+		return
+	for key in [LAST_WIDTH_KEY, LAST_HEIGHT_KEY]:
+		if Global.config_cache.has_section_key(LAST_SIZE_SECTION, key):
+			Global.config_cache.erase_section_key(LAST_SIZE_SECTION, key)
+
+
 func popup_for_new_project() -> void:
-	popup_with_size(ProjectFactoryScript.DEFAULT_SIZE)
+	popup_with_size(get_remembered_size())
 
 
 func popup_with_size(initial_size: Vector2i) -> void:

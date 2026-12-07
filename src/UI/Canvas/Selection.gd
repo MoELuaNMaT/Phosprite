@@ -6,6 +6,9 @@ signal transformation_canceled
 
 enum SelectionOperation { ADD, SUBTRACT, INTERSECT }
 const CLIPBOARD_FILE_PATH := "user://clipboard.txt"
+const ALGO_NEAREST := 0
+const ALGO_CLEANEDGE := 1
+const ALGO_OMNISCALE := 2
 
 # flags (additional properties of selection that can be toggled)
 static var flag_tilemode := false
@@ -18,6 +21,12 @@ var _marching_ants_time_elapsed := 0.0
 var _paste_target_cels: Array[BaseCel] = []
 var _selection_context_menu: PanelContainer
 var _selection_action_buttons: Array[Button] = []
+var _selection_extra_buttons: Array[Control] = []
+var _selection_transform_buttons: Array[Control] = []
+var _selection_more_button: MenuButton
+var _selection_more_popup: PopupMenu
+var _selection_algo_button: MenuButton
+var _selection_algo_popup: PopupMenu
 var _selection_confirm_button: Button
 var _selection_cancel_button: Button
 
@@ -783,6 +792,12 @@ func _create_selection_context_menu() -> void:
 		return
 	# Re-creating the overlay must not leave references to old, freed buttons.
 	_selection_action_buttons.clear()
+	_selection_extra_buttons.clear()
+	_selection_transform_buttons.clear()
+	_selection_more_button = null
+	_selection_more_popup = null
+	_selection_algo_button = null
+	_selection_algo_popup = null
 	_selection_confirm_button = null
 	_selection_cancel_button = null
 	_selection_context_menu = PanelContainer.new()
@@ -806,15 +821,76 @@ func _create_selection_context_menu() -> void:
 	_add_selection_menu_button(actions, "New Layer", Callable(self, "create_layer_from_selection"))
 	_add_selection_menu_button(actions, "Delete", Callable(self, "delete_selection_contents"))
 	_selection_action_buttons[4].tooltip_text = tr("Delete selected pixels")
+
+	var invert_btn := _add_selection_menu_button(actions, "Invert", Callable(self, "invert"), false)
+	_selection_extra_buttons.append(invert_btn)
+	var deselect_btn := _add_selection_menu_button(
+		actions, "Deselect", Callable(self, "clear_selection").bind(true), false
+	)
+	_selection_extra_buttons.append(deselect_btn)
+
+	_selection_more_button = MenuButton.new()
+	_selection_more_button.text = "⋯"
+	_selection_more_button.tooltip_text = tr("More selection actions")
+	_selection_more_button.flat = false
+	_selection_more_button.custom_minimum_size = Vector2(44, 44)
+	_selection_more_button.focus_mode = Control.FOCUS_NONE
+	_selection_more_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_selection_more_popup = _selection_more_button.get_popup()
+	_selection_more_popup.add_item(tr("Select All"), 0)
+	_selection_more_popup.add_item(tr("Reselect"), 1)
+	_selection_more_popup.add_separator()
+	_selection_more_popup.add_item(tr("Expand"), 2)
+	_selection_more_popup.add_item(tr("Shrink"), 3)
+	_selection_more_popup.add_item(tr("Border"), 4)
+	_selection_more_popup.add_item(tr("Center"), 5)
+	_selection_more_popup.id_pressed.connect(_on_selection_more_id_pressed)
+	actions.add_child(_selection_more_button)
+	_selection_extra_buttons.append(_selection_more_button)
+
+	var rot_left := _add_selection_menu_button(
+		actions, "↺90°", _quick_rotate_selection.bind(-PI * 0.5), false
+	)
+	rot_left.tooltip_text = tr("Rotate 90° counter-clockwise")
+	_selection_transform_buttons.append(rot_left)
+	var rot_right := _add_selection_menu_button(
+		actions, "↻90°", _quick_rotate_selection.bind(PI * 0.5), false
+	)
+	rot_right.tooltip_text = tr("Rotate 90° clockwise")
+	_selection_transform_buttons.append(rot_right)
+	var flip_h := _add_selection_menu_button(actions, "⇄", _quick_flip_selection.bind(true), false)
+	flip_h.tooltip_text = tr("Flip horizontally")
+	_selection_transform_buttons.append(flip_h)
+	var flip_v := _add_selection_menu_button(actions, "⇅", _quick_flip_selection.bind(false), false)
+	flip_v.tooltip_text = tr("Flip vertically")
+	_selection_transform_buttons.append(flip_v)
+
+	_selection_algo_button = MenuButton.new()
+	_selection_algo_button.text = tr("Nearest")
+	_selection_algo_button.tooltip_text = tr("Transformation algorithm")
+	_selection_algo_button.flat = false
+	_selection_algo_button.custom_minimum_size = Vector2(72, 44)
+	_selection_algo_button.focus_mode = Control.FOCUS_NONE
+	_selection_algo_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	_selection_algo_popup = _selection_algo_button.get_popup()
+	_selection_algo_popup.add_item(tr("Nearest neighbor"), ALGO_NEAREST)
+	_selection_algo_popup.add_item("cleanEdge", ALGO_CLEANEDGE)
+	_selection_algo_popup.add_item("OmniScale", ALGO_OMNISCALE)
+	_selection_algo_popup.id_pressed.connect(_on_selection_algorithm_selected)
+	actions.add_child(_selection_algo_button)
+	_selection_transform_buttons.append(_selection_algo_button)
+
 	_selection_confirm_button = _add_selection_menu_button(
-		actions, "Confirm", Callable(self, "transform_content_confirm")
+		actions, "Confirm", Callable(self, "transform_content_confirm"), false
 	)
 	_selection_cancel_button = _add_selection_menu_button(
-		actions, "Cancel", Callable(self, "transform_content_cancel")
+		actions, "Cancel", Callable(self, "transform_content_cancel"), false
 	)
 
 
-func _add_selection_menu_button(parent: HBoxContainer, title: String, action: Callable) -> Button:
+func _add_selection_menu_button(
+	parent: HBoxContainer, title: String, action: Callable, is_core_action := true
+) -> Button:
 	var button := Button.new()
 	button.text = tr(title)
 	button.tooltip_text = tr(title)
@@ -822,9 +898,74 @@ func _add_selection_menu_button(parent: HBoxContainer, title: String, action: Ca
 	button.mouse_filter = Control.MOUSE_FILTER_STOP
 	button.pressed.connect(action)
 	parent.add_child(button)
-	if title != "Confirm" and title != "Cancel":
+	if is_core_action and title != "Confirm" and title != "Cancel":
 		_selection_action_buttons.append(button)
 	return button
+
+
+func _on_selection_more_id_pressed(id: int) -> void:
+	match id:
+		0:
+			select_all()
+		1:
+			reselect()
+		2:
+			_trigger_modify_selection(0)
+		3:
+			_trigger_modify_selection(1)
+		4:
+			_trigger_modify_selection(2)
+		5:
+			_trigger_modify_selection(3)
+
+
+func _trigger_modify_selection(modify_id: int) -> void:
+	if is_instance_valid(Global.top_menu_container):
+		Global.top_menu_container.call(&"_selection_modify_submenu_id_pressed", modify_id)
+
+
+func _quick_rotate_selection(delta_angle: float) -> void:
+	if not is_instance_valid(transformation_handles) or Tools.is_placing_tiles():
+		return
+	if not transformation_handles.is_transforming():
+		transformation_handles.begin_transform()
+	var target_angle := transformation_handles.preview_transform.get_rotation() + delta_angle
+	transformation_handles.rotate_transform(target_angle)
+
+
+func _quick_flip_selection(horizontal: bool) -> void:
+	if not is_instance_valid(transformation_handles) or Tools.is_placing_tiles():
+		return
+	if not transformation_handles.is_transforming():
+		transformation_handles.begin_transform()
+	transformation_handles.flip_transform(horizontal)
+
+
+func _on_selection_algorithm_selected(algo_id: int) -> void:
+	if not is_instance_valid(transformation_handles):
+		return
+	transformation_handles.transformation_algorithm = algo_id
+	_sync_selection_algorithm_ui(algo_id)
+	for slot in Tools._slots.values():
+		var tool_node = slot.tool_node
+		if is_instance_valid(tool_node) and "algorithm_option_button" in tool_node:
+			var opt := tool_node.get("algorithm_option_button") as OptionButton
+			if is_instance_valid(opt):
+				var item_idx := opt.get_item_index(algo_id)
+				if item_idx >= 0:
+					opt.select(item_idx)
+
+
+func _sync_selection_algorithm_ui(algo_id: int) -> void:
+	if not is_instance_valid(_selection_algo_button):
+		return
+	match algo_id:
+		ALGO_CLEANEDGE:
+			_selection_algo_button.text = "cleanEdge"
+		ALGO_OMNISCALE:
+			_selection_algo_button.text = "OmniScale"
+		_:
+			_selection_algo_button.text = tr("Nearest")
 
 
 func _update_selection_context_menu() -> void:
@@ -861,6 +1002,22 @@ func _update_selection_context_menu() -> void:
 	_selection_action_buttons[4].disabled = (
 		not can_edit or transformation_handles.is_transforming()
 	)
+	for extra_ctrl in _selection_extra_buttons:
+		if is_instance_valid(extra_ctrl):
+			extra_ctrl.visible = not pending
+	if is_instance_valid(_selection_more_popup):
+		var can_reselect := (
+			not project.has_selection and not project.prev_selection_map.is_invisible()
+		)
+		_selection_more_popup.set_item_disabled(1, not can_reselect)
+	var placing_tiles := Tools.is_placing_tiles()
+	for transform_ctrl in _selection_transform_buttons:
+		if is_instance_valid(transform_ctrl):
+			transform_ctrl.visible = pending
+			if transform_ctrl is BaseButton:
+				(transform_ctrl as BaseButton).disabled = placing_tiles
+	if is_instance_valid(transformation_handles):
+		_sync_selection_algorithm_ui(transformation_handles.transformation_algorithm)
 	_selection_confirm_button.visible = pending
 	_selection_cancel_button.visible = pending
 
@@ -904,13 +1061,23 @@ func _update_selection_context_menu() -> void:
 
 ## Used by the iOS input adapter to leave selection-menu touches to GUI buttons.
 func is_selection_menu_point(screen_point: Vector2) -> bool:
+	var root_point := Vector2.INF
+	if is_instance_valid(Global.main_viewport):
+		root_point = Global.main_viewport.get_global_transform_with_canvas() * screen_point
+	for popup: PopupMenu in [_selection_more_popup, _selection_algo_popup]:
+		if is_instance_valid(popup) and popup.visible:
+			var popup_rect := Rect2(Vector2(popup.position), Vector2(popup.size))
+			if (
+				popup_rect.has_point(screen_point)
+				or (root_point != Vector2.INF and popup_rect.has_point(root_point))
+			):
+				return true
 	return (
 		is_instance_valid(_selection_context_menu)
 		and _selection_context_menu.visible
 		and _selection_context_menu.is_visible_in_tree()
-		and (_selection_context_menu.get_global_rect().has_point(
-			Global.main_viewport.get_global_transform_with_canvas() * screen_point
-		))
+		and root_point != Vector2.INF
+		and _selection_context_menu.get_global_rect().has_point(root_point)
 	)
 
 

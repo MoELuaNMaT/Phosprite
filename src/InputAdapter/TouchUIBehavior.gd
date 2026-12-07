@@ -12,6 +12,9 @@ extends Node
 const TOOLTIP_META := &"phosprite_touch_original_tooltip"
 const TOUCH_BIND_META := &"phosprite_touch_ui_bound"
 const TOUCH_POINTER_GRACE_MSEC := 500
+const LONG_PRESS_HINT_SECONDS := 0.45
+const LONG_PRESS_HINT_SLOP_PX := 14.0
+const HINT_CANVAS_LAYER := 110
 
 var enabled := false
 var _tree: SceneTree
@@ -20,6 +23,12 @@ var _touch_ui_mode := false
 var _active_touches: Dictionary = {}
 var _last_touch_event_msec := -1
 var _bind_visit_count := 0
+var _hint_generation := 0
+var _hint_touch_id := -1
+var _hint_origin := Vector2.ZERO
+var _hint_layer: CanvasLayer
+var _hint_panel: PanelContainer
+var _hint_label: Label
 
 
 func setup(scene_tree: SceneTree, ui_root: Node, force_enabled := false) -> bool:
@@ -65,12 +74,22 @@ func _input(event: InputEvent) -> void:
 		else:
 			_active_touches.erase(touch.index)
 		_enter_touch_ui_mode()
+		if touch.pressed and not touch_canceled and _active_touches.size() == 1:
+			_arm_long_press_hint(touch.index, touch.position)
+		else:
+			_cancel_long_press_hint()
 		call_deferred(&"_suppress_hovered_tooltip")
 		if not touch.pressed or touch_canceled:
 			call_deferred(&"_release_touch_button_focus")
 		return
 	if event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
 		_last_touch_event_msec = Time.get_ticks_msec()
+		if (
+			drag.index == _hint_touch_id
+			and drag.position.distance_to(_hint_origin) > LONG_PRESS_HINT_SLOP_PX
+		):
+			_cancel_long_press_hint()
 		return
 	if event is InputEventMouseMotion or event is InputEventMouseButton:
 		if should_restore_pointer_mode(
@@ -203,3 +222,116 @@ func _is_in_ui_scope(node: Node) -> bool:
 	if node == null or not is_instance_valid(_ui_root):
 		return false
 	return node == _ui_root or _ui_root.is_ancestor_of(node)
+
+
+static func get_touch_hint_for_control(control: Control) -> String:
+	var cursor: Control = control
+	while is_instance_valid(cursor):
+		if cursor.has_meta(TOOLTIP_META):
+			var preserved := str(cursor.get_meta(TOOLTIP_META, "")).strip_edges()
+			if not preserved.is_empty():
+				return preserved
+		var live_tip := cursor.tooltip_text.strip_edges()
+		if not live_tip.is_empty():
+			return live_tip
+		cursor = cursor.get_parent_control()
+	return ""
+
+
+func _arm_long_press_hint(touch_id: int, screen_pos: Vector2) -> void:
+	_cancel_long_press_hint()
+	var target := _find_hint_target_at(_ui_root, screen_pos)
+	if not is_instance_valid(target):
+		return
+	var hint_text := get_touch_hint_for_control(target)
+	if hint_text.is_empty():
+		return
+	_hint_touch_id = touch_id
+	_hint_origin = screen_pos
+	_hint_generation += 1
+	var generation := _hint_generation
+	if _tree == null:
+		return
+	var timer := _tree.create_timer(LONG_PRESS_HINT_SECONDS)
+	timer.timeout.connect(_on_long_press_hint_timeout.bind(touch_id, generation, hint_text))
+
+
+func _on_long_press_hint_timeout(touch_id: int, generation: int, hint_text: String) -> void:
+	if generation != _hint_generation or _hint_touch_id != touch_id:
+		return
+	if not _active_touches.has(touch_id):
+		return
+	_show_touch_hint_pill(hint_text, _hint_origin)
+
+
+func _cancel_long_press_hint() -> void:
+	_hint_touch_id = -1
+	_hint_generation += 1
+	if is_instance_valid(_hint_layer):
+		_hint_layer.visible = false
+
+
+func _find_hint_target_at(root: Node, screen_pos: Vector2) -> Control:
+	if not is_instance_valid(root):
+		return null
+	if root is SubViewport:
+		return null
+	if root is Control:
+		var ctrl := root as Control
+		if not ctrl.visible:
+			return null
+		if ctrl.get_global_rect().has_point(screen_pos):
+			var children := ctrl.get_children()
+			for idx in range(children.size() - 1, -1, -1):
+				var deeper := _find_hint_target_at(children[idx], screen_pos)
+				if is_instance_valid(deeper):
+					return deeper
+			if not get_touch_hint_for_control(ctrl).is_empty():
+				return ctrl
+		return null
+	var root_children := root.get_children()
+	for idx in range(root_children.size() - 1, -1, -1):
+		var found := _find_hint_target_at(root_children[idx], screen_pos)
+		if is_instance_valid(found):
+			return found
+	return null
+
+
+func _show_touch_hint_pill(text: String, anchor_pos: Vector2) -> void:
+	var viewport := get_viewport()
+	if not is_instance_valid(viewport):
+		return
+	if not is_instance_valid(_hint_layer):
+		_hint_layer = CanvasLayer.new()
+		_hint_layer.name = &"TouchLongPressHintLayer"
+		_hint_layer.layer = HINT_CANVAS_LAYER
+		_hint_layer.visible = false
+		add_child(_hint_layer)
+		_hint_panel = PanelContainer.new()
+		_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.10, 0.11, 0.15, 0.94)
+		style.border_color = Color(0.55, 0.78, 1.0, 0.85)
+		style.set_border_width_all(1)
+		style.set_corner_radius_all(8)
+		style.content_margin_left = 10.0
+		style.content_margin_right = 10.0
+		style.content_margin_top = 6.0
+		style.content_margin_bottom = 6.0
+		_hint_panel.add_theme_stylebox_override(&"panel", style)
+		_hint_layer.add_child(_hint_panel)
+		_hint_label = Label.new()
+		_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hint_label.add_theme_font_size_override(&"font_size", 12)
+		_hint_label.add_theme_color_override(&"font_color", Color.WHITE)
+		_hint_panel.add_child(_hint_label)
+	_hint_label.text = text
+	_hint_panel.size = Vector2.ZERO
+	var vp_size := viewport.get_visible_rect().size
+	var pill_size := _hint_panel.get_combined_minimum_size()
+	var x := clampf(anchor_pos.x - pill_size.x * 0.5, 8.0, maxf(8.0, vp_size.x - pill_size.x - 8.0))
+	var y := anchor_pos.y - pill_size.y - 32.0
+	if y < 8.0:
+		y = minf(anchor_pos.y + 32.0, maxf(8.0, vp_size.y - pill_size.y - 8.0))
+	_hint_panel.position = Vector2(x, y)
+	_hint_layer.visible = true

@@ -239,8 +239,17 @@ func test_p3_e_timestamp_name_and_collision_suffixes_are_stable() -> void:
 	var imported_colliding := Factory.allocate_project_target("Hero_Knight", TEST_ROOT, fixed_dt)
 	check_eq(
 		str(imported_colliding["name"]),
-		"未命名_2026-11-30_09-30-00",
-		"colliding import name (including case-insensitive match) must fall back to timestamped untitled",
+		"Hero_Knight_1",
+		"colliding named import must preserve original name with _1 incrementing suffix",
+	)
+	_touch(str(imported_colliding["path"]))
+	var imported_second_collision := Factory.allocate_project_target(
+		"Hero_Knight", TEST_ROOT, fixed_dt
+	)
+	check_eq(
+		str(imported_second_collision["name"]),
+		"Hero_Knight_2",
+		"subsequent named import collisions must increment to _2",
 	)
 	var placeholder_alloc := Factory.allocate_project_target("untitled", TEST_ROOT, fixed_dt)
 	check_eq(

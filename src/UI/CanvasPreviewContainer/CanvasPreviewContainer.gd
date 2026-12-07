@@ -3,6 +3,8 @@ extends PanelContainer
 const NAVIGATION := preload("res://src/InputAdapter/CanvasInputAdapter.gd")
 const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
 const PhospriteTokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
+const IOS_PREVIEW_DOUBLE_TAP_MSEC := 320
+const IOS_PREVIEW_DOUBLE_TAP_SLOP_PX := 28.0
 
 static var _preview_bg_styles: Dictionary = {}
 static var _arrow_up_icon: ImageTexture
@@ -27,6 +29,10 @@ var _last_drawer_height := 42.0
 var _last_adapted_project_id := -1
 var _pending_reconcile_token := 0
 var _last_preview_touch_msec := -1
+var _last_single_tap_msec := -1
+var _last_single_tap_pos := Vector2.ZERO
+var _single_tap_origin := Vector2.ZERO
+var _single_tap_dragged := false
 
 @onready
 var preview_viewport_container := $VBox/HBox/PreviewViewportContainer as SubViewportContainer
@@ -148,24 +154,54 @@ func _gui_input(event: InputEvent) -> void:
 	if not mb.double_click:
 		return
 	var checker: ColorRect = $VBox/HBox/PreviewViewportContainer/SubViewport/TransparentChecker
-	var mouse_pos := checker.get_local_mouse_position()
-	if (
-		mouse_pos.x >= 0
-		and mouse_pos.y >= 0
-		and mouse_pos.x <= checker.size.x
-		and mouse_pos.y <= checker.size.y
-	):
-		if canvas_preview.mode == canvas_preview.Mode.SPRITESHEET:
+	_focus_main_canvas_at_checker_pos(checker.get_local_mouse_position())
+
+
+func _focus_main_canvas_at_screen_position(screen_position: Vector2) -> bool:
+	if not is_instance_valid(preview_viewport_container) or not is_instance_valid(camera):
+		return false
+	if not preview_viewport_container.get_global_rect().has_point(screen_position):
+		return false
+	var local_in_container := _preview_local_position(screen_position)
+	var canvas_point := (
+		NAVIGATION
+		. screen_to_canvas_point(
+			local_in_container,
+			preview_viewport_container.size,
+			camera.zoom,
+			camera.offset,
+			camera.camera_angle,
+		)
+	)
+	return _focus_main_canvas_at_checker_pos(canvas_point)
+
+
+func _focus_main_canvas_at_checker_pos(checker_pos: Vector2) -> bool:
+	var checker: ColorRect = (
+		get_node_or_null(^"VBox/HBox/PreviewViewportContainer/SubViewport/TransparentChecker")
+		as ColorRect
+	)
+	if not is_instance_valid(checker) or not is_instance_valid(Global.camera):
+		return false
+	var pos := checker_pos
+	if pos.x >= 0.0 and pos.y >= 0.0 and pos.x <= checker.size.x and pos.y <= checker.size.y:
+		if (
+			is_instance_valid(canvas_preview)
+			and canvas_preview.mode == canvas_preview.Mode.SPRITESHEET
+		):
 			var sprite_sheet_idx = canvas_preview.frame_index
 			var x: int = sprite_sheet_idx % canvas_preview.h_frames
 			var y: int = sprite_sheet_idx / canvas_preview.v_frames
-			mouse_pos += Vector2(x, y) * checker.size
-		Global.camera.offset = mouse_pos
+			pos += Vector2(x, y) * checker.size
+		Global.camera.offset = pos
 		Global.camera.update_transparent_checker_offset()
+		return true
+	return false
 
 
 func _handle_preview_touch(event: InputEventScreenTouch) -> void:
 	if is_touch_canceled(event):
+		_last_single_tap_msec = -1
 		if not event.pressed and event.position == Vector2(-1, -1):
 			if _preview_touches.is_empty():
 				return
@@ -183,14 +219,45 @@ func _handle_preview_touch(event: InputEventScreenTouch) -> void:
 	if event.pressed:
 		if not preview_viewport_container.get_global_rect().has_point(event.position):
 			return
+		var now_msec := Time.get_ticks_msec()
+		if _preview_touches.is_empty():
+			var is_double := (
+				event.double_tap
+				or (
+					_last_single_tap_msec >= 0
+					and now_msec - _last_single_tap_msec <= IOS_PREVIEW_DOUBLE_TAP_MSEC
+					and (
+						event.position.distance_to(_last_single_tap_pos)
+						<= IOS_PREVIEW_DOUBLE_TAP_SLOP_PX
+					)
+				)
+			)
+			if is_double:
+				_last_single_tap_msec = -1
+				_single_tap_dragged = true
+				_focus_main_canvas_at_screen_position(event.position)
+			else:
+				_single_tap_origin = event.position
+				_single_tap_dragged = false
+		else:
+			_last_single_tap_msec = -1
+			_single_tap_dragged = true
 		_preview_touches[event.index] = _preview_local_position(event.position)
 		_try_begin_preview_navigation()
 	else:
 		if not _preview_touches.has(event.index):
 			return
+		var was_single := _preview_touches.size() == 1 and not _single_tap_dragged
 		_preview_touches.erase(event.index)
 		if event.index in _navigation_ids:
 			_rebase_preview_navigation()
+			was_single = false
+		if (
+			was_single
+			and event.position.distance_to(_single_tap_origin) <= IOS_PREVIEW_DOUBLE_TAP_SLOP_PX
+		):
+			_last_single_tap_msec = Time.get_ticks_msec()
+			_last_single_tap_pos = event.position
 	if get_viewport() != null:
 		get_viewport().set_input_as_handled()
 
@@ -198,6 +265,9 @@ func _handle_preview_touch(event: InputEventScreenTouch) -> void:
 func _handle_preview_drag(event: InputEventScreenDrag) -> void:
 	if not _preview_touches.has(event.index):
 		return
+	if event.position.distance_to(_single_tap_origin) > IOS_PREVIEW_DOUBLE_TAP_SLOP_PX:
+		_single_tap_dragged = true
+		_last_single_tap_msec = -1
 	_preview_touches[event.index] = _preview_local_position(event.position)
 	if _navigation_ids.size() < 2:
 		_try_begin_preview_navigation()

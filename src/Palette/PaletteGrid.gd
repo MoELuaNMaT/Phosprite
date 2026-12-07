@@ -167,6 +167,20 @@ func setup_swatches() -> void:
 		swatch.dragged_outside.connect(_on_palette_swatch_dragged_outside.bind(i))
 		add_child(swatch)
 		swatches.push_back(swatch)
+	if is_instance_valid(current_palette) and current_palette.is_full():
+		var expand_index := grid_size.x * grid_size.y
+		var expand_swatch := PaletteSwatch.new()
+		expand_swatch.index = expand_index
+		expand_swatch.color_index = expand_index
+		expand_swatch.empty = true
+		expand_swatch.is_expand_slot = true
+		expand_swatch.tooltip_text = tr("Expand palette and add current color")
+		expand_swatch.set_swatch_size(swatch_size)
+		if OS.get_name() == "iOS" and _ios_touch_ui_mode:
+			_set_ios_touch_mouse_filter(expand_swatch, true)
+		expand_swatch.pressed.connect(_on_palette_swatch_pressed.bind(expand_index))
+		add_child(expand_swatch)
+		swatches.push_back(expand_swatch)
 
 
 func init_swatch(swatch: PaletteSwatch) -> void:
@@ -410,7 +424,7 @@ func _handle_ios_palette_touch(event: InputEventScreenTouch) -> bool:
 			var target_index := _ios_palette_index_at(event.position)
 			if target_index >= 0 and target_index != palette_index:
 				swatch_dropped.emit(palette_index, target_index)
-			elif target_index < 0:
+			elif target_index < 0 and _is_ios_delete_zone_hit(event.position):
 				swatch_dragged_outside.emit(palette_index)
 			get_viewport().set_input_as_handled()
 			return true
@@ -644,6 +658,16 @@ func _ios_palette_toolbar_controls() -> Array[Control]:
 		if child is Control:
 			controls.append(child as Control)
 	return controls
+
+
+func _is_ios_delete_zone_hit(screen_position: Vector2) -> bool:
+	var panel := _ios_palette_panel()
+	if not is_instance_valid(panel):
+		return false
+	var feedback := panel.get_node_or_null(^"PaletteReorderTouchFeedback")
+	if is_instance_valid(feedback) and feedback.has_method(&"is_point_in_delete_zone"):
+		return bool(feedback.call(&"is_point_in_delete_zone", screen_position))
+	return false
 
 
 func _ios_palette_panel() -> PalettePanel:

@@ -254,8 +254,8 @@ func test_compact_tool_families_show_bottom_right_disclosure_triangle() -> void:
 	)
 	check_has(
 		src,
-		"FAMILY_DISCLOSURE_INDICATOR_SIZE := 8.0",
-		"the disclosure triangle must be large enough to remain visible on 24 px buttons"
+		"FAMILY_DISCLOSURE_INDICATOR_SIZE := 12.0",
+		"the disclosure triangle must be large enough (12px) to remain clearly visible on iPad buttons"
 	)
 	check_has(
 		src,

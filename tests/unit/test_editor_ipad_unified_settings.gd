@@ -91,7 +91,7 @@ func test_ipad_preferences_organize_categories_without_reparenting_settings() ->
 		)
 	check_has(source, '["Performance", "Reset"]', "Extensions tab is excluded on iPad")
 	check_has(source, "Themes.is_phosprite_theme_index(i)", "non-pixel legacy themes are hidden")
-	check_has(source, '["Tools", "Selection", "Shortcuts"]', "mouse cursor settings are excluded")
+	check_has(source, '["Tools", "Selection"]', "mouse cursor and desktop shortcuts are excluded")
 	check_has(source, "_hide_ipad_desktop_only_controls()", "desktop-only controls are filtered")
 	check_has(source, "pref.node_path", "original preference save paths remain stable")
 

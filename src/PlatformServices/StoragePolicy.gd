@@ -153,7 +153,8 @@ static func allocate_untitled_project_target(
 
 
 ## Preserves [param preferred_name] when non-empty, non-untitled, and non-colliding;
-## otherwise falls back to unified `"未命名_YYYY-MM-DD_HH-MM-SS"` allocation.
+## falls back to incrementing `_1 / _2` suffixes for colliding named imports, and
+## reserves timestamped `"未命名_YYYY-MM-DD_HH-MM-SS"` allocation for untitled placeholders.
 static func allocate_project_target(
 	preferred_name: String, directory := PROJECTS_DIRECTORY, date_time := {}
 ) -> Dictionary:
@@ -169,7 +170,16 @@ static func allocate_project_target(
 		var parsed_dt := parse_untitled_datetime(safe_name)
 		if not parsed_dt.is_empty():
 			return allocate_untitled_project_target(directory, parsed_dt)
-	return allocate_untitled_project_target(directory, date_time)
+	var suffix := 1
+	while true:
+		var candidate := "%s_%d" % [safe_name, suffix]
+		if not project_path_collides(directory, candidate):
+			return {
+				"name": candidate,
+				"path": directory.path_join(candidate + PROJECT_EXTENSION),
+			}
+		suffix += 1
+	return {}
 
 
 ## Returns the path a project without one should be saved to: its display name

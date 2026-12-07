@@ -52,7 +52,10 @@ func test_selection_toolbar_is_visible_above_canvas_and_hit_test_uses_viewport_c
 		selection.is_selection_menu_point(local_touch),
 		"iPad touch on menu maps from SubViewport to root GUI"
 	)
-	check_eq(menu.get_child(0).get_child_count(), 7, "five actions plus confirm and cancel")
+	check_true(
+		menu.get_child(0).get_child_count() >= 7,
+		"selection toolbar includes five core actions, extended tools and confirm/cancel"
+	)
 
 	menu.visible = original_menu_visible
 	selection.set_process(original_processing)
@@ -92,7 +95,10 @@ func test_selection_toolbar_can_be_recreated_after_late_editor_binding() -> void
 	if not is_instance_valid(menu):
 		return
 	check_eq(menu.get_parent(), Global.control, "recovered menu belongs to common root")
-	check_eq(menu.get_child(0).get_child_count(), 7, "all seven touch buttons are restored")
+	check_true(
+		menu.get_child(0).get_child_count() >= 7,
+		"all touch selection buttons are restored after late editor binding"
+	)
 	check_eq(
 		(selection.get("_selection_action_buttons") as Array).size(),
 		5,

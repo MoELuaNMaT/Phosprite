@@ -1,5 +1,7 @@
 extends ConfirmationDialog
 
+const ShareService := preload("res://src/PlatformServices/ShareService.gd")
+
 var selected_tileset: TileSetCustom
 var _tileset_rows := 1
 var _tileset_transpose := false
@@ -36,7 +38,27 @@ func _on_transpose_check_button_toggled(toggled_on: bool) -> void:
 
 
 func _on_confirmed() -> void:
+	if OS.get_name() == "iOS":
+		_share_tileset_on_ios()
+		return
 	export_tileset_file_dialog.popup_centered_clamped()
+
+
+func _share_tileset_on_ios() -> void:
+	if not is_instance_valid(selected_tileset):
+		return
+	var image := selected_tileset.create_image_atlas(_tileset_rows, _tileset_transpose)
+	if not is_instance_valid(image) or image.is_empty():
+		Global.popup_error(tr("图块集图像为空，无法导出。"))
+		return
+	var tmp_dir := OS.get_user_data_dir().path_join("tmp_exports")
+	DirAccess.make_dir_recursive_absolute(tmp_dir)
+	var temp_path := tmp_dir.path_join("tileset_%d.png" % int(Time.get_unix_time_from_system()))
+	var err := image.save_png(temp_path)
+	if err != OK:
+		Global.popup_error(tr("图块集临时文件生成失败。"))
+		return
+	ShareService.share_file(temp_path, tr("Export Tileset"))
 
 
 func _on_export_tileset_file_dialog_file_selected(path: String) -> void:

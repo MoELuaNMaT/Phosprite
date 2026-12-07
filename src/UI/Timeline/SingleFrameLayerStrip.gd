@@ -39,6 +39,8 @@ var _bound_project: Project
 var _displayed_frame := -1
 var _gesture_resolver := GESTURE_RESOLVER.new()
 var _cards_by_layer: Dictionary = {}
+var _brackets_by_layer: Dictionary = {}
+var _group_cards_by_layer: Dictionary = {}
 var _settings_layer: BaseLayer
 var _blend_menu_has_group := -1
 var _context_layer_index := -1
@@ -179,6 +181,8 @@ func refresh() -> void:
 		return
 	_finish_card_reorder()
 	_cards_by_layer.clear()
+	_brackets_by_layer.clear()
+	_group_cards_by_layer.clear()
 	for child in layer_row.get_children():
 		if child == add_layer_button:
 			continue
@@ -196,6 +200,16 @@ func refresh() -> void:
 	for visual_index in project.layers.size():
 		var layer_index := project.layers.size() - 1 - visual_index
 		if project.layers[layer_index] is GroupLayer:
+			var group := project.layers[layer_index] as GroupLayer
+			if _is_layer_hidden_by_collapsed_group(group):
+				continue
+			if not group.expanded or _count_non_group_descendants(group) == 0:
+				var folder_card := _create_group_folder_card(project, group)
+				layer_row.add_child(folder_card)
+				layer_row.move_child(folder_card, layer_row.get_child_count() - 2)
+				_group_cards_by_layer[layer_index] = folder_card
+			continue
+		if _is_layer_hidden_by_collapsed_group(project.layers[layer_index]):
 			continue
 		var card := LAYER_CARD_SCENE.instantiate() as SingleFrameLayerCard
 		layer_row.add_child(card)
@@ -224,6 +238,14 @@ func sync_selection() -> void:
 	for child in layer_row.get_children():
 		if child is SingleFrameLayerCard:
 			(child as SingleFrameLayerCard)._sync_selected()
+	for layer_idx in _brackets_by_layer.keys():
+		var bracket := _brackets_by_layer[layer_idx] as SingleFrameLayerGroupBracket
+		if is_instance_valid(bracket):
+			bracket.set_selected(_is_layer_selected(int(layer_idx)))
+	for layer_idx in _group_cards_by_layer.keys():
+		var folder_card := _group_cards_by_layer[layer_idx] as Control
+		if is_instance_valid(folder_card):
+			_apply_folder_card_style(folder_card, _is_layer_selected(int(layer_idx)))
 	_sync_layer_settings()
 	call_deferred("_ensure_current_layer_visible")
 
@@ -720,12 +742,12 @@ func _setup_context_menu() -> void:
 
 
 func _show_card_context_menu(layer_index: int, position: Vector2) -> void:
-	if not _is_valid_card_layer(layer_index):
+	if not _is_valid_context_layer(layer_index):
 		return
 	_context_layer_index = layer_index
 	# Preserve an existing multi-selection; otherwise target the card under the finger.
 	if not _is_layer_selected(layer_index):
-		_select_only_layer(layer_index)
+		_select_only_layer_or_group(layer_index)
 	elif _bound_project.current_layer != layer_index:
 		_bound_project.change_cel(-1, layer_index)
 	_sync_context_menu()
@@ -733,13 +755,14 @@ func _show_card_context_menu(layer_index: int, position: Vector2) -> void:
 
 
 func _sync_context_menu() -> void:
-	if not _is_valid_card_layer(_context_layer_index):
+	if not _is_valid_context_layer(_context_layer_index):
 		return
 	var project := _bound_project
 	var layer := project.layers[_context_layer_index]
+	var is_group := layer is GroupLayer
 	var clip_index := layer_context_menu.get_item_index(ContextAction.CLIPPING_MASK)
 	layer_context_menu.set_item_checked(clip_index, layer.clipping_mask)
-	layer_context_menu.set_item_disabled(clip_index, _context_layer_index == 0)
+	layer_context_menu.set_item_disabled(clip_index, is_group or _context_layer_index == 0)
 	var selection := _selected_layer_indices()
 	_set_context_disabled(
 		ContextAction.MOVE_LEFT, _is_move_left_disabled(project, _context_layer_index)
@@ -750,8 +773,14 @@ func _sync_context_menu() -> void:
 	_set_context_disabled(
 		ContextAction.DELETE_LAYER, not _can_delete_context_layers(project, _context_layer_index)
 	)
-	_set_context_disabled(ContextAction.CREATE_FOLDER, not _can_create_folder(selection))
-	_set_context_disabled(ContextAction.MERGE_SELECTED, not _can_merge_layers(selection))
+	_set_context_disabled(
+		ContextAction.CREATE_FOLDER, is_group or not _can_create_folder(selection)
+	)
+	_set_context_disabled(
+		ContextAction.MERGE_SELECTED, is_group or not _can_merge_layers(selection)
+	)
+	_set_context_disabled(ContextAction.DUPLICATE, is_group)
+	_set_context_disabled(ContextAction.MULTI_SELECT, is_group)
 	var timeline := Global.animation_timeline as AnimationTimeline
 	if not is_instance_valid(timeline):
 		return
@@ -763,7 +792,9 @@ func _sync_context_menu() -> void:
 	if is_instance_valid(timeline.move_down_layer):
 		_set_context_disabled(ContextAction.MOVE_RIGHT, timeline.move_down_layer.disabled)
 	if is_instance_valid(timeline.merge_down_layer):
-		_set_context_disabled(ContextAction.MERGE_RIGHT, timeline.merge_down_layer.disabled)
+		_set_context_disabled(
+			ContextAction.MERGE_RIGHT, is_group or timeline.merge_down_layer.disabled
+		)
 	if is_instance_valid(timeline.layer_fx):
 		_set_context_disabled(ContextAction.EFFECTS, timeline.layer_fx.disabled)
 
@@ -817,14 +848,14 @@ func _set_context_disabled(action: int, disabled: bool) -> void:
 
 
 func _on_context_action(action: int) -> void:
-	if not _is_valid_card_layer(_context_layer_index):
+	if not _is_valid_context_layer(_context_layer_index):
 		return
 	var timeline := Global.animation_timeline as AnimationTimeline
 	if not is_instance_valid(timeline):
 		return
 	var project := _bound_project
 	if not _is_layer_selected(_context_layer_index):
-		_select_only_layer(_context_layer_index)
+		_select_only_layer_or_group(_context_layer_index)
 	elif project.current_layer != _context_layer_index:
 		project.change_cel(-1, _context_layer_index)
 	timeline._toggle_layer_buttons()
@@ -915,6 +946,20 @@ func _on_resolved_single_tap(layer_index: int) -> void:
 	_select_only_layer(layer_index)
 
 
+func _select_only_layer_or_group(layer_index: int) -> void:
+	var project := _bound_project
+	if (
+		project == null
+		or project != Global.current_project
+		or not _is_valid_context_layer(layer_index)
+	):
+		return
+	Global.transform_content_confirmed.emit()
+	project.selected_cels.clear()
+	project.selected_cels.append([project.current_frame, layer_index])
+	project.change_cel(-1, layer_index)
+
+
 func _select_only_layer(layer_index: int) -> void:
 	var project := _bound_project
 	if (
@@ -968,6 +1013,19 @@ func _is_valid_card_layer(layer_index: int) -> bool:
 		and not _bound_project.layers[layer_index] is GroupLayer
 		and _cards_by_layer.has(layer_index)
 	)
+
+
+func _is_valid_context_layer(layer_index: int) -> bool:
+	if (
+		_bound_project == null
+		or _bound_project != Global.current_project
+		or layer_index < 0
+		or layer_index >= _bound_project.layers.size()
+	):
+		return false
+	if _bound_project.layers[layer_index] is GroupLayer:
+		return _brackets_by_layer.has(layer_index) or _group_cards_by_layer.has(layer_index)
+	return _cards_by_layer.has(layer_index)
 
 
 func _selected_layer_indices() -> PackedInt32Array:
@@ -1201,6 +1259,210 @@ func _sync_content_geometry() -> void:
 	group_bracket_lane.size = row_size
 
 
+func _is_layer_hidden_by_collapsed_group(layer: BaseLayer) -> bool:
+	var current_parent := layer.parent if is_instance_valid(layer) else null
+	while is_instance_valid(current_parent):
+		if current_parent is GroupLayer and not (current_parent as GroupLayer).expanded:
+			return true
+		current_parent = current_parent.parent
+	return false
+
+
+func _count_non_group_descendants(group: GroupLayer) -> int:
+	var count := 0
+	for child in group.get_children(true):
+		if not (child is GroupLayer):
+			count += 1
+	return count
+
+
+func _create_group_folder_card(project: Project, group: GroupLayer) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.name = &"GroupFolderCard"
+	card.custom_minimum_size = Vector2(104.0, 122.0)
+	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.modulate.a = 1.0 if group.visible else 0.55
+	var layer_index := group.index
+	var selected := (
+		project.current_layer == layer_index
+		or [project.current_frame, layer_index] in project.selected_cels
+	)
+	_apply_folder_card_style(card, selected)
+
+	var margin := MarginContainer.new()
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_theme_constant_override(&"margin_left", 6)
+	margin.add_theme_constant_override(&"margin_right", 6)
+	margin.add_theme_constant_override(&"margin_top", 6)
+	margin.add_theme_constant_override(&"margin_bottom", 6)
+	card.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_theme_constant_override(&"separation", 4)
+	margin.add_child(vbox)
+
+	var top_bar := HBoxContainer.new()
+	top_bar.mouse_filter = Control.MOUSE_FILTER_PASS
+	top_bar.add_theme_constant_override(&"separation", 4)
+	vbox.add_child(top_bar)
+
+	var toggle_btn := Button.new()
+	toggle_btn.name = &"FolderExpandButton"
+	toggle_btn.text = "▾" if group.expanded else "▸"
+	toggle_btn.tooltip_text = tr("Collapse folder") if group.expanded else tr("Expand folder")
+	toggle_btn.custom_minimum_size = Vector2(34.0, 28.0)
+	toggle_btn.focus_mode = Control.FOCUS_NONE
+	toggle_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	toggle_btn.pressed.connect(_on_group_toggle_expand_requested.bind(layer_index))
+	top_bar.add_child(toggle_btn)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_bar.add_child(spacer)
+
+	var menu_btn := Button.new()
+	menu_btn.name = &"FolderMenuButton"
+	menu_btn.text = "⋯"
+	menu_btn.tooltip_text = tr("Folder options")
+	menu_btn.custom_minimum_size = Vector2(34.0, 28.0)
+	menu_btn.focus_mode = Control.FOCUS_NONE
+	menu_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	menu_btn.pressed.connect(
+		func(): _show_card_context_menu(layer_index, menu_btn.get_global_rect().get_center())
+	)
+	top_bar.add_child(menu_btn)
+
+	var center_box := VBoxContainer.new()
+	center_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	center_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(center_box)
+
+	var q_folder := QIcons.compact_icon(&"layer_group")
+	if q_folder != null:
+		var icon_rect := TextureRect.new()
+		icon_rect.texture = q_folder
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+		icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon_rect.custom_minimum_size = Vector2(24.0, 24.0)
+		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		center_box.add_child(icon_rect)
+
+	var child_count := _count_non_group_descendants(group)
+	var count_label := Label.new()
+	count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	count_label.text = "%d" % child_count if child_count > 0 else tr("Empty")
+	count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center_box.add_child(count_label)
+
+	var name_label := Label.new()
+	name_label.name = &"FolderCardName"
+	name_label.text = group.name
+	name_label.clip_text = true
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(name_label)
+
+	var hold_timer := Timer.new()
+	hold_timer.name = &"FolderHoldTimer"
+	hold_timer.one_shot = true
+	hold_timer.wait_time = float(CONTEXT_HOLD_MSEC) / 1000.0
+	hold_timer.timeout.connect(
+		func():
+			card.set_meta(&"phosprite_folder_hold_fired", true)
+			var hold_pos: Vector2 = card.get_meta(
+				&"phosprite_folder_press_pos", card.get_global_rect().get_center()
+			)
+			_show_card_context_menu(layer_index, hold_pos)
+	)
+	card.add_child(hold_timer)
+	card.gui_input.connect(_on_group_card_gui_input.bind(card, hold_timer, layer_index))
+	return card
+
+
+func _apply_folder_card_style(card: Control, selected: bool) -> void:
+	if not is_instance_valid(card):
+		return
+	var style := StyleBoxFlat.new()
+	style.set_corner_radius_all(6)
+	style.set_border_width_all(2 if selected else 1)
+	if selected:
+		style.bg_color = Color(0.18, 0.30, 0.48, 0.95)
+		style.border_color = Color(0.55, 0.80, 1.0, 1.0)
+	else:
+		style.bg_color = Color(0.14, 0.16, 0.21, 0.92)
+		style.border_color = Color(1.0, 1.0, 1.0, 0.24)
+	card.add_theme_stylebox_override(&"panel", style)
+
+
+func _on_group_card_gui_input(
+	event: InputEvent, card: Control, hold_timer: Timer, layer_index: int
+) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			hold_timer.stop()
+			_show_card_context_menu(layer_index, get_global_mouse_position())
+			get_viewport().set_input_as_handled()
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				card.set_meta(&"phosprite_folder_hold_fired", false)
+				card.set_meta(&"phosprite_folder_press_pos", mb.global_position)
+				if mb.double_click:
+					hold_timer.stop()
+					_on_group_toggle_expand_requested(layer_index)
+				else:
+					hold_timer.start()
+			else:
+				hold_timer.stop()
+				if not bool(card.get_meta(&"phosprite_folder_hold_fired", false)):
+					_on_group_select_requested(layer_index)
+	elif event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
+			card.set_meta(&"phosprite_folder_hold_fired", false)
+			card.set_meta(&"phosprite_folder_press_pos", touch.position)
+			hold_timer.start()
+		else:
+			hold_timer.stop()
+			var start_pos: Vector2 = card.get_meta(&"phosprite_folder_press_pos", touch.position)
+			if (
+				not bool(card.get_meta(&"phosprite_folder_hold_fired", false))
+				and start_pos.distance_to(touch.position) <= 16.0
+			):
+				_on_group_select_requested(layer_index)
+
+
+func _on_group_select_requested(layer_index: int) -> void:
+	if not _is_valid_context_layer(layer_index):
+		return
+	if multiselect_mode:
+		set_multiselect_mode(false)
+	_select_only_layer_or_group(layer_index)
+	sync_selection()
+
+
+func _on_group_toggle_expand_requested(layer_index: int) -> void:
+	var project := _bound_project
+	if (
+		project == null
+		or project != Global.current_project
+		or layer_index < 0
+		or layer_index >= project.layers.size()
+	):
+		return
+	var group := project.layers[layer_index] as GroupLayer
+	if not is_instance_valid(group):
+		return
+	group.expanded = not group.expanded
+	refresh()
+	if is_instance_valid(Global.animation_timeline):
+		Global.animation_timeline.call_deferred("_update_layer_ui")
+
+
 func _rebuild_group_brackets() -> void:
 	var project := _bound_project
 	if project == null or not is_inside_tree() or not is_instance_valid(group_bracket_lane):
@@ -1209,28 +1471,39 @@ func _rebuild_group_brackets() -> void:
 	if project != _bound_project or not is_instance_valid(group_bracket_lane):
 		return
 	_clear_group_brackets()
+	_brackets_by_layer.clear()
 	_sync_content_geometry()
 	var has_brackets := false
 	for layer in project.layers:
 		if not layer is GroupLayer:
 			continue
-		var descendants := layer.get_children(true)
+		var group := layer as GroupLayer
+		if _is_layer_hidden_by_collapsed_group(group) or not group.expanded:
+			continue
+		var descendants := group.get_children(true)
 		var left := INF
 		var right := -INF
 		for descendant in descendants:
 			var card := _cards_by_layer.get(descendant.index) as Control
+			if not is_instance_valid(card):
+				card = _group_cards_by_layer.get(descendant.index) as Control
 			if not is_instance_valid(card):
 				continue
 			left = minf(left, card.position.x)
 			right = maxf(right, card.position.x + card.size.x)
 		if is_inf(left) or is_inf(right) or right <= left:
 			continue
-		var lane := layer.get_hierarchy_depth()
+		var lane := group.get_hierarchy_depth()
 		has_brackets = true
 		var bracket := GROUP_BRACKET_SCENE.instantiate() as SingleFrameLayerGroupBracket
 		group_bracket_lane.add_child(bracket)
-		bracket.setup(layer)
+		bracket.setup(group)
 		bracket.set_span(left, right - left, lane)
+		bracket.set_selected(_is_layer_selected(group.index))
+		bracket.select_requested.connect(_on_group_select_requested)
+		bracket.toggle_expand_requested.connect(_on_group_toggle_expand_requested)
+		bracket.context_requested.connect(_show_card_context_menu)
+		_brackets_by_layer[group.index] = bracket
 	group_bracket_lane.visible = has_brackets
 	group_bracket_lane.size = layer_content.size
 
@@ -1240,6 +1513,8 @@ func _ensure_current_layer_visible() -> void:
 	if project == null or not is_instance_valid(scroll_container):
 		return
 	var current_card := _cards_by_layer.get(project.current_layer) as Control
+	if not is_instance_valid(current_card):
+		current_card = _group_cards_by_layer.get(project.current_layer) as Control
 	if is_instance_valid(current_card):
 		scroll_container.ensure_control_visible(current_card)
 		return
@@ -1249,6 +1524,8 @@ func _ensure_current_layer_visible() -> void:
 	if current_layer is GroupLayer:
 		for child in current_layer.get_children(true):
 			var child_card := _cards_by_layer.get(child.index) as Control
+			if not is_instance_valid(child_card):
+				child_card = _group_cards_by_layer.get(child.index) as Control
 			if is_instance_valid(child_card):
 				scroll_container.ensure_control_visible(child_card)
 				return

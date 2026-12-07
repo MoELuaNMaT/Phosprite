@@ -117,47 +117,40 @@ func test_effects_large_checkbox_live_preview_confirm_cancel_and_wheel_dimming()
 
 	var effects_menu := top.effects_menu as PopupMenu
 	var outline_id: int = top.EFFECTS_AUTO_OUTLINE_ID
+	var outline_settings_id: int = top.EFFECTS_AUTO_OUTLINE_SETTINGS_ID
 	var item_idx := effects_menu.get_item_index(outline_id)
+	var settings_idx := effects_menu.get_item_index(outline_settings_id)
 	check_true(item_idx >= 0, "Auto Outline item is registered in Effects menu")
+	check_true(settings_idx >= 0, "Auto Outline Settings item is registered in Effects menu")
 	var chk_icon := effects_menu.get_theme_icon(&"checked")
 	check_true(
 		chk_icon != null and chk_icon.get_size().x >= 20.0,
 		"Effects menu uses enlarged touch-friendly checkbox icon (>= 20px)",
 	)
 
-	# 1. Tapping left enlarged checkbox toggles layer Auto Outline directly WITHOUT opening dialog.
-	var click_chk := InputEventMouseButton.new()
-	click_chk.button_index = MOUSE_BUTTON_LEFT
-	click_chk.pressed = true
-	click_chk.position = Vector2(14.0, 44.0)
-	top.call("_on_effects_items_gui_input", click_chk)
+	# 1. Tapping Auto Outline row toggles layer Auto Outline directly WITHOUT opening dialog.
 	top.effects_menu_id_pressed(outline_id)
 	await tree.process_frame
-	check_true(layer.auto_outline_enabled, "tapping enlarged checkbox turns layer Auto Outline ON")
+	check_true(layer.auto_outline_enabled, "tapping Auto Outline item turns layer Auto Outline ON")
 	check_true(
 		effects_menu.is_item_checked(item_idx),
 		"Effects menu checkbox updates immediately on standalone toggle",
 	)
 	check_true(
 		top.auto_outline_dialog.node == null or not top.auto_outline_dialog.node.visible,
-		"tapping enlarged checkbox does NOT open AutoOutlineDialog",
+		"tapping Auto Outline toggle item does NOT open AutoOutlineDialog",
 	)
 	project.undo_redo.undo()
 	check_true(not layer.auto_outline_enabled, "undo reverts standalone checkbox toggle to OFF")
 
-	# 2. Tapping Auto Outline label when OFF opens dialog WITHOUT dimming, defaults ON for preview,
+	# 2. Tapping Auto Outline Settings opens dialog WITHOUT dimming, defaults ON for preview,
 	#    and Canceling turns it back OFF and restores original parameters.
 	Global.control.modulate = Color.WHITE
-	var click_label := InputEventMouseButton.new()
-	click_label.button_index = MOUSE_BUTTON_LEFT
-	click_label.pressed = true
-	click_label.position = Vector2(96.0, 44.0)
-	top.call("_on_effects_items_gui_input", click_label)
-	top.effects_menu_id_pressed(outline_id)
+	top.effects_menu_id_pressed(outline_settings_id)
 	await tree.process_frame
 
 	var dlg := top.auto_outline_dialog.node as ConfirmationDialog
-	check_true(dlg != null and dlg.visible, "tapping label opens ConfirmationDialog")
+	check_true(dlg != null and dlg.visible, "tapping Settings entry opens ConfirmationDialog")
 	check_true(
 		Global.control.modulate.is_equal_approx(Color.WHITE),
 		"opening AutoOutlineDialog keeps workspace un-dimmed for accurate color preview",
@@ -182,7 +175,7 @@ func test_effects_large_checkbox_live_preview_confirm_cancel_and_wheel_dimming()
 		check_true(not layer.auto_outline_diagonals, "canceling restores prior neighbor mode")
 
 		# 3. Re-open and Confirm: saves ON + chosen settings via UndoRedo!
-		top.effects_menu_id_pressed(outline_id)
+		top.effects_menu_id_pressed(outline_settings_id)
 		await tree.process_frame
 		check_true(layer.auto_outline_enabled, "re-opening again previews ON immediately")
 		var chosen_color := Color(0.2, 0.8, 0.4, 1.0)

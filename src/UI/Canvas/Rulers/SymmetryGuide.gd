@@ -37,6 +37,17 @@ func _input(event: InputEvent) -> void:
 	if !visible:
 		return
 	super._input(event)
+	_sync_symmetry_point()
+
+
+func update_touch_drag(local_pos: Vector2) -> void:
+	super.update_touch_drag(local_pos)
+	_sync_symmetry_point()
+
+
+func _sync_symmetry_point() -> void:
+	if points.size() < 2 or not is_instance_valid(project):
+		return
 	if type == Types.HORIZONTAL:
 		project.y_symmetry_point = points[0].y * 2 - 1
 		set_point_position(0, Vector2(points[0].x, clampf(points[0].y, 0, project.size.y)))

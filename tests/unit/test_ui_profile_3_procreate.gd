@@ -286,10 +286,16 @@ func test_profile_3_tool_options_are_advanced_and_floating() -> void:
 		"left_tool_options.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED",
 		"compact Tool Options must never require horizontal scrolling",
 	)
+	var base_tool_source := FileAccess.get_file_as_string("res://src/Tools/BaseTool.gd")
 	check_has(
 		profile_source,
+		"tool_node.has_tool_options()",
+		"UI3 delegates option availability to formal BaseTool contract",
+	)
+	check_has(
+		base_tool_source,
 		"if control.visible:",
-		"UI 3 must only reserve configuration space for controls that are actually visible",
+		"BaseTool.has_tool_options only counts controls that are actually visible",
 	)
 	check_has(
 		content_scene,
@@ -361,18 +367,28 @@ func test_profile_3_toolbar_and_config_panel_contract() -> void:
 
 
 func test_profile_3_quick_controls_are_separate_from_full_options() -> void:
-	var source := FileAccess.get_file_as_string("res://src/UI/Workspace/WorkspaceUIProfile3.gd")
+	var source := (
+		FileAccess
+		. get_file_as_string("res://src/UI/Workspace/WorkspaceUIProfile3.gd")
+		. replace("\r\n", "\n")
+	)
+	var pencil_source := FileAccess.get_file_as_string("res://src/Tools/DesignTools/Pencil.gd")
 	for expected in [
 		"UIProfile3QuickControls",
-		'_add_quick_slider(tool, ^"Brush/BrushSize"',
+		"tool.get_ui3_quick_controls_spec()",
 		"_hide_advanced_panel()",
 		"surface.park_module(Builtins.UI3_TOOL_OPTIONS_ID)",
 	]:
 		check_has(source, expected, "UI3 exposes touch-first controls without losing tool state")
 	check_has(
+		pencil_source,
+		'"Brush/BrushSize"',
+		"Pencil declares its UI3 quick brush size slider formally",
+	)
+	check_has(
 		source,
-		"if not is_primary_tool(tool_name):",
-		"only Pencil and Eraser may display the left strip",
+		"if specs.is_empty():",
+		"only tools returning UI3 quick specs display the left strip",
 	)
 	check_true(
 		not source.contains("MoreToolOptions") and not source.contains("UIProfile3ToolSettings"),

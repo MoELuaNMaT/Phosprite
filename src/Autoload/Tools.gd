@@ -1248,3 +1248,15 @@ func _on_single_tool_mode_changed(mode: bool) -> void:
 		assign_tool(get_tool(MOUSE_BUTTON_LEFT).tool_node.name, MOUSE_BUTTON_RIGHT, true)
 	else:
 		update_tool_buttons()
+
+
+func is_active_tool_overlay_point(screen_point: Vector2) -> bool:
+	for slot in _slots.values():
+		var tool_node = slot.tool_node
+		if (
+			is_instance_valid(tool_node)
+			and tool_node.has_method(&"is_tool_overlay_point")
+			and bool(tool_node.call(&"is_tool_overlay_point", screen_point))
+		):
+			return true
+	return false

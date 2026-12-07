@@ -62,6 +62,10 @@ var _preview_gradient_texture := GradientTexture2D.new()
 @onready var mode_grid: GridContainer = $ModePopup/ModeMargin/ModeGrid
 
 
+func get_ui3_quick_controls_spec() -> Array[Dictionary]:
+	return [{&"kind": &"color_swatches"}]
+
+
 func _init() -> void:
 	if gradient_shader == null:
 		gradient_shader = ShaderLoader.generate_texture_blit_shader(gradient_shader_inc)
@@ -167,30 +171,37 @@ func _show_mode_choices(mode: String, trigger: Button) -> void:
 	var icons := _mode_icons(mode)
 	var names := _mode_names(mode)
 	var count := icons.size()
-	var columns_count := mini(4, count)
+	var columns_count := mini(2, count)
 	mode_grid.columns = columns_count
+	var choice_width := 126
+	var choice_height := 42
 	for index in count:
+		var display_text := tr(String(names[index]))
 		var choice := Button.new()
-		choice.custom_minimum_size = Vector2(48, 48)
-		choice.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		choice.custom_minimum_size = Vector2(choice_width, choice_height)
+		choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		choice.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		choice.icon = icons[index]
-		choice.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		choice.text = display_text
+		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		choice.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		choice.clip_text = true
+		choice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		choice.expand_icon = mode == "dither" and index > 0
 		choice.texture_filter = (
 			CanvasItem.TEXTURE_FILTER_NEAREST
 			if mode == "dither" and index > 0
 			else CanvasItem.TEXTURE_FILTER_PARENT_NODE
 		)
-		choice.tooltip_text = tr(String(names[index]))
+		choice.tooltip_text = display_text
 		choice.toggle_mode = true
 		choice.button_pressed = index == _mode_index(mode)
 		choice.pressed.connect(_on_mode_choice_selected.bind(mode, index))
 		mode_grid.add_child(choice)
-	var rows_count := ceili(float(count) / columns_count)
+	var rows_count := ceili(float(count) / maxi(columns_count, 1))
 	var requested_size := Vector2i(
-		columns_count * 48 + (columns_count - 1) * 6 + 16,
-		rows_count * 48 + (rows_count - 1) * 6 + 16
+		columns_count * choice_width + (columns_count - 1) * 6 + 20,
+		rows_count * choice_height + (rows_count - 1) * 6 + 20
 	)
 	var viewport_size := get_viewport().get_visible_rect().size
 	var popup_size := Vector2i(

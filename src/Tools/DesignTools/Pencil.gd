@@ -23,6 +23,14 @@ func _init() -> void:
 	_drawer.color_op = PencilOp.new()
 
 
+func get_ui3_quick_controls_spec() -> Array[Dictionary]:
+	return [
+		{&"kind": &"slider", &"path": ^"Brush/BrushSize", &"title": "Size", &"is_size": true},
+		{&"kind": &"color_swatches"},
+		{&"kind": &"slider", &"path": ^"Opacity", &"title": "Opacity", &"is_size": false},
+	]
+
+
 func _ready() -> void:
 	super._ready()
 	BaseTool.bind_option_popup_toggle($DitherSettingsButton, $DitherPopup)

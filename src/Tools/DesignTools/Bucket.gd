@@ -23,6 +23,19 @@ var _offset_y := 0
 var _sample_masks: Dictionary[Frame, Image] = {}
 
 
+func get_ui3_quick_controls_spec() -> Array[Dictionary]:
+	return [
+		{
+			&"kind": &"slider",
+			&"path": ^"ToleranceSlider",
+			&"title": "Tolerance",
+			&"is_size": false,
+			&"suffix": "",
+		},
+		{&"kind": &"color_swatches"},
+	]
+
+
 func _ready() -> void:
 	super._ready()
 	_fill_area_picker = MODE_PICKER.new(
@@ -100,7 +113,24 @@ func _on_PatternType_pressed() -> void:
 	var popup: Popup = Global.patterns_popup
 	if !popup.pattern_selected.is_connected(_on_Pattern_selected):
 		popup.pattern_selected.connect(_on_Pattern_selected.bind(), CONNECT_ONE_SHOT)
-	popup.popup_on_parent(Rect2i($FillPattern/Type.global_position, Vector2i(226, 72)))
+	var desired_size := Vector2i(226, 72)
+	var vp_size := get_viewport_rect().size
+	popup.popup_on_parent(
+		_clamp_popup_rect($FillPattern/Type.global_position, desired_size, vp_size)
+	)
+
+
+static func _clamp_popup_rect(
+	desired_pos: Vector2, popup_size: Vector2i, viewport_size: Vector2
+) -> Rect2i:
+	var margin := 8.0
+	var max_x := maxf(margin, viewport_size.x - float(popup_size.x) - margin)
+	var max_y := maxf(margin, viewport_size.y - float(popup_size.y) - margin)
+	var clamped_pos := Vector2i(
+		roundi(clampf(desired_pos.x, margin, max_x)),
+		roundi(clampf(desired_pos.y, margin, max_y)),
+	)
+	return Rect2i(clamped_pos, popup_size)
 
 
 func _on_Pattern_selected(pattern: Patterns.Pattern) -> void:

@@ -1,10 +1,12 @@
 class_name ProjectExportCoordinator
 extends Node
 
+signal batch_started(total: int)
 signal batch_progress(completed: int, total: int, path: String)
 signal batch_finished(exported: PackedStringArray, failed: PackedStringArray)
 
 const ShareService := preload("res://src/PlatformServices/ShareService.gd")
+const BATCH_STAGING_DIR := "user://.batch_export_staging"
 
 var export_dialog
 var busy := false
@@ -13,6 +15,9 @@ var _paths := PackedStringArray()
 var _batch_mode := false
 var _preview_project: Project
 var _preview_temporary := false
+var _collecting_batch_dir := ""
+var _collected_archive_entries: Array[Dictionary] = []
+var _collected_archive_names: Dictionary = {}
 
 
 func configure(dialog: ConfirmationDialog) -> void:
@@ -51,6 +56,9 @@ func run_batch(paths: PackedStringArray, profile: ExportProfile) -> Dictionary:
 	var exported := PackedStringArray()
 	var failed := PackedStringArray()
 	var completed := 0
+	var share_batch := ShareService.is_share_export_platform()
+	_begin_batch_collection(share_batch)
+
 	for path in paths:
 		var acquired := _acquire_project(path)
 		var project := acquired.get("project") as Project
@@ -75,9 +83,14 @@ func run_batch(paths: PackedStringArray, profile: ExportProfile) -> Dictionary:
 		completed += 1
 		batch_progress.emit(completed, paths.size(), path)
 
-		if ShareService.is_share_export_platform() and not success:
-			break
+	if share_batch and not exported.is_empty():
+		var shared_ok := await _finalize_share_batch_zip()
+		if not shared_ok:
+			for path in exported:
+				failed.append(path)
+			exported = PackedStringArray()
 
+	_end_batch_collection()
 	_restore_editor_export_ui()
 	return {"exported": exported, "failed": failed, "unprocessed": paths.slice(completed)}
 
@@ -90,6 +103,7 @@ func _on_gallery_profile_confirmed(profile: ExportProfile) -> void:
 	Global.dialog_open(false)
 	_release_preview()
 	export_dialog.clear_configured_project()
+	batch_started.emit(_paths.size())
 	var result := await run_batch(_paths, profile)
 	var exported: PackedStringArray = result.get("exported", PackedStringArray())
 	var failed: PackedStringArray = result.get("failed", PackedStringArray())
@@ -139,25 +153,28 @@ func _export_one(project: Project) -> bool:
 	Export.process_data(project)
 
 	var share_export := ShareService.is_share_export_platform()
+	var collecting := not _collecting_batch_dir.is_empty()
 	if share_export:
 		if not _supports_single_share_artifact(project):
-			Global.popup_error(
-				tr(
-					(
-						"Batch Share Export requires one output file per project. "
-						+ "Use an animated format or a spritesheet for multi-frame projects."
+			if not collecting:
+				Global.popup_error(
+					tr(
+						(
+							"Batch Share Export requires one output file per project. "
+							+ "Use an animated format or a spritesheet for multi-frame projects."
+						)
 					)
 				)
-			)
 			return false
 		var staging_error := ShareService.reset_staging_directory()
 		if staging_error != OK:
-			Global.popup_error(
-				(
-					tr("Could not prepare the Share Export folder. Error code %s (%s)")
-					% [staging_error, error_string(staging_error)]
+			if not collecting:
+				Global.popup_error(
+					(
+						tr("Could not prepare the Share Export folder. Error code %s (%s)")
+						% [staging_error, error_string(staging_error)]
+					)
 				)
-			)
 			return false
 		project.export_directory_path = ShareService.STAGING_DIRECTORY
 
@@ -173,11 +190,99 @@ func _export_one(project: Project) -> bool:
 	var extension := Export.file_format_string(project.file_format, true)
 	var artifacts := ShareService.find_staged_files(extension)
 	if artifacts.size() != 1 or not _is_non_empty_file(artifacts[0]):
-		Global.popup_error(
-			tr("Share Export expected one finished file, but found %d.") % artifacts.size()
-		)
+		if not collecting:
+			Global.popup_error(
+				tr("Share Export expected one finished file, but found %d.") % artifacts.size()
+			)
 		return false
+	if collecting:
+		return _collect_batch_artifact(artifacts[0])
 	return await ShareService.share_file_and_wait(artifacts[0], tr("Phosprite Export"))
+
+
+static func unique_archive_name(desired_name: String, used: Dictionary) -> String:
+	var candidate := desired_name
+	var base := desired_name.get_basename()
+	var ext := desired_name.get_extension()
+	var suffix := 2
+	while used.has(candidate.to_lower()):
+		candidate = (
+			"%s_%d.%s" % [base, suffix, ext] if not ext.is_empty() else "%s_%d" % [base, suffix]
+		)
+		suffix += 1
+	used[candidate.to_lower()] = true
+	return candidate
+
+
+static func pack_files_to_zip(entries: Array[Dictionary], zip_path: String) -> Error:
+	if entries.is_empty():
+		return ERR_INVALID_PARAMETER
+	var dir_err := DirAccess.make_dir_recursive_absolute(zip_path.get_base_dir())
+	if dir_err != OK:
+		return dir_err
+	var packer := ZIPPacker.new()
+	var open_err := packer.open(zip_path)
+	if open_err != OK:
+		return open_err
+	for entry in entries:
+		var archive_name := str(entry.get("archive_name", ""))
+		var source_path := str(entry.get("source_path", ""))
+		if archive_name.is_empty() or not FileAccess.file_exists(source_path):
+			packer.close()
+			return ERR_FILE_NOT_FOUND
+		var bytes := FileAccess.get_file_as_bytes(source_path)
+		if packer.start_file(archive_name) != OK:
+			packer.close()
+			return ERR_CANT_CREATE
+		if packer.write_file(bytes) != OK or packer.close_file() != OK:
+			packer.close()
+			return ERR_FILE_CANT_WRITE
+	return packer.close()
+
+
+func _begin_batch_collection(enabled: bool) -> void:
+	_end_batch_collection()
+	if not enabled:
+		return
+	_collecting_batch_dir = BATCH_STAGING_DIR
+	ShareService._clear_directory(_collecting_batch_dir)
+	DirAccess.make_dir_recursive_absolute(_collecting_batch_dir)
+
+
+func _end_batch_collection() -> void:
+	if (
+		not _collecting_batch_dir.is_empty()
+		and DirAccess.dir_exists_absolute(_collecting_batch_dir)
+	):
+		ShareService._clear_directory(_collecting_batch_dir)
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(_collecting_batch_dir))
+	_collecting_batch_dir = ""
+	_collected_archive_entries.clear()
+	_collected_archive_names.clear()
+
+
+func _collect_batch_artifact(source_path: String) -> bool:
+	var archive_name := unique_archive_name(source_path.get_file(), _collected_archive_names)
+	var dest_path := _collecting_batch_dir.path_join(archive_name)
+	if DirAccess.copy_absolute(source_path, dest_path) != OK:
+		return false
+	_collected_archive_entries.append({"archive_name": archive_name, "source_path": dest_path})
+	return true
+
+
+func _finalize_share_batch_zip() -> bool:
+	if _collected_archive_entries.is_empty():
+		return false
+	var staging_err := ShareService.reset_staging_directory()
+	if staging_err != OK:
+		return false
+	var zip_name := "Phosprite_Export_%d.zip" % int(Time.get_unix_time_from_system())
+	var zip_path := ShareService.STAGING_DIRECTORY.path_join(zip_name)
+	if pack_files_to_zip(_collected_archive_entries, zip_path) != OK:
+		return false
+	if not _is_non_empty_file(zip_path):
+		return false
+	return await ShareService.share_file_and_wait(zip_path, tr("Phosprite Export"))
 
 
 func _supports_single_share_artifact(project: Project) -> bool:

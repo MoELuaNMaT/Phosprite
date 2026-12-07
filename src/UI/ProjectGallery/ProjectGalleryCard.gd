@@ -4,6 +4,7 @@ extends PanelContainer
 signal pointer_down(path: String, position: Vector2, timestamp_msec: int)
 signal pointer_up(path: String, position: Vector2, timestamp_msec: int)
 signal pointer_cancel(path: String)
+signal menu_requested(path: String, global_position: Vector2)
 
 const Entry := preload("res://src/ProjectLibrary/ProjectLibraryEntry.gd")
 const Tokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
@@ -14,12 +15,17 @@ const SYNTHETIC_MOUSE_SUPPRESSION_DISTANCE := 32.0
 const STATUS_NORMAL_COLOR := Color(0.721569, 0.733333, 0.756863, 1.0)
 const STATUS_ERROR_COLOR := Color(1.0, 0.45, 0.42, 1.0)
 
+static var _checker_textures: Dictionary = {}
+
 var entry: ProjectLibraryEntry
 var thumbnail_loaded := false
 var thumbnail_signature := ""
 var selected := false
 var multiselect_active := false
 var interaction_enabled := true
+var menu_button: Button
+var recovery_badge: PanelContainer
+var recovery_badge_label: Label
 var _pointer_active := false
 var _active_touch_index := -1
 var _pointer_origin := Vector2.ZERO
@@ -35,6 +41,7 @@ var _legacy_colors: Dictionary = {}
 var _legacy_thumbnail_filter := CanvasItem.TEXTURE_FILTER_PARENT_NODE
 var _empty_style := StyleBoxEmpty.new()
 var _tight_label_style := StyleBoxEmpty.new()
+var _thumbnail_checker: TextureRect
 
 @onready var visual_root := %VisualRoot as Control
 @onready var content_box := $VisualRoot/Content as VBoxContainer
@@ -51,6 +58,7 @@ var _tight_label_style := StyleBoxEmpty.new()
 @onready var selection_check := %SelectionCheck as Label
 @onready var selection_badge := %SelectionBadge as PanelContainer
 @onready var selection_badge_mark := %SelectionBadgeMark as Label
+@onready var badge_layer := $VisualRoot/Content/ThumbnailFrame/BadgeLayer as Control
 
 
 func _ready() -> void:
@@ -70,6 +78,9 @@ func _ready() -> void:
 		"modified": modified_label.get_theme_color(&"font_color"),
 		"title_check": selection_check.get_theme_color(&"font_color"),
 	}
+	_ensure_thumbnail_checker()
+	_ensure_card_overlays()
+	_sync_card_overlays()
 
 
 func set_display_title(value: String) -> void:
@@ -130,14 +141,21 @@ func apply_stage2_theme(mode: StringName) -> void:
 
 		# Only the thumbnail image is pixel-filtered. UI text remains antialiased.
 		thumbnail_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		title_label.add_theme_font_size_override(&"font_size", 14)
-		size_label.add_theme_font_size_override(&"font_size", 12)
-		modified_label.add_theme_font_size_override(&"font_size", 11)
+		title_label.add_theme_font_size_override(
+			&"font_size", Tokens.scaled_font_size(14, Global.font_size)
+		)
+		size_label.add_theme_font_size_override(
+			&"font_size", Tokens.scaled_font_size(12, Global.font_size)
+		)
+		modified_label.add_theme_font_size_override(
+			&"font_size", Tokens.scaled_font_size(11, Global.font_size)
+		)
 		for label in [title_label, size_label, modified_label]:
 			label.add_theme_stylebox_override(&"normal", _tight_label_style)
 		title_strip.add_theme_stylebox_override(&"panel", _empty_style)
 		selection_check.visible = false
 	_applied_selection_state.clear()
+	_sync_thumbnail_checker()
 	_sync_stage2_selection()
 
 
@@ -171,6 +189,7 @@ func _sync_stage2_selection() -> void:
 	if _pixel_mode == Tokens.LEGACY:
 		selection_check.visible = selected
 		selection_badge.visible = false
+		_sync_card_overlays()
 		_record_selection_style_state()
 		return
 
@@ -235,14 +254,105 @@ func _sync_stage2_selection() -> void:
 		selection_badge_mark.add_theme_color_override(
 			&"font_color", Tokens.color(_pixel_mode, &"text_on_accent")
 		)
+	_sync_card_overlays()
 	_record_selection_style_state()
+
+
+func _ensure_card_overlays() -> void:
+	if not is_instance_valid(badge_layer):
+		return
+	if not is_instance_valid(menu_button):
+		menu_button = Button.new()
+		menu_button.name = &"CardMenuButton"
+		menu_button.text = "⋯"
+		menu_button.tooltip_text = tr("更多操作")
+		menu_button.focus_mode = Control.FOCUS_NONE
+		menu_button.mouse_filter = Control.MOUSE_FILTER_STOP
+		menu_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		menu_button.custom_minimum_size = Vector2(36.0, 36.0)
+		menu_button.anchor_left = 1.0
+		menu_button.anchor_right = 1.0
+		menu_button.offset_left = -40.0
+		menu_button.offset_top = 4.0
+		menu_button.offset_right = -4.0
+		menu_button.offset_bottom = 40.0
+		menu_button.add_theme_font_size_override(&"font_size", 16)
+		menu_button.add_theme_color_override(&"font_color", Color(0.95, 0.96, 0.98, 1.0))
+		var normal_style := StyleBoxFlat.new()
+		normal_style.bg_color = Color(0.08, 0.09, 0.12, 0.82)
+		normal_style.border_color = Color(1.0, 1.0, 1.0, 0.22)
+		normal_style.set_border_width_all(1)
+		normal_style.set_corner_radius_all(8)
+		var hover_style := normal_style.duplicate() as StyleBoxFlat
+		hover_style.bg_color = Color(0.16, 0.18, 0.24, 0.92)
+		var pressed_style := normal_style.duplicate() as StyleBoxFlat
+		pressed_style.bg_color = Color(0.22, 0.26, 0.34, 0.96)
+		menu_button.add_theme_stylebox_override(&"normal", normal_style)
+		menu_button.add_theme_stylebox_override(&"hover", hover_style)
+		menu_button.add_theme_stylebox_override(&"pressed", pressed_style)
+		menu_button.pressed.connect(_on_menu_button_pressed)
+		badge_layer.add_child(menu_button)
+	if not is_instance_valid(recovery_badge):
+		recovery_badge = PanelContainer.new()
+		recovery_badge.name = &"RecoveryBadge"
+		recovery_badge.visible = false
+		recovery_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		recovery_badge.anchor_left = 0.0
+		recovery_badge.anchor_top = 0.0
+		recovery_badge.offset_left = 4.0
+		recovery_badge.offset_top = 4.0
+		var badge_style := StyleBoxFlat.new()
+		badge_style.bg_color = Color(0.84, 0.46, 0.08, 0.94)
+		badge_style.border_color = Color(1.0, 0.82, 0.45, 0.9)
+		badge_style.set_border_width_all(1)
+		badge_style.set_corner_radius_all(5)
+		badge_style.content_margin_left = 6.0
+		badge_style.content_margin_right = 6.0
+		badge_style.content_margin_top = 2.0
+		badge_style.content_margin_bottom = 2.0
+		recovery_badge.add_theme_stylebox_override(&"panel", badge_style)
+		recovery_badge_label = Label.new()
+		recovery_badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		recovery_badge_label.text = tr("可恢复")
+		recovery_badge_label.add_theme_font_size_override(&"font_size", 11)
+		recovery_badge_label.add_theme_color_override(&"font_color", Color.WHITE)
+		recovery_badge.add_child(recovery_badge_label)
+		badge_layer.add_child(recovery_badge)
+
+
+func _sync_card_overlays() -> void:
+	if is_instance_valid(menu_button):
+		menu_button.visible = entry != null and not multiselect_active and not selected
+		menu_button.disabled = not interaction_enabled
+		menu_button.tooltip_text = tr("更多操作")
+		menu_button.add_theme_font_size_override(
+			&"font_size", Tokens.scaled_font_size(16, Global.font_size)
+		)
+	if is_instance_valid(recovery_badge):
+		recovery_badge.visible = entry != null and entry.has_pending_recovery
+	if is_instance_valid(recovery_badge_label):
+		recovery_badge_label.text = tr("可恢复")
+		recovery_badge_label.add_theme_font_size_override(
+			&"font_size", Tokens.scaled_font_size(11, Global.font_size)
+		)
+
+
+func _on_menu_button_pressed() -> void:
+	if not interaction_enabled or entry == null or multiselect_active:
+		return
+	clear_transient_press_state()
+	var center := menu_button.get_global_rect().get_center()
+	menu_requested.emit(entry.path, center)
 
 
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_TRANSLATION_CHANGED:
 		return
 	_cached_modified_unix = -999
-	if not is_node_ready() or entry == null:
+	if not is_node_ready():
+		return
+	_sync_card_overlays()
+	if entry == null:
 		return
 	if entry.health_state == Entry.HealthState.CORRUPTED:
 		_set_thumbnail_status(tr("Corrupted"), true)
@@ -260,6 +370,7 @@ func bind(project_entry: ProjectLibraryEntry) -> void:
 	thumbnail_loaded = false
 	thumbnail_rect.texture = null
 	set_selected(false)
+	_sync_card_overlays()
 	if entry.health_state == Entry.HealthState.CORRUPTED:
 		_set_thumbnail_status(tr("Corrupted"), true)
 		size_label.text = tr("Unreadable project")
@@ -278,6 +389,7 @@ func rebind_preserving_thumbnail(
 	project_entry: ProjectLibraryEntry, next_signature: String
 ) -> bool:
 	entry = project_entry
+	_sync_card_overlays()
 	var next_modified := _format_modified_time(entry.modified_time)
 	if modified_label.text != next_modified:
 		modified_label.text = next_modified
@@ -328,12 +440,57 @@ func set_thumbnail(image: Image) -> void:
 		thumbnail_rect.texture = null
 		if entry != null:
 			entry.thumbnail = null
+		_sync_thumbnail_checker()
 		_set_thumbnail_status(tr("Preview unavailable"), true)
 		return
 	thumbnail_rect.texture = ImageTexture.create_from_image(image)
 	if entry != null:
 		entry.thumbnail = null
 	thumbnail_status.visible = false
+	_sync_thumbnail_checker()
+
+
+static func _get_checker_texture(mode: StringName) -> Texture2D:
+	if _checker_textures.has(mode):
+		return _checker_textures[mode] as Texture2D
+	var c1 := (
+		Color(0.92, 0.90, 0.86, 0.55) if mode == Tokens.SUNNY else Color(0.20, 0.20, 0.21, 0.55)
+	)
+	var c2 := (
+		Color(0.84, 0.81, 0.76, 0.55) if mode == Tokens.SUNNY else Color(0.26, 0.26, 0.28, 0.55)
+	)
+	var img := Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
+	for y in range(16):
+		for x in range(16):
+			var even := ((x >> 3) + (y >> 3)) % 2 == 0
+			img.set_pixel(x, y, c1 if even else c2)
+	var tex := ImageTexture.create_from_image(img)
+	_checker_textures[mode] = tex
+	return tex
+
+
+func _ensure_thumbnail_checker() -> void:
+	if is_instance_valid(_thumbnail_checker) or not is_instance_valid(thumbnail_frame):
+		return
+	_thumbnail_checker = TextureRect.new()
+	_thumbnail_checker.name = &"ThumbnailChecker"
+	_thumbnail_checker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_thumbnail_checker.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_thumbnail_checker.stretch_mode = TextureRect.STRETCH_TILE
+	_thumbnail_checker.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_thumbnail_checker.visible = false
+	thumbnail_frame.add_child(_thumbnail_checker)
+	thumbnail_frame.move_child(_thumbnail_checker, 0)
+
+
+func _sync_thumbnail_checker() -> void:
+	_ensure_thumbnail_checker()
+	if not is_instance_valid(_thumbnail_checker):
+		return
+	_thumbnail_checker.texture = _get_checker_texture(_pixel_mode)
+	_thumbnail_checker.visible = (
+		is_instance_valid(thumbnail_rect) and thumbnail_rect.texture != null
+	)
 
 
 func set_interaction_enabled(value: bool) -> void:
@@ -341,6 +498,7 @@ func set_interaction_enabled(value: bool) -> void:
 	if not value:
 		_pointer_active = false
 		_active_touch_index = -1
+	_sync_card_overlays()
 
 
 func prepare_reflow(old_rect: Rect2) -> void:
@@ -460,6 +618,12 @@ func _remember_touch(local_position: Vector2) -> void:
 
 
 func _begin_pointer(local_position: Vector2) -> void:
+	if (
+		is_instance_valid(menu_button)
+		and menu_button.visible
+		and menu_button.get_global_rect().has_point(_to_global_position(local_position))
+	):
+		return
 	_pointer_active = true
 	_pointer_origin = local_position
 	pointer_down.emit(entry.path, _to_global_position(local_position), Time.get_ticks_msec())

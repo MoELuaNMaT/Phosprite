@@ -4,6 +4,8 @@ extends Line2D
 enum Types { HORIZONTAL, VERTICAL, XY, X_MINUS_Y }
 
 const INPUT_WIDTH := 4.0
+const TOUCH_HANDLE_RADIUS_PX := 24.0
+const HANDLE_VISUAL_RADIUS_PX := 8.5
 
 var font := Themes.get_font()
 var has_focus := true
@@ -15,6 +17,11 @@ var text_server := TextServerManager.get_primary_interface()
 
 func _ready() -> void:
 	Global.project_switched.connect(_project_switched)
+	if (
+		is_instance_valid(Global.camera)
+		and not Global.camera.zoom_changed.is_connected(queue_redraw)
+	):
+		Global.camera.zoom_changed.connect(queue_redraw)
 	width = 2.0 / get_viewport().canvas_transform.get_scale().x
 	default_color = Global.guide_color
 	project.guides.append(self)
@@ -53,39 +60,96 @@ func _input(event: InputEvent) -> void:
 			queue_redraw()
 	if has_focus:
 		if Input.is_action_pressed(&"left_mouse"):
-			if type == Types.HORIZONTAL:
-				var yy := snappedf(mouse_pos.y, 0.5)
-				set_point_position(0, Vector2(points[0].x, yy))
-				set_point_position(1, Vector2(points[1].x, yy))
-			elif type == Types.VERTICAL:
-				var xx := snappedf(mouse_pos.x, 0.5)
-				set_point_position(0, Vector2(xx, points[0].y))
-				set_point_position(1, Vector2(xx, points[1].y))
-			elif type == Types.XY or type == Types.X_MINUS_Y:
-				var normal := Tools.X_MINUS_Y_LINE
-				if type == Types.X_MINUS_Y:
-					normal = Tools.XY_LINE
-				var c := normal.dot(mouse_pos)
-				c = snappedf(c, 0.5)
-
-				var dir := (normal * Vector2(1, -1)).normalized()
-				var half_len := (points[1] - points[0]).length() / 2.0
-				var center := normal * c
-
-				set_point_position(0, center - dir * half_len)
-				set_point_position(1, center + dir * half_len)
-			modulate.a = 0.5 if _outside_canvas() else 1.0
+			_apply_position_for_point(mouse_pos)
 		elif Input.is_action_just_released(&"left_mouse"):
-			Global.can_draw = true
-			has_focus = false
-			if _outside_canvas():
-				project.guides.erase(self)
-				queue_free()
-			else:
-				queue_redraw()
+			end_touch_drag()
+
+
+static func compute_handle_position(
+	guide_type: Types, p0: Vector2, p1: Vector2, project_size: Vector2i, zoom_x: float
+) -> Vector2:
+	var inv_zoom := 1.0 / maxf(absf(zoom_x), 0.0001)
+	var margin := 14.0 * inv_zoom
+	match guide_type:
+		Types.HORIZONTAL:
+			return Vector2(-margin, p0.y)
+		Types.VERTICAL:
+			return Vector2(p0.x, -margin)
+		_:
+			var raw_dir := p1 - p0
+			var dir := (
+				raw_dir.normalized()
+				if raw_dir.length_squared() > 0.0
+				else Vector2(1.0, 1.0).normalized()
+			)
+			var up_dir := -dir if (-dir).y <= 0.0 else dir
+			var center := Vector2(project_size) * 0.5
+			var mid := (p0 + p1) * 0.5
+			var proj := mid + dir * (center - mid).dot(dir)
+			var handle_dist := minf(float(project_size.x), float(project_size.y)) * 0.5 + margin
+			return proj + up_dir * handle_dist
+
+
+func get_drag_handle_position() -> Vector2:
+	if points.size() < 2 or not is_instance_valid(project):
+		return Vector2.ZERO
+	var zoom_x := Global.camera.zoom.x if is_instance_valid(Global.camera) else 1.0
+	return compute_handle_position(type, points[0], points[1], project.size, zoom_x)
+
+
+func begin_touch_drag() -> void:
+	has_focus = true
+	Global.can_draw = false
+	queue_redraw()
+
+
+func update_touch_drag(local_pos: Vector2) -> void:
+	mouse_pos = local_pos
+	_apply_position_for_point(local_pos)
+	queue_redraw()
+
+
+func end_touch_drag() -> void:
+	Global.can_draw = true
+	has_focus = false
+	if _outside_canvas():
+		if is_instance_valid(project):
+			project.guides.erase(self)
+		queue_free()
+	else:
+		queue_redraw()
+
+
+func _apply_position_for_point(target_pos: Vector2) -> void:
+	if points.size() < 2:
+		return
+	if type == Types.HORIZONTAL:
+		var yy := snappedf(target_pos.y, 0.5)
+		set_point_position(0, Vector2(points[0].x, yy))
+		set_point_position(1, Vector2(points[1].x, yy))
+	elif type == Types.VERTICAL:
+		var xx := snappedf(target_pos.x, 0.5)
+		set_point_position(0, Vector2(xx, points[0].y))
+		set_point_position(1, Vector2(xx, points[1].y))
+	elif type == Types.XY or type == Types.X_MINUS_Y:
+		var normal := Tools.X_MINUS_Y_LINE
+		if type == Types.X_MINUS_Y:
+			normal = Tools.XY_LINE
+		var c := normal.dot(target_pos)
+		c = snappedf(c, 0.5)
+
+		var dir := (normal * Vector2(1, -1)).normalized()
+		var half_len := (points[1] - points[0]).length() / 2.0
+		var center := normal * c
+
+		set_point_position(0, center - dir * half_len)
+		set_point_position(1, center + dir * half_len)
+	modulate.a = 0.5 if _outside_canvas() else 1.0
 
 
 func _draw() -> void:
+	if visible and points.size() >= 2:
+		_draw_drag_handle()
 	if !has_focus:
 		return
 	var viewport_size := get_viewport_rect().size
@@ -231,6 +295,22 @@ func _draw() -> void:
 
 func force_input(event: InputEvent) -> void:
 	_input(event)
+
+
+func _draw_drag_handle() -> void:
+	var handle_pos := get_drag_handle_position()
+	var zoom_vec := Global.camera.zoom if is_instance_valid(Global.camera) else Vector2.ONE
+	var inv_zoom := 1.0 / maxf(absf(zoom_vec.x), 0.001)
+	var base_r := HANDLE_VISUAL_RADIUS_PX * inv_zoom * (1.25 if has_focus else 1.0)
+	draw_circle(handle_pos, base_r + 2.0 * inv_zoom, Color(0.08, 0.09, 0.12, 0.92))
+	draw_circle(handle_pos, base_r, default_color)
+	if has_focus:
+		draw_circle(handle_pos, base_r + 2.0 * inv_zoom, Color.WHITE, false, 1.5 * inv_zoom)
+	var line_dir := get_direction()
+	var line_perp := Vector2(-line_dir.y, line_dir.x) * (base_r * 0.55)
+	draw_line(
+		handle_pos - line_perp, handle_pos + line_perp, Color.WHITE, maxf(1.2 * inv_zoom, 0.1)
+	)
 
 
 func set_color(color: Color) -> void:

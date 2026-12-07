@@ -249,7 +249,7 @@ func populate_reference_menu(items: Array[ReferenceImage], default := false) -> 
 
 	for ri in items:
 		var idx: int = ri.get_index() + 1
-		var label: String = "%o" % [idx]
+		var label: String = "%d" % [idx]
 		reference_menu.add_item(label, idx)
 
 

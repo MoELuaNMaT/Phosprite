@@ -94,7 +94,7 @@ static func create_definitions() -> Array[WorkspaceModuleDefinition]:
 	tools.maximum_size = Vector2(260.0, 0.0)
 	definitions.append(tools)
 	definitions.append(
-		_external(TIMELINE_ID, "Animation Timeline", Vector2(360.0, 160.0), Vector2(760.0, 240.0))
+		_external(TIMELINE_ID, "Animation Timeline", Vector2(360.0, 160.0), Vector2(760.0, 280.0))
 	)
 	definitions.append(
 		_external(

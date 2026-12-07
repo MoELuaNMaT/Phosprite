@@ -16,6 +16,21 @@ var _control_pts: Array[Vector2i]
 var _origin: Vector2i
 var _left_shade_value := 0.5
 var _right_shade_value := 0.5
+var _action_bar: PanelContainer
+var _step_label: Label
+
+
+func get_ui3_quick_controls_spec() -> Array[Dictionary]:
+	return [
+		{
+			&"kind": &"slider",
+			&"path": ^"ThicknessSlider",
+			&"title": "Thickness",
+			&"is_size": true,
+			&"suffix": "px",
+		},
+		{&"kind": &"color_swatches"},
+	]
 
 
 func _init() -> void:
@@ -27,6 +42,7 @@ func _init() -> void:
 
 func _exit_tree() -> void:
 	cancel_tool()
+	_destroy_action_bar()
 	super()
 
 
@@ -152,12 +168,7 @@ func _input(event: InputEvent) -> void:
 	if _drawing:
 		if event.is_action_pressed("change_tool_mode"):
 			get_viewport().set_input_as_handled()
-			if _control_pts.size() > 0:
-				_current_state -= 1
-				_control_pts.resize(_control_pts.size() - 1)
-			else:
-				_drawing = false
-				_clear()
+			step_back()
 	else:
 		# If options are being shared, no need to change the brush size on the right tool slots,
 		# otherwise it will be changed twice on both left and right tools.
@@ -199,19 +210,51 @@ func draw_start(pos: Vector2i) -> void:
 			_control_pts.append(pos)
 		_current_state += 1
 	_fill_inside_rect = Rect2i(pos, Vector2i.ZERO)
+	_update_action_bar()
 
 
 func draw_move(pos: Vector2i) -> void:
 	pos = snap_position(pos)
 	super.draw_move(pos)
+	if _drawing:
+		cursor_move(pos)
+		if is_instance_valid(Global.canvas) and is_instance_valid(Global.canvas.previews):
+			Global.canvas.previews.queue_redraw()
+		_update_action_bar()
 
 
 func draw_end(pos: Vector2i) -> void:
 	# we still need bezier preview when curve is in SINGLE mode.
 	if _current_state == BoxState.READY:
 		_draw_shape()
+	_update_action_bar()
 	super.draw_end(pos)
 	Global.canvas.measurements.queue_redraw()
+
+
+func step_back() -> void:
+	if not _drawing:
+		return
+	if _control_pts.size() > 0:
+		_current_state -= 1
+		_control_pts.resize(_control_pts.size() - 1)
+		if is_instance_valid(Global.canvas) and is_instance_valid(Global.canvas.previews):
+			Global.canvas.previews.queue_redraw()
+		_update_action_bar()
+	else:
+		cancel_tool()
+
+
+func is_tool_overlay_point(screen_point: Vector2) -> bool:
+	return (
+		is_instance_valid(_action_bar)
+		and _action_bar.visible
+		and _action_bar.is_visible_in_tree()
+		and is_instance_valid(Global.main_viewport)
+		and _action_bar.get_global_rect().has_point(
+			Global.main_viewport.get_global_transform_with_canvas() * screen_point
+		)
+	)
 
 
 func cancel_tool() -> void:
@@ -288,6 +331,105 @@ func _preview_updater(point_a: Vector2, point_b: Vector2, str_value: String) -> 
 		pos + offset * 5, Global.camera.rotation, Vector2.ONE / Global.camera.zoom
 	)
 	measurements.draw_string(font, Vector2i.ZERO, str_value)
+
+
+func _ensure_action_bar() -> void:
+	if is_instance_valid(_action_bar) and not _action_bar.is_queued_for_deletion():
+		return
+	if not is_inside_tree() or not is_instance_valid(Global.control):
+		return
+	if not is_instance_valid(Global.main_viewport):
+		return
+	_action_bar = PanelContainer.new()
+	_action_bar.name = &"IsoBoxActionBar"
+	_action_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_action_bar.visible = false
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.11, 0.12, 0.15, 0.96)
+	style.border_color = Color(1.0, 1.0, 1.0, 0.18)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(6)
+	_action_bar.add_theme_stylebox_override(&"panel", style)
+	_action_bar.tree_entered.connect(_position_action_bar)
+	Global.control.add_child.call_deferred(_action_bar)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 6)
+	_action_bar.add_child(row)
+
+	_step_label = Label.new()
+	_step_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_step_label.custom_minimum_size = Vector2(68.0, 44.0)
+	row.add_child(_step_label)
+
+	var back_btn := Button.new()
+	back_btn.text = tr("Step Back")
+	back_btn.custom_minimum_size = Vector2(76.0, 44.0)
+	back_btn.focus_mode = Control.FOCUS_NONE
+	back_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	back_btn.pressed.connect(step_back)
+	row.add_child(back_btn)
+
+	var cancel_btn := Button.new()
+	cancel_btn.text = tr("Cancel")
+	cancel_btn.custom_minimum_size = Vector2(64.0, 44.0)
+	cancel_btn.focus_mode = Control.FOCUS_NONE
+	cancel_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	cancel_btn.pressed.connect(cancel_tool)
+	row.add_child(cancel_btn)
+
+
+func _update_action_bar() -> void:
+	if not _drawing:
+		_hide_action_bar()
+		return
+	_ensure_action_bar()
+	if not is_instance_valid(_action_bar):
+		return
+	if is_instance_valid(_step_label):
+		_step_label.text = tr("Step %d/4") % mini(_control_pts.size() + 1, 4)
+	if _action_bar.is_inside_tree():
+		_position_action_bar()
+	_action_bar.show()
+
+
+func _hide_action_bar() -> void:
+	if is_instance_valid(_action_bar):
+		_action_bar.hide()
+
+
+func _destroy_action_bar() -> void:
+	_step_label = null
+	if is_instance_valid(_action_bar):
+		_action_bar.queue_free()
+	_action_bar = null
+
+
+func _position_action_bar() -> void:
+	if (
+		not is_instance_valid(_action_bar)
+		or not is_instance_valid(Global.control)
+		or not is_instance_valid(Global.main_viewport)
+	):
+		return
+	var viewport_to_screen := Global.main_viewport.get_global_transform_with_canvas()
+	var screen_to_root := Global.control.get_global_transform_with_canvas().affine_inverse()
+	var viewport_to_root := screen_to_root * viewport_to_screen
+	var top_left := viewport_to_root * Vector2.ZERO
+	var bottom_right := viewport_to_root * Global.main_viewport.size
+	var area := Rect2(top_left, bottom_right - top_left).abs()
+	var bar_size := _action_bar.get_combined_minimum_size()
+	var pos := Vector2(
+		area.position.x + (area.size.x - bar_size.x) * 0.5, area.end.y - bar_size.y - 16.0
+	)
+	pos.x = clampf(
+		pos.x, area.position.x + 8.0, maxf(area.position.x + 8.0, area.end.x - bar_size.x - 8.0)
+	)
+	pos.y = clampf(
+		pos.y, area.position.y + 8.0, maxf(area.position.y + 8.0, area.end.y - bar_size.y - 8.0)
+	)
+	_action_bar.position = pos
 
 
 func _draw_shape() -> void:
@@ -398,6 +540,7 @@ func _clear() -> void:
 		Tools.active_multi_state_tools -= 1
 		_drawing = false
 	_current_state = BoxState.SIDE_A
+	_hide_action_bar()
 	Global.canvas.previews_sprite.texture = null
 	Global.canvas.previews.queue_redraw()
 	Global.canvas.measurements.queue_redraw()

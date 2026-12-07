@@ -5,6 +5,7 @@ enum FamilyTapAction { SELECT, OPEN, CLOSE }
 const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
 const PhospriteTokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 const PhospriteQIcons := preload("res://src/UI/DesignSystem/PhospriteQIcons.gd")
+const TouchModalGuardScript := preload("res://src/InputAdapter/TouchModalGuard.gd")
 const LEGACY_TOOL_ICON_META := &"phosprite_legacy_tool_icon"
 const LEGACY_TOOL_FILTER_META := &"phosprite_legacy_tool_filter"
 const LEGACY_TOOL_MOD_META := &"phosprite_legacy_tool_mod"
@@ -38,8 +39,9 @@ const IOS_SHAPE_TOOLS := [
 const IOS_TOOLBAR_REMOVED_TOOLS := [&"Text", &"Zoom", &"Pan", &"Shading"]
 const IOS_TOOLBAR_REMOVAL_INSTALL_MAX_RETRIES := 8
 const FAMILY_DISCLOSURE_INDICATOR_NAME := &"FamilyDisclosureIndicator"
-const FAMILY_DISCLOSURE_INDICATOR_SIZE := 8.0
+const FAMILY_DISCLOSURE_INDICATOR_SIZE := 12.0
 const FAMILY_DISCLOSURE_INDICATOR_MARGIN := 1.0
+const FAMILY_LONG_PRESS_SECONDS := 0.35
 
 var pen_inverted := false
 ## Direct-touch taps are resolved here instead of depending on touch-to-mouse emulation.
@@ -231,24 +233,35 @@ func _handle_tool_touch(event: InputEventScreenTouch) -> bool:
 		var button := _tool_button_at(event.position)
 		if not is_instance_valid(button):
 			return false
+		if TouchModalGuardScript.is_occluded_for_control(button, event.position):
+			return false
 		_enter_touch_tool_ui()
 		get_viewport().gui_cancel_drag()
 		_ios_selection_touch_generation += 1
 		var is_selection_family := _is_ios_selection_family_button(button)
 		var is_shape_family := _is_ios_shape_family_button(button)
+		var generation := _ios_selection_touch_generation
 		_touch_tool_candidates[event.index] = {
 			"tool_name": StringName(button.name),
 			"origin": event.position,
 			"cancelled": false,
 			"selection_family": is_selection_family,
 			"shape_family": is_shape_family,
+			"long_press_opened": false,
 			"menu_was_open":
 			(
 				(is_selection_family and _is_ios_family_menu_open(true))
 				or (is_shape_family and _is_ios_family_menu_open(false))
 			),
-			"generation": _ios_selection_touch_generation,
+			"generation": generation,
 		}
+		if is_selection_family or is_shape_family:
+			var timer := get_tree().create_timer(FAMILY_LONG_PRESS_SECONDS)
+			timer.timeout.connect(
+				_on_family_touch_long_press.bind(
+					event.index, generation, is_selection_family, button
+				)
+			)
 		return true
 
 	if not _touch_tool_candidates.has(event.index):
@@ -257,7 +270,7 @@ func _handle_tool_touch(event: InputEventScreenTouch) -> bool:
 	_touch_tool_candidates.erase(event.index)
 	_enter_touch_tool_ui()
 	get_viewport().gui_cancel_drag()
-	if bool(candidate.get("cancelled", false)):
+	if bool(candidate.get("cancelled", false)) or bool(candidate.get("long_press_opened", false)):
 		return true
 	if Vector2(candidate["origin"]).distance_to(event.position) > TOUCH_TAP_SLOP_PX:
 		return true
@@ -702,6 +715,25 @@ func toggle_ios_family_menu(selection_family: bool, anchor: Control) -> void:
 		_hide_ios_family_menus()
 	else:
 		_show_ios_family_menu(selection_family, anchor)
+
+
+func _on_family_touch_long_press(
+	touch_id: int, generation: int, selection_family: bool, anchor: BaseButton
+) -> void:
+	if not _touch_tool_candidates.has(touch_id):
+		return
+	var candidate: Dictionary = _touch_tool_candidates[touch_id]
+	if (
+		int(candidate.get("generation", -1)) != generation
+		or bool(candidate.get("cancelled", false))
+		or bool(candidate.get("long_press_opened", false))
+	):
+		return
+	if not is_instance_valid(anchor):
+		return
+	candidate["long_press_opened"] = true
+	_touch_tool_candidates[touch_id] = candidate
+	_show_ios_family_menu(selection_family, anchor)
 
 
 func _show_ios_family_menu(selection_family: bool, anchor: Control) -> void:

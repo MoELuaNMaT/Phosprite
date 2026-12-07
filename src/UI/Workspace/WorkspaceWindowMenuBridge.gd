@@ -144,12 +144,7 @@ func _set_moveable_panels_indicator() -> void:
 func _rebuild_panels_menu() -> void:
 	panels_submenu.clear()
 	panels_submenu.hide_on_checkable_item_selection = false
-	for module_id in migration.get_panel_ids():
-		if (
-			module_id
-			in [Builtins.TILES_ID, Builtins.OBJECT_TREE_3D_ID, Builtins.REFERENCE_IMAGES_ID]
-		):
-			continue
+	for module_id in migration.get_user_configurable_panel_ids():
 		var item_id := panels_submenu.item_count
 		panels_submenu.add_check_item(migration.get_panel_name(module_id), item_id)
 		var index := panels_submenu.get_item_index(item_id)

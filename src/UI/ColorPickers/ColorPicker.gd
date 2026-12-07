@@ -54,6 +54,22 @@ var _color_options_open := false
 @onready var right_color_button := %RightColorButton as Button
 @onready
 var color_switch := $ScrollContainer/VerticalContainer/ColorButtons/ColorSwitch as TextureButton
+@onready var color_defaults := (
+	get_node_or_null(
+		NodePath(
+			"ScrollContainer/VerticalContainer/ColorButtons" + "/ColorButtonsVertical/ColorDefaults"
+		)
+	)
+	as Button
+)
+@onready var copy_average := (
+	get_node_or_null(
+		NodePath(
+			"ScrollContainer/VerticalContainer/ColorButtons" + "/ColorButtonsVertical/CopyAverage"
+		)
+	)
+	as Button
+)
 @onready var left_color_rect := %LeftColorRect as ColorRect
 @onready var right_color_rect := %RightColorRect as ColorRect
 @onready var average_color := %AverageColor as ColorRect
@@ -140,8 +156,29 @@ func _ready() -> void:
 		button.custom_minimum_size = Vector2(32.0, 28.0)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if is_instance_valid(color_switch):
+		color_switch.reparent(sampler_cont)
+		color_switch.visible = true
+		color_switch.custom_minimum_size = Vector2(22.0, 28.0)
+		color_switch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		color_switch.ignore_texture_size = true
+		color_switch.stretch_mode = TextureButton.STRETCH_KEEP_CENTERED
+	if is_instance_valid(color_defaults):
+		color_defaults.reparent(sampler_cont)
+		_configure_color_defaults_button()
+	if is_instance_valid(copy_average):
+		copy_average.reparent(sampler_cont)
+		_configure_copy_average_button()
 	sampler_cont.move_child(left_color_button, 1)
-	sampler_cont.move_child(right_color_button, 2)
+	if is_instance_valid(color_switch):
+		sampler_cont.move_child(color_switch, 2)
+		sampler_cont.move_child(right_color_button, 3)
+		if is_instance_valid(color_defaults):
+			sampler_cont.move_child(color_defaults, 4)
+		if is_instance_valid(copy_average):
+			sampler_cont.move_child(copy_average, 5)
+	else:
+		sampler_cont.move_child(right_color_button, 2)
 	# ColorRect nodes were designed for the old 42x32 buttons. Anchor them to
 	# the live button bounds instead of keeping their old absolute 38x28 rects.
 	_configure_tool_color_swatch(left_color_button, left_color_rect)
@@ -226,6 +263,50 @@ func _configure_tool_color_swatch(button: Button, swatch: ColorRect) -> void:
 	swatch.offset_bottom = -2.0
 	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ensure_active_color_highlight(button)
+
+
+func _configure_color_defaults_button() -> void:
+	if not is_instance_valid(color_defaults):
+		return
+	color_defaults.visible = true
+	color_defaults.custom_minimum_size = Vector2(22.0, 28.0)
+	color_defaults.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var black_rect := color_defaults.get_node_or_null(^"ColorRectBlack") as ColorRect
+	if is_instance_valid(black_rect):
+		black_rect.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		black_rect.anchor_left = 0.15
+		black_rect.anchor_top = 0.18
+		black_rect.anchor_right = 0.48
+		black_rect.anchor_bottom = 0.82
+		black_rect.offset_left = 0.0
+		black_rect.offset_top = 0.0
+		black_rect.offset_right = 0.0
+		black_rect.offset_bottom = 0.0
+	var white_rect := color_defaults.get_node_or_null(^"ColorRectWhite") as ColorRect
+	if is_instance_valid(white_rect):
+		white_rect.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		white_rect.anchor_left = 0.52
+		white_rect.anchor_top = 0.18
+		white_rect.anchor_right = 0.85
+		white_rect.anchor_bottom = 0.82
+		white_rect.offset_left = 0.0
+		white_rect.offset_top = 0.0
+		white_rect.offset_right = 0.0
+		white_rect.offset_bottom = 0.0
+
+
+func _configure_copy_average_button() -> void:
+	if not is_instance_valid(copy_average):
+		return
+	copy_average.visible = true
+	copy_average.custom_minimum_size = Vector2(22.0, 28.0)
+	copy_average.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if is_instance_valid(average_color):
+		average_color.set_anchors_preset(Control.PRESET_FULL_RECT)
+		average_color.offset_left = 4.0
+		average_color.offset_top = 4.0
+		average_color.offset_right = -4.0
+		average_color.offset_bottom = -4.0
 
 
 func _ensure_active_color_highlight(button: Button) -> Control:
@@ -342,7 +423,7 @@ func _open_color_options_popup() -> void:
 	_color_options_picker.color_modes_visible = true
 	_color_options_picker.sliders_visible = true
 	_color_options_picker.sampler_visible = false
-	_color_options_picker.hex_visible = false
+	_color_options_picker.hex_visible = true
 	_color_options_picker.presets_visible = false
 	_color_options_picker.can_add_swatches = false
 	_color_options_picker.color_mode = color_picker.color_mode
@@ -372,14 +453,13 @@ func _configure_staged_color_options_picker() -> bool:
 		return false
 	color_shape.hide()
 	sampler_row.hide()
-	# The built-in color-mode selector and numeric sliders remain visible.
-	# Lock typing in their SpinBox LineEdit children, but leave SpinBox itself
-	# enabled so its increment/decrement arrows and slider controls still work.
-	_lock_color_option_numeric_typing()
+	# Keep the built-in color-mode selector, numeric sliders and hex field editable
+	# via direct tap or virtual keyboard instead of locking SpinBox line edits.
+	_configure_color_option_numeric_inputs()
 	return true
 
 
-func _lock_color_option_numeric_typing() -> void:
+func _configure_color_option_numeric_inputs() -> void:
 	if not is_instance_valid(_color_options_picker):
 		return
 	for child in _color_options_picker.find_children("*", "SpinBox", true, false):
@@ -389,8 +469,15 @@ func _lock_color_option_numeric_typing() -> void:
 		var edit := spinner.get_line_edit()
 		if edit == null:
 			continue
-		edit.editable = false
-		edit.focus_mode = Control.FOCUS_NONE
+		edit.editable = true
+		edit.focus_mode = Control.FOCUS_ALL
+		edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+	for child in _color_options_picker.find_children("*", "LineEdit", true, false):
+		var line_edit := child as LineEdit
+		if line_edit == null or line_edit.get_parent() is SpinBox:
+			continue
+		line_edit.editable = true
+		line_edit.focus_mode = Control.FOCUS_ALL
 
 
 func _finalize_color_options_popup() -> void:
@@ -673,6 +760,18 @@ func _color_control_action_at(screen_position: Vector2) -> StringName:
 	):
 		return &"swap"
 	if (
+		is_instance_valid(color_defaults)
+		and color_defaults.is_visible_in_tree()
+		and color_defaults.get_global_rect().has_point(screen_position)
+	):
+		return &"defaults"
+	if (
+		is_instance_valid(copy_average)
+		and copy_average.is_visible_in_tree()
+		and copy_average.get_global_rect().has_point(screen_position)
+	):
+		return &"average"
+	if (
 		is_instance_valid(_screen_sampler_button)
 		and _screen_sampler_button.is_visible_in_tree()
 		and _screen_sampler_button.get_global_rect().has_point(screen_position)
@@ -695,6 +794,11 @@ func _activate_touch_color_action(action: StringName) -> void:
 			_on_left_color_button_toggled(false)
 		&"swap":
 			_on_ColorSwitch_pressed()
+		&"defaults":
+			_on_ColorDefaults_pressed()
+		&"average":
+			if is_instance_valid(average_color):
+				Tools.assign_color(average_color.color, Tools.picking_color_for)
 		&"sampler":
 			_on_ios_screen_sampler_pressed()
 
@@ -716,15 +820,22 @@ func _touch_color_controls() -> Array[Control]:
 		for child in color_buttons.find_children("*", "Control", true, false):
 			if child is Control:
 				controls.append(child as Control)
-	if is_instance_valid(_screen_sampler_button):
-		controls.append(_screen_sampler_button)
+	for control: Control in [color_switch, color_defaults, copy_average, _screen_sampler_button]:
+		if is_instance_valid(control) and not controls.has(control):
+			controls.append(control)
 	return controls
 
 
 func _touch_interactive_color_controls() -> Array[Control]:
 	var controls: Array[Control] = []
 	for control: Control in [
-		expand_button, left_color_button, right_color_button, color_switch, _screen_sampler_button
+		expand_button,
+		left_color_button,
+		right_color_button,
+		color_switch,
+		color_defaults,
+		copy_average,
+		_screen_sampler_button,
 	]:
 		if is_instance_valid(control):
 			controls.append(control)
@@ -919,7 +1030,7 @@ func _refresh_warm_cartridge_chrome() -> void:
 	if not is_node_ready():
 		return
 	var mode := Stage4.active_mode()
-	for btn in [left_color_button, right_color_button, expand_button]:
+	for btn in [left_color_button, right_color_button, expand_button, color_defaults, copy_average]:
 		if is_instance_valid(btn):
 			Stage4.style_button(btn, mode)
 	_sync_active_color_buttons()

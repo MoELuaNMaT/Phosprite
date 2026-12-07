@@ -1,6 +1,9 @@
 class_name ProjectSaveCoordinator
 extends Node
 
+signal save_succeeded(project: Project, reason: String)
+signal save_failed(project: Project, reason: String, error: Error)
+
 const StoragePolicy := preload("res://src/PlatformServices/StoragePolicy.gd")
 const ProjectFactoryScript := preload("res://src/ProjectLibrary/ProjectFactory.gd")
 const ProjectIdentityScript := preload("res://src/ProjectLibrary/ProjectIdentity.gd")
@@ -169,12 +172,32 @@ func flush_project(
 	state["failure_count"] = 0
 	state["retry_not_before_msec"] = -1
 	last_error = OK
+	save_succeeded.emit(project, reason)
 	if generation_is_current:
 		_reset_dirty_window(project)
 		return true
 	var last_dirty := int(state["last_dirty_msec"])
 	state["first_dirty_msec"] = Time.get_ticks_msec() if last_dirty < 0 else last_dirty
 	return reason == "autosave"
+
+
+func reset_error_reported(project: Project) -> void:
+	if project == null or not _states.has(project.project_uuid):
+		return
+	var state := _states[project.project_uuid] as Dictionary
+	state["error_reported"] = false
+	state["retry_not_before_msec"] = -1
+
+
+## 显式丢弃内存中的未保存改动标记，保留磁盘上已有正式工程文件不被破坏。
+func discard_unsaved_changes(project: Project) -> void:
+	if project == null:
+		return
+	project.has_changed = false
+	_reset_dirty_window(project)
+	reset_error_reported(project)
+	if ProjectIdentityScript.is_valid_uuid(project.project_uuid):
+		RecoveryStore.remove_staging(project.project_uuid)
 
 
 func forget_project(project: Project, discard_recovery := false) -> void:
@@ -253,6 +276,26 @@ func _target_path(project: Project) -> String:
 	return project.save_path
 
 
+static func format_save_reason(reason: String) -> String:
+	match reason:
+		"autosave":
+			return TranslationServer.translate("自动保存")
+		"leave_editor":
+			return TranslationServer.translate("离开画布")
+		"shortcut_save":
+			return TranslationServer.translate("手动保存")
+		"switch_project":
+			return TranslationServer.translate("切换作品")
+		"new_project":
+			return TranslationServer.translate("新建作品")
+		"single_project_handoff":
+			return TranslationServer.translate("切换活动作品")
+		"forced":
+			return TranslationServer.translate("保存改动")
+		_:
+			return reason if not reason.is_empty() else TranslationServer.translate("保存操作")
+
+
 static func failure_backoff_msec_for_attempt(failure_count: int) -> int:
 	var clamped_shift := clampi(failure_count, 1, 5)
 	return mini(IDLE_SAVE_DELAY_MSEC * (1 << clamped_shift), MAX_FAILURE_BACKOFF_MSEC)
@@ -268,12 +311,25 @@ func _fail_save(project: Project, reason: String, error: Error, now_msec := -1) 
 	state["first_dirty_msec"] = timestamp
 	state["last_dirty_msec"] = timestamp
 	state["retry_not_before_msec"] = timestamp + failure_backoff_msec_for_attempt(failure_count)
-	if show_errors and not bool(state["error_reported"]):
-		state["error_reported"] = true
-		Global.popup_error(
-			(
-				tr("Could not save project %s before %s. Error code %s (%s)")
-				% [project.name, reason, error, error_string(error)]
+	var is_autosave := reason == "autosave"
+	if show_errors:
+		if is_autosave:
+			if not bool(state["error_reported"]):
+				state["error_reported"] = true
+				Global.popup_error(
+					(
+						tr("无法保存作品“%s”（%s），错误码 %s（%s）")
+						% [project.name, format_save_reason(reason), error, error_string(error)]
+					)
+				)
+		elif reason != "leave_editor":
+			# 交互式主动保存绝不被历史 autosave 报错标记静默吞掉；
+			# leave_editor 由 AppShellController 统一弹出带备份/放弃逃生选项的对话框。
+			Global.popup_error(
+				(
+					tr("无法保存作品“%s”（%s），错误码 %s（%s）")
+					% [project.name, format_save_reason(reason), error, error_string(error)]
+				)
 			)
-		)
+	save_failed.emit(project, reason, error)
 	return false

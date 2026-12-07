@@ -45,6 +45,9 @@ var _configured_project: Project
 var _profile_only := false
 var _is_initializing_export_settings := false
 var _is_exporting := false
+var _options_scroll: ScrollContainer
+var _batch_hint_label: Label
+var _ios_format_hint_label: Label
 
 @onready var tabs: TabBar = $VBoxContainer/TabBar
 @onready var previews: GridContainer = $"%Previews"
@@ -65,9 +68,32 @@ var _is_exporting := false
 @onready var path_line_edit: LineEdit = $"%PathLineEdit"
 @onready var file_format_options: OptionButton = $"%FileFormat"
 @onready var options_interpolation: OptionButton = $"%Interpolation"
+@onready var options_container := $VBoxContainer/VSplitContainer/VBoxContainer as VBoxContainer
+@onready var preview_panel := $VBoxContainer/VSplitContainer/PreviewPanel as Panel
+@onready
+var file_path_container := $VBoxContainer/VSplitContainer/VBoxContainer/FilePath as HBoxContainer
 @onready var file_path_label := $VBoxContainer/VSplitContainer/VBoxContainer/FilePath/Label as Label
 @onready
 var path_button := $VBoxContainer/VSplitContainer/VBoxContainer/FilePath/PathButton as Button
+@onready var split_layers_checkbox := (
+	$VBoxContainer/VSplitContainer/VBoxContainer/GridContainer/LayersContainer/SplitLayers
+	as CheckBox
+)
+@onready var include_tags_checkbox := (
+	$VBoxContainer/VSplitContainer/VBoxContainer/AdvancedOptions/GridContainer/IncludeTagsInFilename
+	as CheckBox
+)
+@onready var multiple_dirs_checkbox := (
+	get_node_or_null(
+		NodePath(
+			(
+				"VBoxContainer/VSplitContainer/VBoxContainer/"
+				+ "AdvancedOptions/GridContainer/MultipleAnimationsDirectories"
+			)
+		)
+	)
+	as CheckBox
+)
 
 @onready var file_exists_alert_popup: AcceptDialog = $FileExistsAlert
 @onready var path_validation_alert_popup: AcceptDialog = $PathValidationAlert
@@ -76,6 +102,9 @@ var path_button := $VBoxContainer/VSplitContainer/VBoxContainer/FilePath/PathBut
 @onready var export_progress_bar := %ProgressBar as ProgressBar
 @onready var frame_timer: Timer = $FrameTimer
 @onready var aseprite_convert_info: ConfirmationDialog = %AsepriteConvertInfo
+@onready var export_json_checkbox := %ExportJSON as CheckBox
+@onready var quality_label := %QualityLabel as Label
+@onready var quality_slider := %Quality as Control
 
 
 ## Whether the export path field holds a bare file name instead of a full path.
@@ -105,8 +134,9 @@ func _ready() -> void:
 			path_button.hide()
 			directory_path_label.hide()
 			file_format_options.show()
-			%ExportJSON.disabled = true
-			%ExportJSON.text = tr("JSON unavailable for single-file sharing")
+			if is_instance_valid(export_json_checkbox):
+				export_json_checkbox.disabled = true
+				export_json_checkbox.text = tr("JSON unavailable for single-file sharing")
 		elif OS.get_name() == "Android":
 			path_dialog_popup.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 			directory_path_label.visible = true
@@ -120,6 +150,81 @@ func _ready() -> void:
 		canceled.connect(_on_dialog_canceled)
 	if not path_line_edit.text_submitted.is_connected(_on_path_line_edit_submitted):
 		path_line_edit.text_submitted.connect(_on_path_line_edit_submitted)
+	_wrap_options_in_scroll_container()
+	_ensure_status_hints()
+
+
+static func compute_responsive_dialog_size(viewport_size: Vector2) -> Vector2i:
+	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
+		return Vector2i(700, 626)
+	return Vector2i(
+		clampi(int(viewport_size.x * 0.90), 340, 720), clampi(int(viewport_size.y * 0.86), 420, 680)
+	)
+
+
+static func replace_export_extension(path: String, ext_string: String) -> String:
+	var trimmed := path.strip_edges()
+	var normalized_ext := (
+		ext_string if ext_string.is_empty() or ext_string.begins_with(".") else "." + ext_string
+	)
+	if trimmed.is_empty():
+		return normalized_ext
+	var file_name := trimmed.get_file()
+	var dot_idx := file_name.rfind(".")
+	if dot_idx > 0:
+		var dir_prefix := trimmed.substr(0, trimmed.length() - file_name.length())
+		return dir_prefix + file_name.substr(0, dot_idx) + normalized_ext
+	if trimmed.ends_with("."):
+		return trimmed.left(-1) + normalized_ext
+	return trimmed + normalized_ext
+
+
+func _wrap_options_in_scroll_container() -> void:
+	if is_instance_valid(_options_scroll) or not is_instance_valid(options_container):
+		return
+	var split := options_container.get_parent() as VSplitContainer
+	if split == null:
+		return
+	if is_instance_valid(preview_panel):
+		preview_panel.custom_minimum_size.y = maxf(preview_panel.custom_minimum_size.y, 120.0)
+	var index := options_container.get_index()
+	_options_scroll = ScrollContainer.new()
+	_options_scroll.name = &"OptionsScroll"
+	_options_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_options_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_options_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_options_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split.remove_child(options_container)
+	split.add_child(_options_scroll)
+	split.move_child(_options_scroll, index)
+	options_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_options_scroll.add_child(options_container)
+
+
+func _ensure_status_hints() -> void:
+	if not is_instance_valid(options_container) or is_instance_valid(_batch_hint_label):
+		return
+	_batch_hint_label = Label.new()
+	_batch_hint_label.name = &"BatchExportHint"
+	_batch_hint_label.visible = false
+	_batch_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_batch_hint_label.add_theme_color_override(&"font_color", Color(0.68, 0.78, 0.94, 1.0))
+
+	_ios_format_hint_label = Label.new()
+	_ios_format_hint_label.name = &"IOSFormatHint"
+	_ios_format_hint_label.visible = false
+	_ios_format_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ios_format_hint_label.add_theme_color_override(&"font_color", Color(1.0, 0.72, 0.36, 1.0))
+
+	var insert_idx := (
+		file_path_container.get_index() + 1
+		if is_instance_valid(file_path_container)
+		else options_container.get_child_count()
+	)
+	options_container.add_child(_batch_hint_label)
+	options_container.move_child(_batch_hint_label, insert_idx)
+	options_container.add_child(_ios_format_hint_label)
+	options_container.move_child(_ios_format_hint_label, insert_idx + 1)
 
 
 func _process(_delta: float) -> void:
@@ -154,6 +259,13 @@ func clear_configured_project() -> void:
 	_configured_project = null
 	_profile_only = false
 	path_line_edit.editable = true
+	if is_instance_valid(file_path_label):
+		file_path_label.visible = true
+	path_line_edit.visible = true
+	if is_instance_valid(_batch_hint_label):
+		_batch_hint_label.visible = false
+	if is_instance_valid(_ios_format_hint_label):
+		_ios_format_hint_label.visible = false
 
 
 func _target_project() -> Project:
@@ -203,6 +315,50 @@ func show_tab() -> void:
 		get_tree().call_group("NotHTML5", "hide")
 	elif OS.get_name() == "Android":
 		get_tree().call_group("NotAndroid", "hide")
+	elif SHARE_SERVICE.is_share_export_platform():
+		_apply_ios_single_file_option_visibility(project)
+	_update_export_mode_hints(project)
+
+
+func _apply_ios_single_file_option_visibility(project: Project) -> void:
+	for control: Control in [
+		split_layers_checkbox,
+		spritesheet_layers_as_separate_files,
+		include_tags_checkbox,
+		multiple_dirs_checkbox,
+	]:
+		if is_instance_valid(control):
+			control.hide()
+	if is_instance_valid(split_layers_checkbox):
+		split_layers_checkbox.set_pressed_no_signal(false)
+	if is_instance_valid(spritesheet_layers_as_separate_files):
+		spritesheet_layers_as_separate_files.set_pressed_no_signal(false)
+	if project != null and project.export_profile != null:
+		project.export_profile.split_layers = false
+		project.export_profile.sheet_layers_as_separate_files = false
+		project.export_profile.include_tag_in_filename = false
+		project.export_profile.new_dir_for_each_frame_tag = false
+
+
+func _update_export_mode_hints(project: Project) -> void:
+	var is_ios := SHARE_SERVICE.is_share_export_platform()
+	if is_instance_valid(_batch_hint_label):
+		_batch_hint_label.visible = _profile_only
+		if _profile_only:
+			_batch_hint_label.text = (
+				tr("Batch export uses each project's name and shares one ZIP archive.")
+				if is_ios
+				else tr("Batch export uses each selected project's original name.")
+			)
+	if is_instance_valid(_ios_format_hint_label):
+		var show_multi_frame_warn := (
+			is_ios and project != null and not _supports_single_share_artifact(project)
+		)
+		_ios_format_hint_label.visible = show_multi_frame_warn
+		if show_multi_frame_warn:
+			_ios_format_hint_label.text = tr(
+				"This project has multiple frames. Switch to GIF, APNG, WebP, or Spritesheet."
+			)
 
 
 func _set_project_export_settings(
@@ -508,11 +664,20 @@ func _on_about_to_popup() -> void:
 	_is_initializing_export_settings = true
 	get_ok_button().text = "Export"
 	Global.transform_content_confirmed.emit()
-	var project := _target_project()
-	%ExportJSON.set_pressed_no_signal(
-		project.export_profile.export_json and not %ExportJSON.disabled
+	var parent_viewport: Viewport = (
+		get_parent().get_viewport() if is_instance_valid(get_parent()) else null
 	)
+	if is_instance_valid(parent_viewport):
+		size = compute_responsive_dialog_size(parent_viewport.get_visible_rect().size)
+	var project := _target_project()
+	if is_instance_valid(export_json_checkbox):
+		export_json_checkbox.set_pressed_no_signal(
+			project.export_profile.export_json and not export_json_checkbox.disabled
+		)
 	path_line_edit.editable = not _profile_only
+	if is_instance_valid(file_path_label):
+		file_path_label.visible = not _profile_only
+	path_line_edit.visible = not _profile_only
 	if SHARE_SERVICE.is_share_export_platform():
 		# Destination is selected later in iOS Share Sheet. The Pixelorama exporter
 		# still needs a real writable directory, so point it at private staging.
@@ -741,9 +906,12 @@ func _on_path_line_edit_text_changed(new_text: String) -> void:
 		get_tree().set_group("ExportMultipleFilesEditableOptions", "editable", false)
 
 	var show_quality := file_format == Export.FileFormat.JPEG
-	%QualityLabel.visible = show_quality
-	%Quality.visible = show_quality
+	if is_instance_valid(quality_label):
+		quality_label.visible = show_quality
+	if is_instance_valid(quality_slider):
+		quality_slider.visible = show_quality
 	set_preview()
+	_update_export_mode_hints(project)
 
 
 func _on_path_dialog_file_selected(path: String) -> void:
@@ -771,10 +939,10 @@ func _on_path_dialog_canceled() -> void:
 func _on_file_format_item_selected(index: int) -> void:
 	var id := file_format_options.get_item_id(index) as Export.FileFormat
 	var ext_string := Export.file_format_string(id)
-	var path := path_line_edit.text
-	path = path.replace("." + path.get_extension(), ext_string)
+	var path := replace_export_extension(path_line_edit.text, ext_string)
 	path_line_edit.text = path
 	_on_path_line_edit_text_changed(path)
+	_update_export_mode_hints(_target_project())
 	if OS.get_name() == "Android":
 		path_dialog_popup.clear_filters()
 		var file_format_description := Export.file_format_description(id)

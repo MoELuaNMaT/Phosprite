@@ -149,37 +149,38 @@ func _rebuild_styles() -> void:
 ## No Workspace hit region, header height, drag gesture or layout size changes.
 func _rebuild_pixel_styles() -> void:
 	var subtle_border := Tokens.color(pixel_mode, &"border_subtle")
+	var stroke := clampi(pixel_unit, 1, 3)
 	_pixel_module_styles[&"docked"] = PixelStyle.make_style(
-		Tokens.TIER_M, surface_color, subtle_border, shadow_color, false, 1
+		Tokens.TIER_M, surface_color, subtle_border, shadow_color, false, stroke
 	)
 	_pixel_header_styles[&"docked"] = PixelStyle.make_flat_panel_texture(
-		header_color, Color.TRANSPARENT, subtle_border, 1
+		header_color, Color.TRANSPARENT, subtle_border, stroke
 	)
-	# Full-width docked bottom Timeline bar: strictly 0px outer corners, crisp 2px top divider!
+	# Full-width docked bottom Timeline bar: strictly 0px outer corners, crisp pixel top divider!
 	_pixel_module_styles[&"bottom_bar"] = PixelStyle.make_flat_panel_texture(
-		surface_color, subtle_border, Color.TRANSPARENT, 2
+		surface_color, subtle_border, Color.TRANSPARENT, maxi(2, stroke)
 	)
 	_pixel_header_styles[&"bottom_bar"] = PixelStyle.make_flat_panel_texture(
-		header_color, Color.TRANSPARENT, subtle_border, 1
+		header_color, Color.TRANSPARENT, subtle_border, stroke
 	)
 	var soft_shadow := Tokens.color(pixel_mode, &"pixel_shadow")
 	_pixel_module_styles[&"floating"] = PixelStyle.make_style(
-		Tokens.TIER_M, elevated_color, subtle_border, soft_shadow, true, 1
+		Tokens.TIER_M, elevated_color, subtle_border, soft_shadow, true, stroke
 	)
 	_pixel_module_styles[&"peek"] = PixelStyle.make_style(
-		Tokens.TIER_M, elevated_color, accent_color, soft_shadow, true, 1
+		Tokens.TIER_M, elevated_color, accent_color, soft_shadow, true, stroke
 	)
 	_pixel_module_styles[&"collapsed"] = PixelStyle.make_style(
-		Tokens.TIER_M, surface_color, subtle_border, soft_shadow, false, 1
+		Tokens.TIER_M, surface_color, subtle_border, soft_shadow, false, stroke
 	)
 	_pixel_header_styles[&"floating"] = PixelStyle.make_flat_panel_texture(
-		header_color, Color.TRANSPARENT, subtle_border, 1
+		header_color, Color.TRANSPARENT, subtle_border, stroke
 	)
 	_pixel_header_styles[&"peek"] = PixelStyle.make_flat_panel_texture(
-		header_color, Color.TRANSPARENT, accent_color, 1
+		header_color, Color.TRANSPARENT, accent_color, stroke
 	)
 	_pixel_header_styles[&"collapsed"] = PixelStyle.make_flat_panel_texture(
-		header_color, Color.TRANSPARENT, subtle_border, 1
+		header_color, Color.TRANSPARENT, subtle_border, stroke
 	)
 
 

@@ -4,6 +4,9 @@ extends Node
 const AUTO_SCROLL_MIN_SPEED := 90.0
 const AUTO_SCROLL_MAX_SPEED := 520.0
 const AUTO_SCROLL_RAMP_PX := 72.0
+const INNER_SCROLL_ZONE_PX := 28.0
+const DELETE_ZONE_HEIGHT_PX := 44.0
+const DELETE_ZONE_GAP_PX := 8.0
 const PREVIEW_OPACITY := 0.88
 
 var _tracked_touches: Dictionary = {}
@@ -11,6 +14,9 @@ var _active_touch := -1
 var _managed_scroll := 0.0
 var _preview: PaletteSwatch = null
 var _source_swatch: PaletteSwatch = null
+var _delete_zone: PanelContainer = null
+var _delete_zone_label: Label = null
+var _delete_zone_hovered := false
 
 @onready var palette_grid := (
 	get_parent().get_node_or_null("PaletteVBoxContainer/ScrollContainer/PaletteGrid") as PaletteGrid
@@ -95,6 +101,7 @@ func _process(delta: float) -> void:
 	var touch: Dictionary = _tracked_touches[_active_touch]
 	var screen_position: Vector2 = touch.get("position", Vector2.ZERO)
 	_update_preview_position(screen_position)
+	_update_delete_zone_hover(screen_position)
 	_update_managed_scroll(screen_position, delta)
 
 
@@ -178,6 +185,7 @@ func _create_preview(palette_index: int) -> void:
 	preview.z_index = 4096
 	get_tree().root.add_child(preview)
 	_preview = preview
+	_show_delete_zone()
 
 
 func _update_preview_position(screen_position: Vector2) -> void:
@@ -186,23 +194,125 @@ func _update_preview_position(screen_position: Vector2) -> void:
 	_preview.global_position = screen_position - _preview.size * 0.5
 
 
+static func compute_inner_edge_scroll_velocity(
+	point_y: float, visible_rect: Rect2, zone_px := INNER_SCROLL_ZONE_PX
+) -> float:
+	if (
+		visible_rect.size.y <= 0.0
+		or point_y < visible_rect.position.y
+		or point_y > visible_rect.end.y
+	):
+		return 0.0
+	var zone := minf(zone_px, visible_rect.size.y * 0.25)
+	if zone <= 0.0:
+		return 0.0
+	if point_y < visible_rect.position.y + zone:
+		var strength := clampf((visible_rect.position.y + zone - point_y) / zone, 0.0, 1.0)
+		return -lerpf(AUTO_SCROLL_MIN_SPEED, AUTO_SCROLL_MAX_SPEED, strength)
+	if point_y > visible_rect.end.y - zone:
+		var strength := clampf((point_y - (visible_rect.end.y - zone)) / zone, 0.0, 1.0)
+		return lerpf(AUTO_SCROLL_MIN_SPEED, AUTO_SCROLL_MAX_SPEED, strength)
+	return 0.0
+
+
+static func compute_delete_zone_rect(palette_rect: Rect2, viewport_size: Vector2) -> Rect2:
+	var max_w := maxf(140.0, viewport_size.x - 16.0)
+	var zone_width := minf(maxf(140.0, palette_rect.size.x), max_w)
+	var zone_size := Vector2(zone_width, DELETE_ZONE_HEIGHT_PX)
+	var x := clampf(palette_rect.position.x, 8.0, maxf(8.0, viewport_size.x - zone_size.x - 8.0))
+	var y := palette_rect.end.y + DELETE_ZONE_GAP_PX
+	if y + zone_size.y > viewport_size.y - 8.0:
+		y = palette_rect.position.y - zone_size.y - DELETE_ZONE_GAP_PX
+	y = clampf(y, 8.0, maxf(8.0, viewport_size.y - zone_size.y - 8.0))
+	return Rect2(Vector2(x, y), zone_size)
+
+
+func is_point_in_delete_zone(screen_position: Vector2) -> bool:
+	return (
+		is_instance_valid(_delete_zone)
+		and _delete_zone.visible
+		and _delete_zone.get_global_rect().has_point(screen_position)
+	)
+
+
+func _build_delete_zone_style(hovered: bool) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = (Color(0.82, 0.16, 0.18, 0.98) if hovered else Color(0.55, 0.12, 0.14, 0.92))
+	style.border_color = (Color(1.0, 0.55, 0.55, 1.0) if hovered else Color(0.95, 0.35, 0.35, 1.0))
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(6)
+	return style
+
+
+func _show_delete_zone() -> void:
+	_hide_delete_zone()
+	var anchor_control: Control = (
+		scroll_container if is_instance_valid(scroll_container) else palette_grid
+	)
+	if not is_instance_valid(anchor_control) or get_tree() == null:
+		return
+	var viewport_size := anchor_control.get_viewport().get_visible_rect().size
+	var target_rect := compute_delete_zone_rect(anchor_control.get_global_rect(), viewport_size)
+	_delete_zone = PanelContainer.new()
+	_delete_zone.name = &"PaletteDeleteDropZone"
+	_delete_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_delete_zone.z_index = 4095
+	_delete_zone.position = target_rect.position
+	_delete_zone.size = target_rect.size
+	_delete_zone.custom_minimum_size = target_rect.size
+	_delete_zone.add_theme_stylebox_override(&"panel", _build_delete_zone_style(false))
+	_delete_zone_label = Label.new()
+	_delete_zone_label.text = tr("Drop here to delete")
+	_delete_zone_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_delete_zone_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_delete_zone_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_delete_zone_label.add_theme_color_override(&"font_color", Color.WHITE)
+	_delete_zone.add_child(_delete_zone_label)
+	_delete_zone_hovered = false
+	get_tree().root.add_child(_delete_zone)
+
+
+func _update_delete_zone_hover(screen_position: Vector2) -> void:
+	var hovered := is_point_in_delete_zone(screen_position)
+	if hovered == _delete_zone_hovered:
+		return
+	_delete_zone_hovered = hovered
+	if is_instance_valid(_delete_zone):
+		_delete_zone.add_theme_stylebox_override(&"panel", _build_delete_zone_style(hovered))
+	if is_instance_valid(_delete_zone_label):
+		_delete_zone_label.text = (
+			tr("Release to delete") if hovered else tr("Drop here to delete")
+		)
+	if is_instance_valid(_preview):
+		_preview.modulate = (
+			Color(1.0, 0.65, 0.65, PREVIEW_OPACITY)
+			if hovered
+			else Color(1.0, 1.0, 1.0, PREVIEW_OPACITY)
+		)
+
+
+func _hide_delete_zone() -> void:
+	_delete_zone_hovered = false
+	_delete_zone_label = null
+	if is_instance_valid(_delete_zone):
+		_delete_zone.hide()
+		_delete_zone.queue_free()
+	_delete_zone = null
+
+
 func _update_managed_scroll(screen_position: Vector2, delta: float) -> void:
 	if not is_instance_valid(scroll_container):
 		return
 	var visible_rect := scroll_container.get_global_rect()
-	var overflow := 0.0
-	if screen_position.y < visible_rect.position.y:
-		overflow = screen_position.y - visible_rect.position.y
-	elif screen_position.y > visible_rect.end.y:
-		overflow = screen_position.y - visible_rect.end.y
-	if is_zero_approx(overflow):
-		# Reorder owns the gesture now. Hold the Palette still while the finger stays inside
-		# its visible region, overriding any ScrollContainer drag/inertia already in flight.
+	var velocity := 0.0
+	if visible_rect.has_point(screen_position):
+		velocity = compute_inner_edge_scroll_velocity(screen_position.y, visible_rect)
+	if is_zero_approx(velocity):
+		# Reorder owns the gesture now. Hold the Palette still in the center or outside
+		# the ScrollContainer (e.g. over the delete drop zone), scrolling only in inner edge zones.
 		scroll_container.scroll_vertical = int(round(_managed_scroll))
 		return
-	var strength := clampf(absf(overflow) / AUTO_SCROLL_RAMP_PX, 0.0, 1.0)
-	var speed := lerpf(AUTO_SCROLL_MIN_SPEED, AUTO_SCROLL_MAX_SPEED, strength)
-	_managed_scroll += signf(overflow) * speed * delta
+	_managed_scroll += velocity * delta
 	var scroll_bar := scroll_container.get_v_scroll_bar()
 	var max_scroll := maxf(0.0, scroll_bar.max_value - scroll_bar.page)
 	_managed_scroll = clampf(_managed_scroll, 0.0, max_scroll)
@@ -215,6 +325,7 @@ func _finish_reorder_feedback() -> void:
 
 
 func _clear_preview() -> void:
+	_hide_delete_zone()
 	if is_instance_valid(_source_swatch):
 		_source_swatch.show_dragging_outline = false
 	_source_swatch = null

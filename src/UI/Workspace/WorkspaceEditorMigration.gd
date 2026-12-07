@@ -27,6 +27,7 @@ const TOOL_PALETTE_WIDTH := 40.0
 const TOOL_OPTIONS_WIDTH := Builtins.TOOL_OPTIONS_COLUMN_WIDTH
 # 40px palette + 56px option column + separator and workspace chrome.
 const UI1_TOOLS_FIXED_WIDTH := Builtins.TOOL_SIDEBAR_WIDTH
+const UI1_SIZE_POLICY_ID := &"profile_ui1_tools"
 
 const DEFAULT_LAYOUT := [
 	{
@@ -82,7 +83,6 @@ var _left_tool_options: ScrollContainer
 var _merged_tools_content: HBoxContainer
 var _merged_tools_separator: VSeparator
 var _left_tool_options_state: Dictionary = {}
-var _ui1_tools_original_widths: Dictionary = {}
 var _tools_palette_state: Dictionary = {}
 var _palette_color_root: VBoxContainer
 var _palette_color_separator: HSeparator
@@ -106,6 +106,7 @@ var _active_ui_profile := 1
 var _pending_initial_default_layout := false
 var _ui_profile_3: WorkspaceUIProfile3
 var _ui_profile_4: WorkspaceUIProfile4
+var _persistent_timeline_bar: PanelContainer
 
 
 func setup(
@@ -145,9 +146,36 @@ func get_panel_ids() -> Array[StringName]:
 	return Builtins.get_live_panel_ids()
 
 
+## 判断面板是否由当前 UI Profile 接管（隐藏或自建替代 UI），避免在面板菜单中出现无效开关。
+func is_panel_managed_by_profile(module_id: StringName) -> bool:
+	if _active_ui_profile == 3:
+		return module_id in [Builtins.TOOLS_ID, Builtins.PALETTE_ID, Builtins.RIGHT_TOOL_OPTIONS_ID]
+	if _active_ui_profile == 4:
+		return module_id == Builtins.RIGHT_TOOL_OPTIONS_ID
+	return false
+
+
+func get_user_configurable_panel_ids() -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for module_id in get_panel_ids():
+		if (
+			module_id
+			in [Builtins.TILES_ID, Builtins.OBJECT_TREE_3D_ID, Builtins.REFERENCE_IMAGES_ID]
+		):
+			continue
+		if is_panel_managed_by_profile(module_id):
+			continue
+		ids.append(module_id)
+	return ids
+
+
 func get_panel_name(module_id: StringName) -> String:
 	var definition := manager.get_definition(module_id) if manager != null else null
 	return definition.get_resolved_display_name() if definition != null else String(module_id)
+
+
+func get_persistent_timeline_bar() -> Control:
+	return _persistent_timeline_bar
 
 
 func get_ui_profile() -> int:
@@ -173,14 +201,20 @@ func activate_ui_profile(profile_id: int) -> bool:
 	_configure_ui1_tools_fixed_width(profile_id == 1)
 	if profile_id == 3 and is_instance_valid(_merged_tools_content):
 		if Global.headless_test_mode:
+			_sync_persistent_timeline_bar()
 			return true
 		if not _ensure_ui_profile_3():
 			return false
-		return _ui_profile_3.activate()
+		var ok_ui3 := _ui_profile_3.activate()
+		_sync_persistent_timeline_bar()
+		return ok_ui3
 	if profile_id == 4:
 		if not _ensure_ui_profile_4():
 			return false
-		return _ui_profile_4.activate()
+		var ok_ui4 := _ui_profile_4.activate()
+		_sync_persistent_timeline_bar()
+		return ok_ui4
+	_sync_persistent_timeline_bar()
 	return true
 
 
@@ -211,15 +245,13 @@ func sync_workspace_content_visibility() -> void:
 	elif _active_ui_profile == 4 and is_instance_valid(_ui_profile_4):
 		_ui_profile_4.activate()
 	_update_main_canvas_rect()
+	_sync_persistent_timeline_bar()
 
 
 func is_panel_visible(module_id: StringName) -> bool:
 	if not live:
 		return false
-	if (
-		_active_ui_profile == 3
-		and module_id in [Builtins.TOOLS_ID, Builtins.PALETTE_ID, Builtins.RIGHT_TOOL_OPTIONS_ID]
-	):
+	if is_panel_managed_by_profile(module_id):
 		return false
 	var placement := surface.get_module_placement(module_id)
 	# A collapsed panel still occupies screen space through its header.
@@ -252,10 +284,7 @@ func set_panel_visible(module_id: StringName, visible: bool) -> bool:
 				panel_visibility_changed.emit(module_id, true)
 			return restored
 		return set_context_panel_visible(module_id, visible)
-	if (
-		_active_ui_profile == 3
-		and module_id in [Builtins.TOOLS_ID, Builtins.PALETTE_ID, Builtins.RIGHT_TOOL_OPTIONS_ID]
-	):
+	if is_panel_managed_by_profile(module_id):
 		return not visible
 	# The Settings panel checkbox controls whole-window visibility.
 	# Header collapse/expand remains a separate Workspace interaction.
@@ -263,9 +292,16 @@ func set_panel_visible(module_id: StringName, visible: bool) -> bool:
 
 
 func set_context_panel_visible(module_id: StringName, visible: bool) -> bool:
+	var changed := _apply_context_panel_visible(module_id, visible)
+	if module_id == Builtins.TIMELINE_ID:
+		_sync_persistent_timeline_bar()
+	return changed
+
+
+func _apply_context_panel_visible(module_id: StringName, visible: bool) -> bool:
 	if not live or not manager.has_definition(module_id):
 		return false
-	if _active_ui_profile == 3 and module_id == Builtins.RIGHT_TOOL_OPTIONS_ID:
+	if is_panel_managed_by_profile(module_id) and module_id == Builtins.RIGHT_TOOL_OPTIONS_ID:
 		return true
 	var placement := surface.get_module_placement(module_id)
 	if visible:
@@ -312,6 +348,7 @@ func reset_default_layout() -> bool:
 	if not _apply_active_ui_profile_workspace():
 		return false
 	_update_main_canvas_rect()
+	_sync_persistent_timeline_bar()
 	return layout_store.save_current_layout()
 
 
@@ -439,6 +476,7 @@ func _migrate_live_editor() -> bool:
 		_rollback_live_migration()
 		return false
 	_update_main_canvas_rect()
+	_sync_persistent_timeline_bar()
 	layout_store.autosave_enabled = _previous_autosave_enabled
 	if not layout_store.save_current_layout():
 		_rollback_live_migration()
@@ -645,27 +683,25 @@ func _update_top_edge_snap_band() -> void:
 
 
 func _configure_ui1_tools_fixed_width(enabled: bool) -> void:
-	if manager == null:
-		return
-	var tools_definition := manager.get_definition(Builtins.TOOLS_ID)
-	if tools_definition == null:
+	if manager == null or not manager.has_definition(Builtins.TOOLS_ID):
 		return
 	if enabled:
-		if _ui1_tools_original_widths.is_empty():
-			_ui1_tools_original_widths = {
-				"minimum": tools_definition.minimum_size.x,
-				"preferred": tools_definition.preferred_size.x,
-				"maximum": tools_definition.maximum_size.x,
-			}
-		tools_definition.minimum_size.x = UI1_TOOLS_FIXED_WIDTH
-		tools_definition.preferred_size.x = UI1_TOOLS_FIXED_WIDTH
-		tools_definition.maximum_size.x = UI1_TOOLS_FIXED_WIDTH
-	elif not _ui1_tools_original_widths.is_empty():
-		tools_definition.minimum_size.x = float(_ui1_tools_original_widths["minimum"])
-		tools_definition.preferred_size.x = float(_ui1_tools_original_widths["preferred"])
-		tools_definition.maximum_size.x = float(_ui1_tools_original_widths["maximum"])
-		return
+		(
+			manager
+			. apply_size_policy(
+				UI1_SIZE_POLICY_ID,
+				{
+					Builtins.TOOLS_ID:
+					{
+						&"minimum_x": UI1_TOOLS_FIXED_WIDTH,
+						&"preferred_x": UI1_TOOLS_FIXED_WIDTH,
+						&"maximum_x": UI1_TOOLS_FIXED_WIDTH,
+					},
+				},
+			)
+		)
 	else:
+		manager.clear_size_policy(UI1_SIZE_POLICY_ID)
 		return
 
 	if surface == null or dock_host == null:
@@ -1081,6 +1117,9 @@ func _capture_original_state(resolved: Dictionary) -> void:
 
 func _rollback_live_migration() -> void:
 	_unbind_timeline_workspace_state()
+	if is_instance_valid(_persistent_timeline_bar):
+		_persistent_timeline_bar.queue_free()
+		_persistent_timeline_bar = null
 	layout_store.autosave_enabled = false
 	for module_id in get_panel_ids():
 		if surface.get_module_placement(module_id) != WorkspaceSurface.Placement.NONE:
@@ -1320,6 +1359,7 @@ func _on_workspace_resized() -> void:
 		layout_store.autosave_enabled = prev_autosave
 		layout_store.save_current_layout()
 	_update_canvas_chrome_geometry.call_deferred()
+	_layout_persistent_timeline_bar()
 
 
 func _update_main_canvas_rect() -> void:
@@ -1417,6 +1457,113 @@ func _bind_ruler_project() -> void:
 
 func _on_document_resized() -> void:
 	_update_canvas_chrome_geometry.call_deferred()
+
+
+## 确保隐藏时间轴时底部仍保留 Undo/Redo/History/FX/Export 与恢复时间轴快捷栏。
+func _ensure_persistent_timeline_bar() -> void:
+	if is_instance_valid(_persistent_timeline_bar) or not is_instance_valid(ui_root):
+		return
+	var bar := PanelContainer.new()
+	bar.name = &"PersistentTimelineBar"
+	bar.visible = false
+	bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	bar.z_index = 20
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.11, 0.12, 0.16, 0.92)
+	style.border_color = Color(1.0, 1.0, 1.0, 0.2)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	bar.add_theme_stylebox_override(&"panel", style)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override(&"margin_left", 8)
+	margin.add_theme_constant_override(&"margin_right", 8)
+	margin.add_theme_constant_override(&"margin_top", 5)
+	margin.add_theme_constant_override(&"margin_bottom", 5)
+	bar.add_child(margin)
+	var row := HBoxContainer.new()
+	row.name = &"ActionsRow"
+	row.add_theme_constant_override(&"separation", 6)
+	margin.add_child(row)
+
+	var entries := [
+		[&"UndoButton", "Undo", &"undo"],
+		[&"RedoButton", "Redo", &"redo"],
+		[&"HistoryButton", "History", &"history"],
+		[&"EffectsButton", "FX", &"effects"],
+		[&"ExportButton", "Export", &"export"],
+	]
+	for entry in entries:
+		var btn := _make_persistent_bar_button(entry[0], entry[1])
+		var action: StringName = entry[2]
+		btn.pressed.connect(_on_persistent_bar_action.bind(action, btn))
+		row.add_child(btn)
+
+	var sep := VSeparator.new()
+	row.add_child(sep)
+	var restore_btn := _make_persistent_bar_button(&"ShowTimelineButton", "Timeline ▲")
+	restore_btn.pressed.connect(set_panel_visible.bind(Builtins.TIMELINE_ID, true))
+	row.add_child(restore_btn)
+
+	ui_root.add_child(bar)
+	_persistent_timeline_bar = bar
+
+
+func _make_persistent_bar_button(node_name: StringName, label_key: String) -> Button:
+	var btn := Button.new()
+	btn.name = node_name
+	btn.text = tr(label_key)
+	btn.custom_minimum_size = Vector2(44.0, 38.0)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	return btn
+
+
+func _on_persistent_bar_action(action: StringName, anchor: Button) -> void:
+	match action:
+		&"undo":
+			if Global.current_project != null:
+				Global.current_project.commit_undo()
+		&"redo":
+			if Global.current_project != null:
+				Global.current_project.commit_redo()
+		&"history":
+			if Global.current_project != null and is_instance_valid(Global.top_menu_container):
+				Global.top_menu_container.edit_menu_id_pressed(Global.EditMenu.UNDO_HISTORY)
+		&"effects":
+			if Global.current_project != null and is_instance_valid(Global.top_menu_container):
+				Global.top_menu_container.popup_effects_menu(anchor)
+		&"export":
+			if Global.current_project != null and is_instance_valid(Global.top_menu_container):
+				Global.top_menu_container.file_menu_id_pressed(Global.FileMenu.EXPORT_AS)
+
+
+func _sync_persistent_timeline_bar() -> void:
+	if not live:
+		if is_instance_valid(_persistent_timeline_bar):
+			_persistent_timeline_bar.visible = false
+		return
+	_ensure_persistent_timeline_bar()
+	if not is_instance_valid(_persistent_timeline_bar):
+		return
+	var should_show := not is_panel_visible(Builtins.TIMELINE_ID)
+	_persistent_timeline_bar.visible = should_show
+	if should_show:
+		_persistent_timeline_bar.move_to_front()
+		_layout_persistent_timeline_bar()
+
+
+func _layout_persistent_timeline_bar() -> void:
+	if not is_instance_valid(_persistent_timeline_bar) or not _persistent_timeline_bar.visible:
+		return
+	if not is_instance_valid(ui_root):
+		return
+	var bar_size := _persistent_timeline_bar.get_combined_minimum_size()
+	var x := clampf(
+		(ui_root.size.x - bar_size.x) * 0.5, 8.0, maxf(8.0, ui_root.size.x - bar_size.x - 8.0)
+	)
+	var y := maxf(8.0, ui_root.size.y - bar_size.y - 10.0)
+	_persistent_timeline_bar.position = Vector2(x, y)
+	_persistent_timeline_bar.size = bar_size
 
 
 func _update_canvas_chrome_geometry() -> void:
@@ -1569,7 +1716,11 @@ func _clear_setup() -> void:
 	_palette_color_separator = null
 	_palette_color_states.clear()
 	_left_tool_options_state.clear()
+	_ui_profile_3 = null
 	_ui_profile_4 = null
+	if is_instance_valid(_persistent_timeline_bar):
+		_persistent_timeline_bar.queue_free()
+	_persistent_timeline_bar = null
 	_tools_palette_state.clear()
 	_project_tabs_height = 0.0
 	_single_project_editor = false

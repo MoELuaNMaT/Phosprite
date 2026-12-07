@@ -17,11 +17,20 @@ var _last_mouse_position := Vector2.INF  ## The last position of the mouse
 ## chained means Krita-like behavior, single means Aseprite-like.
 var _bezier_mode: int = Bezier.CHAINED
 var _current_state: int = SingleState.START  ## Current state of the bezier curve (in SINGLE mode)
+var _action_bar: PanelContainer
+var _finish_button: Button
 
 @onready var bezier_mode_buttons: Array[Button] = [
 	$BezierOptions/BezierMode/Chained,
 	$BezierOptions/BezierMode/Single,
 ]
+
+
+func get_ui3_quick_controls_spec() -> Array[Dictionary]:
+	return [
+		{&"kind": &"slider", &"path": ^"Brush/BrushSize", &"title": "Size", &"is_size": true},
+		{&"kind": &"color_swatches"},
+	]
 
 
 func _init() -> void:
@@ -132,20 +141,7 @@ func _input(event: InputEvent) -> void:
 				elif event.is_action_released("shape_perfect"):
 					_editing_out_control_point = false
 			if event.is_action_pressed("change_tool_mode"):  # Control removes the last added point
-				if _curve.point_count > 1:
-					match _current_state:
-						SingleState.START:  # Point removed in CHAINED mode
-							_curve.remove_point(_curve.point_count - 1)
-						SingleState.MIDDLE_A:  # End point is to be removed in SINGLE mode
-							_curve.remove_point(_curve.point_count - 1)
-							_curve.set_point_out(0, Vector2.ZERO)
-							_editing_bezier = false
-							_current_state -= 1
-						SingleState.MIDDLE_B:  # Bezier curvature is to be reset in SINGLE mode
-							_curve.set_point_out(
-								0, _last_mouse_position - _curve.get_point_position(0)
-							)
-							_current_state -= 1
+				undo_last_point()
 	else:
 		super(event)
 
@@ -177,6 +173,7 @@ func draw_start(pos: Vector2i) -> void:
 	if _bezier_mode == Bezier.SINGLE:
 		_current_state += 1
 	_fill_inside_rect = Rect2i(pos, Vector2i.ZERO)
+	_update_action_bar()
 
 
 func draw_move(pos: Vector2i) -> void:
@@ -190,6 +187,17 @@ func draw_move(pos: Vector2i) -> void:
 		if not _editing_out_control_point:
 			_curve.set_point_in(_curve.point_count - 1, current_position)
 		_curve.set_point_out(_curve.point_count - 1, -current_position)
+	elif _drawing and _bezier_mode == Bezier.SINGLE and _current_state >= SingleState.MIDDLE_A:
+		_editing_bezier = true
+		_last_mouse_position = Vector2(pos)
+		var target := Vector2(pos) + Vector2(0.5, 0.5)
+		if _current_state == SingleState.MIDDLE_A:
+			_curve.set_point_out(0, target - _curve.get_point_position(0))
+		_curve.set_point_in(
+			_curve.point_count - 1, target - _curve.get_point_position(_curve.point_count - 1)
+		)
+		if is_instance_valid(Global.canvas) and is_instance_valid(Global.canvas.previews):
+			Global.canvas.previews.queue_redraw()
 
 
 func draw_end(pos: Vector2i) -> void:
@@ -203,7 +211,49 @@ func draw_end(pos: Vector2i) -> void:
 		or _current_state == SingleState.READY
 	):
 		_draw_shape()
+	_update_action_bar()
 	super.draw_end(pos)
+
+
+func finish_curve() -> void:
+	if _drawing and _curve.point_count >= 2:
+		_draw_shape()
+
+
+func undo_last_point() -> void:
+	if not _drawing:
+		return
+	if _curve.point_count <= 1:
+		cancel_tool()
+		return
+	match _current_state:
+		SingleState.START:
+			_curve.remove_point(_curve.point_count - 1)
+		SingleState.MIDDLE_A:
+			_curve.remove_point(_curve.point_count - 1)
+			_curve.set_point_out(0, Vector2.ZERO)
+			_editing_bezier = false
+			_current_state -= 1
+		SingleState.MIDDLE_B:
+			_curve.set_point_out(0, _last_mouse_position - _curve.get_point_position(0))
+			_current_state -= 1
+		_:
+			_curve.remove_point(_curve.point_count - 1)
+	if is_instance_valid(Global.canvas) and is_instance_valid(Global.canvas.previews):
+		Global.canvas.previews.queue_redraw()
+	_update_action_bar()
+
+
+func is_tool_overlay_point(screen_point: Vector2) -> bool:
+	return (
+		is_instance_valid(_action_bar)
+		and _action_bar.visible
+		and _action_bar.is_visible_in_tree()
+		and is_instance_valid(Global.main_viewport)
+		and _action_bar.get_global_rect().has_point(
+			Global.main_viewport.get_global_transform_with_canvas() * screen_point
+		)
+	)
 
 
 func cancel_tool() -> void:
@@ -303,6 +353,7 @@ func _clear() -> void:
 	if _drawing:
 		Tools.active_multi_state_tools -= 1
 		_drawing = false
+	_hide_action_bar()
 	if is_instance_valid(Global.canvas) and is_instance_valid(Global.canvas.previews_sprite):
 		Global.canvas.previews_sprite.texture = null
 	_editing_out_control_point = false
@@ -387,4 +438,111 @@ func _exit_tree() -> void:
 	# the pointer is released. Always clear that state before BaseDrawTool performs its
 	# generic exit cleanup so switching tools cannot finalize a stale curve implicitly.
 	cancel_tool()
+	_destroy_action_bar()
 	super()
+
+
+func _ensure_action_bar() -> void:
+	if is_instance_valid(_action_bar) and not _action_bar.is_queued_for_deletion():
+		return
+	if not is_inside_tree() or not is_instance_valid(Global.control):
+		return
+	if not is_instance_valid(Global.main_viewport):
+		return
+	_action_bar = PanelContainer.new()
+	_action_bar.name = &"CurveToolActionBar"
+	_action_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_action_bar.visible = false
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.11, 0.12, 0.15, 0.96)
+	style.border_color = Color(1.0, 1.0, 1.0, 0.18)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.set_content_margin_all(6)
+	_action_bar.add_theme_stylebox_override(&"panel", style)
+	_action_bar.tree_entered.connect(_position_action_bar)
+	Global.control.add_child.call_deferred(_action_bar)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", 6)
+	_action_bar.add_child(row)
+
+	_finish_button = Button.new()
+	_finish_button.text = tr("Finish")
+	_finish_button.custom_minimum_size = Vector2(68.0, 44.0)
+	_finish_button.focus_mode = Control.FOCUS_NONE
+	_finish_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	var finish_style := StyleBoxFlat.new()
+	finish_style.bg_color = Color(0.16, 0.52, 0.86, 1.0)
+	finish_style.set_corner_radius_all(6)
+	_finish_button.add_theme_stylebox_override(&"normal", finish_style)
+	_finish_button.pressed.connect(finish_curve)
+	row.add_child(_finish_button)
+
+	var undo_btn := Button.new()
+	undo_btn.text = tr("Undo Pt")
+	undo_btn.custom_minimum_size = Vector2(68.0, 44.0)
+	undo_btn.focus_mode = Control.FOCUS_NONE
+	undo_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	undo_btn.pressed.connect(undo_last_point)
+	row.add_child(undo_btn)
+
+	var cancel_btn := Button.new()
+	cancel_btn.text = tr("Cancel")
+	cancel_btn.custom_minimum_size = Vector2(64.0, 44.0)
+	cancel_btn.focus_mode = Control.FOCUS_NONE
+	cancel_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	cancel_btn.pressed.connect(cancel_tool)
+	row.add_child(cancel_btn)
+
+
+func _update_action_bar() -> void:
+	if not _drawing:
+		_hide_action_bar()
+		return
+	_ensure_action_bar()
+	if not is_instance_valid(_action_bar):
+		return
+	if is_instance_valid(_finish_button):
+		_finish_button.disabled = _curve.point_count < 2
+	if _action_bar.is_inside_tree():
+		_position_action_bar()
+	_action_bar.show()
+
+
+func _hide_action_bar() -> void:
+	if is_instance_valid(_action_bar):
+		_action_bar.hide()
+
+
+func _destroy_action_bar() -> void:
+	_finish_button = null
+	if is_instance_valid(_action_bar):
+		_action_bar.queue_free()
+	_action_bar = null
+
+
+func _position_action_bar() -> void:
+	if (
+		not is_instance_valid(_action_bar)
+		or not is_instance_valid(Global.control)
+		or not is_instance_valid(Global.main_viewport)
+	):
+		return
+	var viewport_to_screen := Global.main_viewport.get_global_transform_with_canvas()
+	var screen_to_root := Global.control.get_global_transform_with_canvas().affine_inverse()
+	var viewport_to_root := screen_to_root * viewport_to_screen
+	var top_left := viewport_to_root * Vector2.ZERO
+	var bottom_right := viewport_to_root * Global.main_viewport.size
+	var area := Rect2(top_left, bottom_right - top_left).abs()
+	var bar_size := _action_bar.get_combined_minimum_size()
+	var pos := Vector2(
+		area.position.x + (area.size.x - bar_size.x) * 0.5, area.end.y - bar_size.y - 16.0
+	)
+	pos.x = clampf(
+		pos.x, area.position.x + 8.0, maxf(area.position.x + 8.0, area.end.x - bar_size.x - 8.0)
+	)
+	pos.y = clampf(
+		pos.y, area.position.y + 8.0, maxf(area.position.y + 8.0, area.end.y - bar_size.y - 8.0)
+	)
+	_action_bar.position = pos

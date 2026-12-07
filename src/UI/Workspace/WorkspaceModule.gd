@@ -25,7 +25,7 @@ enum ResizeEdge {
 	TOP = 8,
 }
 
-const INTERACTION_TARGET_SIZE := 28.0
+const INTERACTION_TARGET_SIZE := 36.0
 const RESIZE_EDGE_HIT_SIZE := 18.0
 const FLOATING_RESIZE_OUTER_HIT_SIZE := 14.0
 const CORNER_RESIZE_HIT_SIZE := 30.0
@@ -339,6 +339,8 @@ func get_header_height() -> float:
 	if not _header_chrome_visible:
 		return 0.0
 	var height := _visual_theme.HEADER_HEIGHT if _visual_theme != null else INTERACTION_TARGET_SIZE
+	if _visual_theme != null and _visual_theme.default_font_size > 16:
+		height = maxf(height, float(_visual_theme.default_font_size) + 12.0)
 	if is_instance_valid(_header_accessory):
 		height = maxf(height, _header_accessory.get_combined_minimum_size().y)
 	return height

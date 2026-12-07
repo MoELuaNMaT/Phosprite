@@ -18,7 +18,11 @@ const POINTER_IDENTITY_SINGLETON := &"PhospritePointerIdentity"
 const CANVAS_TOUCH_BLOCKER_GROUP := &"CanvasTouchBlockers"
 const PREFERENCE_SECTION := "preferences"
 const FINGER_POLICY_KEY := "finger_policy"
+const TWO_FINGER_UNDO_REDO_KEY := "ios_two_finger_undo_redo_enabled"
+const FINGER_LONG_PRESS_PICK_KEY := "ios_finger_long_press_color_pick_enabled"
 const DEFAULT_FINGER_POLICY := FingerPolicy.PENCIL_PRIORITY
+const GESTURE_HUD_CANVAS_LAYER := 98
+const GESTURE_HUD_DURATION_SECONDS := 1.1
 const TWO_FINGER_EPSILON := 0.01
 const FINGER_LONG_PRESS_ANIMATION_DELAY_SECONDS := 0.2
 const FINGER_LONG_PRESS_SECONDS := 0.5
@@ -92,9 +96,16 @@ var _clock_override_ms := -1
 var _last_navigation_centroid := Vector2.ZERO
 var _last_navigation_distance := 0.0
 var _finger_policy := DEFAULT_FINGER_POLICY
+var _two_finger_undo_redo_enabled := true
+var _finger_long_press_pick_enabled := true
 var _initialized := false
 var _long_press_indicator_layer: CanvasLayer
 var _long_press_indicator: Node2D
+var _gesture_hud_layer: CanvasLayer
+var _gesture_hud_panel: PanelContainer
+var _gesture_hud_label: Label
+var _gesture_hud_tween: Tween
+var _gesture_hud_generation := 0
 var _pointer_identity_bridge_override: Object
 
 
@@ -148,6 +159,24 @@ static func direct_content_allowed(policy: int, pencil_active: bool) -> bool:
 		FingerPolicy.PENCIL_PRIORITY:
 			return true
 	return false
+
+
+## 即使在仅手指导航模式下，显式切换到 ColorPicker 吸管或发起单次吸色请求时仍允许单指吸色。
+static func direct_color_pick_allowed(
+	_policy: int, pencil_active: bool, primary_tool_name: StringName, one_shot_requested: bool
+) -> bool:
+	if pencil_active:
+		return false
+	return one_shot_requested or primary_tool_name == &"ColorPicker"
+
+
+## PENCIL_PRIORITY 模式下，收笔冷却期内的单指触控视为手掌残留，拦截普通绘制避免误触编辑。
+static func should_reject_palm_edit_in_pencil_cooldown(
+	policy: int, in_cooldown: bool, hits_handle: bool, is_color_pick: bool
+) -> bool:
+	if policy != FingerPolicy.PENCIL_PRIORITY or not in_cooldown:
+		return false
+	return not hits_handle and not is_color_pick
 
 
 static func direct_content_navigation_takeover_allowed(
@@ -283,6 +312,37 @@ func initialize() -> void:
 	)
 	if _finger_policy < FingerPolicy.UNRESTRICTED or _finger_policy > FingerPolicy.PENCIL_PRIORITY:
 		_finger_policy = DEFAULT_FINGER_POLICY
+	_two_finger_undo_redo_enabled = bool(
+		Global.config_cache.get_value(PREFERENCE_SECTION, TWO_FINGER_UNDO_REDO_KEY, true)
+	)
+	_finger_long_press_pick_enabled = bool(
+		Global.config_cache.get_value(PREFERENCE_SECTION, FINGER_LONG_PRESS_PICK_KEY, true)
+	)
+
+
+func is_two_finger_undo_redo_enabled() -> bool:
+	return _two_finger_undo_redo_enabled
+
+
+func set_two_finger_undo_redo_enabled(enabled: bool, persist := true) -> void:
+	_two_finger_undo_redo_enabled = enabled
+	if not enabled:
+		_clear_two_finger_tap_candidate()
+		_clear_three_finger_tap_candidate()
+	if persist and Global.config_cache != null:
+		Global.config_cache.set_value(PREFERENCE_SECTION, TWO_FINGER_UNDO_REDO_KEY, enabled)
+		Global.config_cache.save(Global.CONFIG_PATH)
+
+
+func is_finger_long_press_pick_enabled() -> bool:
+	return _finger_long_press_pick_enabled
+
+
+func set_finger_long_press_pick_enabled(enabled: bool, persist := true) -> void:
+	_finger_long_press_pick_enabled = enabled
+	if persist and Global.config_cache != null:
+		Global.config_cache.set_value(PREFERENCE_SECTION, FINGER_LONG_PRESS_PICK_KEY, enabled)
+		Global.config_cache.save(Global.CONFIG_PATH)
 
 
 func is_enabled() -> bool:
@@ -315,6 +375,8 @@ func handle_event(canvas: Node2D, event: InputEvent) -> bool:
 func install_preferences_ui(scene_root: Node) -> void:
 	if not is_enabled() or not is_instance_valid(scene_root):
 		return
+	if not _initialized:
+		initialize()
 	var preferences_dialog := scene_root.find_child("PreferencesDialog", true, false)
 	if not is_instance_valid(preferences_dialog):
 		return
@@ -322,6 +384,8 @@ func install_preferences_ui(scene_root: Node) -> void:
 	if not is_instance_valid(options):
 		return
 	_install_finger_policy_preference(options)
+	_install_gesture_toggle_preferences(options)
+	reorder_ipad_touch_preferences_to_top(options)
 
 
 func reset(canvas: Node2D) -> void:
@@ -342,6 +406,8 @@ func reset(canvas: Node2D) -> void:
 	_clear_three_finger_tap_candidate()
 	_clear_pointer_identity_pending()
 	_dismiss_long_press_indicator()
+	if is_instance_valid(_gesture_hud_layer):
+		_gesture_hud_layer.visible = false
 	if is_instance_valid(canvas):
 		canvas.set_adapter_tool_preview_active(false)
 		canvas.queue_redraw()
@@ -363,8 +429,12 @@ func _install_finger_policy_preference(options: GridContainer) -> void:
 
 	var label := Label.new()
 	label.name = "FingerPolicyLabel"
-	label.text = "Finger input mode"
-	label.tooltip_text = "Controls whether direct touch can edit the canvas when using iPad."
+	label.text = str(TranslationServer.translate("Finger input mode"))
+	label.tooltip_text = str(
+		TranslationServer.translate(
+			"Controls whether direct touch can edit the canvas when using iPad."
+		)
+	)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	# Preferences uses a three-column grid after it inserts restore buttons. This spacer keeps
@@ -376,20 +446,96 @@ func _install_finger_policy_preference(options: GridContainer) -> void:
 	option.name = "FingerPolicyOptionButton"
 	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	option.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	option.tooltip_text = (
-		"Unrestricted allows direct touch editing. Navigation only reserves fingers for canvas "
-		+ "navigation. Pencil priority allows finger editing while Pencil is idle. While Pencil "
-		+ "owns the canvas, direct touches are ignored until they are released."
+	option.tooltip_text = str(
+		(
+			TranslationServer
+			. translate(
+				(
+					"Unrestricted allows direct touch editing. Navigation only reserves fingers for canvas "
+					+ "navigation. Pencil priority allows finger editing while Pencil is idle. While Pencil "
+					+ "owns the canvas, direct touches are ignored until they are released."
+				)
+			)
+		)
 	)
-	option.add_item("Unrestricted", FingerPolicy.UNRESTRICTED)
-	option.add_item("Finger navigation only", FingerPolicy.FINGER_NAVIGATION_ONLY)
-	option.add_item("Pencil priority", FingerPolicy.PENCIL_PRIORITY)
+	option.add_item(str(TranslationServer.translate("Unrestricted")), FingerPolicy.UNRESTRICTED)
+	option.add_item(
+		str(TranslationServer.translate("Finger navigation only")),
+		FingerPolicy.FINGER_NAVIGATION_ONLY
+	)
+	option.add_item(
+		str(TranslationServer.translate("Pencil priority")), FingerPolicy.PENCIL_PRIORITY
+	)
 	option.select(option.get_item_index(_finger_policy))
 	option.item_selected.connect(_on_finger_policy_selected.bind(option))
 
 	options.add_child(label)
 	options.add_child(spacer)
 	options.add_child(option)
+
+
+func _install_gesture_toggle_preferences(options: GridContainer) -> void:
+	if not options.has_node("TwoFingerUndoRedoCheckBox"):
+		var undo_label := Label.new()
+		undo_label.name = "TwoFingerUndoRedoLabel"
+		undo_label.text = TranslationServer.translate("双指撤销 / 三指重做")
+		undo_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var undo_spacer := Control.new()
+		undo_spacer.name = "TwoFingerUndoRedoSpacer"
+		var undo_check := CheckBox.new()
+		undo_check.name = "TwoFingerUndoRedoCheckBox"
+		undo_check.text = TranslationServer.translate("启用轻点手势")
+		undo_check.focus_mode = Control.FOCUS_NONE
+		undo_check.button_pressed = _two_finger_undo_redo_enabled
+		undo_check.toggled.connect(
+			func(pressed: bool) -> void: set_two_finger_undo_redo_enabled(pressed, true)
+		)
+		options.add_child(undo_label)
+		options.add_child(undo_spacer)
+		options.add_child(undo_check)
+
+	if not options.has_node("FingerLongPressPickCheckBox"):
+		var pick_label := Label.new()
+		pick_label.name = "FingerLongPressPickLabel"
+		pick_label.text = TranslationServer.translate("单指长按吸色")
+		pick_label.tooltip_text = TranslationServer.translate("关闭后，手指使用画笔等工具按下即立即落点，不再等待长按吸色。")
+		pick_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var pick_spacer := Control.new()
+		pick_spacer.name = "FingerLongPressPickSpacer"
+		var pick_check := CheckBox.new()
+		pick_check.name = "FingerLongPressPickCheckBox"
+		pick_check.text = TranslationServer.translate("启用长按吸色")
+		pick_check.focus_mode = Control.FOCUS_NONE
+		pick_check.button_pressed = _finger_long_press_pick_enabled
+		pick_check.toggled.connect(
+			func(pressed: bool) -> void: set_finger_long_press_pick_enabled(pressed, true)
+		)
+		options.add_child(pick_label)
+		options.add_child(pick_spacer)
+		options.add_child(pick_check)
+
+
+## 将 iPad 核心手势与指触开关置于 Tools & Input 顶部，避免被桌面残余项挤到最底。
+func reorder_ipad_touch_preferences_to_top(options: GridContainer) -> void:
+	if not is_instance_valid(options):
+		return
+	var ordered_names: Array[String] = [
+		"FingerPolicyLabel",
+		"FingerPolicySpacer",
+		"FingerPolicyOptionButton",
+		"TwoFingerUndoRedoLabel",
+		"TwoFingerUndoRedoSpacer",
+		"TwoFingerUndoRedoCheckBox",
+		"FingerLongPressPickLabel",
+		"FingerLongPressPickSpacer",
+		"FingerLongPressPickCheckBox",
+	]
+	var target_index := 0
+	for node_name in ordered_names:
+		var child := options.get_node_or_null(NodePath(node_name))
+		if is_instance_valid(child) and child.get_parent() == options:
+			options.move_child(child, target_index)
+			target_index += 1
 
 
 func _screen_position_inside_main_viewport(viewport_position: Vector2) -> bool:
@@ -499,6 +645,10 @@ func _begin_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 		and canvas.selection.is_selection_menu_point(event.position)
 	):
 		return
+	if is_instance_valid(canvas.crop_rect) and canvas.crop_rect.is_crop_menu_point(event.position):
+		return
+	if Tools.is_active_tool_overlay_point(event.position):
+		return
 	if not _screen_position_inside_main_viewport(event.position):
 		return
 	if _touches.is_empty():
@@ -578,10 +728,19 @@ func _begin_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 		return
 
 	if direct_content_allowed(_finger_policy, false):
+		var is_explicit_color_pick := (
+			_touch_color_sampler_requested or _primary_tool_name() == &"ColorPicker"
+		)
+		var hits_handle := _hits_active_transform_handle(canvas, event.position)
+		if should_reject_palm_edit_in_pencil_cooldown(
+			_finger_policy, is_in_pencil_cooldown(_now_ms()), hits_handle, is_explicit_color_pick
+		):
+			_try_begin_navigation()
+			return
 		if not _viewport_position_can_start_primary_tool(canvas, event.position):
 			_try_begin_navigation()
 			return
-		if _hits_active_transform_handle(canvas, event.position):
+		if hits_handle:
 			_start_content(canvas, event.index, event.position)
 		elif _touch_color_sampler_requested:
 			_start_direct_color_pick(
@@ -591,11 +750,29 @@ func _begin_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 			_start_direct_color_pick(
 				canvas, event.index, event.position, _primary_color_picker_mode(), false
 			)
-		elif should_defer_finger_content_for_long_press(_primary_tool_name()):
+		elif (
+			_finger_long_press_pick_enabled
+			and should_defer_finger_content_for_long_press(_primary_tool_name())
+		):
 			_start_pending_content(canvas, event.index, event.position)
 		else:
 			_start_content(canvas, event.index, event.position)
 	else:
+		if (
+			direct_color_pick_allowed(
+				_finger_policy, false, _primary_tool_name(), _touch_color_sampler_requested
+			)
+			and _viewport_position_can_start_primary_tool(canvas, event.position)
+		):
+			if _touch_color_sampler_requested:
+				_start_direct_color_pick(
+					canvas, event.index, event.position, COLOR_SAMPLING.TOP_COLOR, true
+				)
+			else:
+				_start_direct_color_pick(
+					canvas, event.index, event.position, _primary_color_picker_mode(), false
+				)
+			return
 		_try_begin_navigation()
 
 
@@ -676,8 +853,8 @@ func _end_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 		_release_shared_touch_tracking(event.index)
 		return
 
-	_finish_two_finger_tap_release(event.index, event.position)
-	_finish_three_finger_tap_release(event.index, event.position)
+	_finish_two_finger_tap_release(event.index, event.position, canvas)
+	_finish_three_finger_tap_release(event.index, event.position, canvas)
 	if _content_touch_id == event.index:
 		_end_content(canvas, event.index, event.position)
 	_release_shared_touch_tracking(event.index)
@@ -1095,7 +1272,6 @@ func _try_promote_direct_content_to_navigation(canvas: Node2D) -> bool:
 	elif was_long_press_picking:
 		_dismiss_long_press_indicator()
 	elif not was_pending or had_active_stroke:
-		_cancel_active_tool()
 		_cancel_active_tool(canvas)
 		_refresh_canceled_canvas(canvas)
 	_cancel_long_press_indicator()
@@ -1148,7 +1324,7 @@ func _begin_navigation_pair(pair_ids: PackedInt32Array) -> void:
 
 func _begin_two_finger_tap_candidate(pair_ids: PackedInt32Array) -> void:
 	_clear_two_finger_tap_candidate()
-	if pair_ids.size() != 2:
+	if not _two_finger_undo_redo_enabled or pair_ids.size() != 2:
 		return
 	if (
 		_chord_max_direct_touches > 2
@@ -1195,7 +1371,9 @@ func _two_finger_tap_pair_within_slop() -> bool:
 	return true
 
 
-func _finish_two_finger_tap_release(touch_id: int, release_position: Vector2) -> void:
+func _finish_two_finger_tap_release(
+	touch_id: int, release_position: Vector2, canvas: Node2D = null
+) -> void:
 	if not _two_finger_tap_valid or touch_id not in _two_finger_tap_ids:
 		return
 	var now_ms := _now_ms()
@@ -1211,10 +1389,30 @@ func _finish_two_finger_tap_release(touch_id: int, release_position: Vector2) ->
 		_two_finger_tap_released_ids.append(touch_id)
 	if _two_finger_tap_released_ids.size() < 2:
 		return
-	var should_undo := _two_finger_tap_valid
+	var should_undo := _two_finger_tap_valid and _two_finger_undo_redo_enabled
 	_clear_two_finger_tap_candidate()
 	if should_undo and Global.current_project != null:
+		var had_undo := (
+			is_instance_valid(Global.current_project.undo_redo)
+			and Global.current_project.undo_redo.has_undo()
+		)
+		var action_name := (
+			Global.current_project.undo_redo.get_current_action_name() if had_undo else ""
+		)
 		Global.current_project.commit_undo()
+		if had_undo:
+			var hud_text: String = (
+				str(TranslationServer.translate("已撤销"))
+				if action_name.is_empty()
+				else (
+					"%s：%s"
+					% [
+						str(TranslationServer.translate("已撤销")),
+						str(TranslationServer.translate(action_name)),
+					]
+				)
+			)
+			show_gesture_hud(canvas, hud_text)
 
 
 func _clear_two_finger_tap_candidate() -> void:
@@ -1226,7 +1424,8 @@ func _clear_two_finger_tap_candidate() -> void:
 
 func _try_begin_three_finger_tap_candidate() -> void:
 	if (
-		_pencil_touch_id != -1
+		not _two_finger_undo_redo_enabled
+		or _pencil_touch_id != -1
 		or _chord_max_direct_touches != 3
 		or _chord_navigation_moved
 		or _chord_had_active_content
@@ -1280,7 +1479,9 @@ func _three_finger_tap_trio_within_slop() -> bool:
 	return true
 
 
-func _finish_three_finger_tap_release(touch_id: int, release_position: Vector2) -> void:
+func _finish_three_finger_tap_release(
+	touch_id: int, release_position: Vector2, canvas: Node2D = null
+) -> void:
 	if not _three_finger_tap_valid or touch_id not in _three_finger_tap_ids:
 		return
 	if _chord_max_direct_touches != 3 or _chord_navigation_moved or _chord_had_active_content:
@@ -1299,10 +1500,99 @@ func _finish_three_finger_tap_release(touch_id: int, release_position: Vector2) 
 		_three_finger_tap_released_ids.append(touch_id)
 	if _three_finger_tap_released_ids.size() < 3:
 		return
-	var should_redo := _three_finger_tap_valid
+	var should_redo := _three_finger_tap_valid and _two_finger_undo_redo_enabled
 	_clear_three_finger_tap_candidate()
 	if should_redo and Global.current_project != null:
+		var had_redo := (
+			is_instance_valid(Global.current_project.undo_redo)
+			and Global.current_project.undo_redo.has_redo()
+		)
+		var action_name := ""
+		if had_redo:
+			var next_idx := Global.current_project.undo_redo.get_current_action() + 1
+			if next_idx >= 0 and next_idx < Global.current_project.undo_redo.get_action_count():
+				action_name = Global.current_project.undo_redo.get_action_name(next_idx)
 		Global.current_project.commit_redo()
+		if had_redo:
+			var hud_text: String = (
+				str(TranslationServer.translate("已重做"))
+				if action_name.is_empty()
+				else (
+					"%s：%s"
+					% [
+						str(TranslationServer.translate("已重做")),
+						str(TranslationServer.translate(action_name)),
+					]
+				)
+			)
+			show_gesture_hud(canvas, hud_text)
+
+
+func show_gesture_hud(
+	canvas: Node2D, text: String, duration := GESTURE_HUD_DURATION_SECONDS
+) -> void:
+	if text.is_empty():
+		return
+	var host_viewport: Viewport = null
+	if is_instance_valid(canvas) and canvas.is_inside_tree():
+		host_viewport = canvas.get_viewport()
+	elif is_instance_valid(Global.main_viewport) and Global.main_viewport.is_inside_tree():
+		host_viewport = Global.main_viewport.get_viewport()
+	if not is_instance_valid(host_viewport):
+		return
+	if not is_instance_valid(_gesture_hud_layer):
+		_gesture_hud_layer = CanvasLayer.new()
+		_gesture_hud_layer.name = &"GestureUndoRedoHudLayer"
+		_gesture_hud_layer.layer = GESTURE_HUD_CANVAS_LAYER
+		_gesture_hud_layer.visible = false
+		host_viewport.add_child(_gesture_hud_layer)
+		var anchor := Control.new()
+		anchor.set_anchors_preset(Control.PRESET_TOP_WIDE)
+		anchor.offset_top = 52.0
+		anchor.offset_bottom = 88.0
+		anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_gesture_hud_layer.add_child(anchor)
+		var center := CenterContainer.new()
+		center.set_anchors_preset(Control.PRESET_FULL_RECT)
+		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		anchor.add_child(center)
+		_gesture_hud_panel = PanelContainer.new()
+		_gesture_hud_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.10, 0.11, 0.15, 0.88)
+		style.border_color = Color(0.45, 0.72, 1.0, 0.8)
+		style.set_border_width_all(1)
+		style.set_corner_radius_all(14)
+		style.content_margin_left = 14.0
+		style.content_margin_right = 14.0
+		style.content_margin_top = 5.0
+		style.content_margin_bottom = 5.0
+		_gesture_hud_panel.add_theme_stylebox_override(&"panel", style)
+		center.add_child(_gesture_hud_panel)
+		_gesture_hud_label = Label.new()
+		_gesture_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_gesture_hud_label.add_theme_font_size_override(&"font_size", 13)
+		_gesture_hud_label.add_theme_color_override(&"font_color", Color.WHITE)
+		_gesture_hud_panel.add_child(_gesture_hud_label)
+	_gesture_hud_generation += 1
+	var generation := _gesture_hud_generation
+	_gesture_hud_label.text = text
+	_gesture_hud_layer.visible = true
+	_gesture_hud_panel.modulate = Color(1.0, 1.0, 1.0, 0.0)
+	if is_instance_valid(_gesture_hud_tween):
+		_gesture_hud_tween.kill()
+	_gesture_hud_tween = host_viewport.create_tween()
+	_gesture_hud_tween.tween_property(_gesture_hud_panel, "modulate:a", 1.0, 0.1)
+	_gesture_hud_tween.tween_interval(maxf(duration, 0.2))
+	_gesture_hud_tween.tween_property(_gesture_hud_panel, "modulate:a", 0.0, 0.2)
+	_gesture_hud_tween.tween_callback(_hide_gesture_hud_if_current.bind(generation))
+
+
+func _hide_gesture_hud_if_current(generation: int) -> void:
+	if generation != _gesture_hud_generation:
+		return
+	if is_instance_valid(_gesture_hud_layer):
+		_gesture_hud_layer.visible = false
 
 
 func _clear_three_finger_tap_candidate() -> void:

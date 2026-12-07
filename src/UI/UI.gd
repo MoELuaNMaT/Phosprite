@@ -115,6 +115,8 @@ func _setup_workspace_foundation() -> void:
 		Themes.theme_switched.connect(_refresh_workspace_theme)
 	if not Global.pixel_ui_unit_changed.is_connected(_refresh_workspace_theme):
 		Global.pixel_ui_unit_changed.connect(_refresh_workspace_theme)
+	if not Global.font_size_changed.is_connected(_on_global_font_size_changed):
+		Global.font_size_changed.connect(_on_global_font_size_changed)
 	_refresh_workspace_theme()
 
 	workspace_layout_store = WORKSPACE_LAYOUT_STORE_SCRIPT.new()
@@ -194,6 +196,10 @@ func _on_ui_profile_changed(_profile_id: int) -> void:
 		var top := Global.top_menu_container as Control
 		if is_instance_valid(top):
 			top.call_deferred(&"_sync_ipad_settings_menu")
+
+
+func _on_global_font_size_changed(_new_size: int) -> void:
+	_refresh_workspace_theme()
 
 
 func _refresh_workspace_theme() -> void:

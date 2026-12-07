@@ -104,6 +104,29 @@ func prepare_stacked_option_layout() -> void:
 	_insert_option_group_dividers()
 
 
+## 返回当前工具是否在配置面板中拥有任何可见可配置项（无配置项的工具不弹出空白设置窗）。
+func has_tool_options() -> bool:
+	var header := get_node_or_null(^"Label")
+	var pending := get_children()
+	while not pending.is_empty():
+		var child: Node = pending.pop_back()
+		if child is not Control or child == color_rect or child == header:
+			continue
+		var control := child as Control
+		if control.visible:
+			if control.has_meta(OPTION_DIVIDER_META):
+				continue
+			if control is ValueSliderV2 or control is not Container:
+				return true
+			pending.append_array(control.get_children())
+	return false
+
+
+## 声明 UI3 左侧快捷栏所需控件规格；返回空数组则隐藏快捷栏。
+func get_ui3_quick_controls_spec() -> Array[Dictionary]:
+	return []
+
+
 func _apply_stacked_option_layout(root: Node) -> void:
 	for child in root.get_children():
 		if child is ValueSlider:
@@ -211,8 +234,20 @@ func _configure_sidebar_option_button(option: OptionButton) -> void:
 		SUB_OPTION_CONTROL_WIDTH if _is_inside_sub_option_panel(option) else SIDEBAR_CONTROL_WIDTH
 	)
 	option.custom_minimum_size = Vector2(
-		target_width, maxf(option.custom_minimum_size.y, COMPACT_OPTION_ROW_HEIGHT)
+		target_width, maxf(option.custom_minimum_size.y, maxf(COMPACT_OPTION_ROW_HEIGHT, 32.0))
 	)
+	var popup := option.get_popup()
+	if is_instance_valid(popup):
+		# 下拉弹层不受窄侧栏宽度的截断约束，展宽以确保完整显示中文短语。
+		popup.min_size.x = maxi(popup.min_size.x, 168)
+		if not popup.has_meta(&"_phosprite_wide_popup_hooked"):
+			popup.set_meta(&"_phosprite_wide_popup_hooked", true)
+			popup.about_to_popup.connect(
+				func() -> void:
+					if is_instance_valid(popup):
+						popup.min_size.x = maxi(popup.min_size.x, 168)
+						popup.size.x = maxi(popup.size.x, 168)
+			)
 
 
 func _configure_sidebar_color_picker_button(button: ColorPickerButton) -> void:
@@ -458,7 +493,6 @@ func _configure_inline_checkbox(checkbox: CheckBox) -> void:
 		&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"
 	]:
 		checkbox.add_theme_stylebox_override(style_name, hit_style)
-	_sync_checkbox_text_colors(checkbox)
 	_sync_checkbox_text_colors(checkbox)
 
 

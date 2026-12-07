@@ -10,6 +10,7 @@ const QIcons := preload("res://src/UI/DesignSystem/PhospriteQIcons.gd")
 const LEGACY_ICON_META := &"phosprite_legacy_header_icon"
 const LEGACY_EXPAND_META := &"phosprite_legacy_header_expand"
 
+var effects_button: Button
 var _available_width := INF
 var _applying_overflow := false
 var _managed_items: Array[Control] = []
@@ -36,6 +37,10 @@ func _notification(what: int) -> void:
 		and is_node_ready()
 	):
 		_sync_mode_switch()
+		if is_instance_valid(effects_button):
+			effects_button.tooltip_text = tr("Effects")
+			if Stage4.active_mode() == Tokens.LEGACY:
+				effects_button.text = tr("FX")
 		_refresh_item_widths()
 		_apply_overflow_layout()
 
@@ -46,6 +51,22 @@ func _ready() -> void:
 	undo_button.pressed.connect(_on_undo_pressed)
 	redo_button.pressed.connect(_on_redo_pressed)
 	undo_history_button.pressed.connect(_on_undo_history_pressed)
+	effects_button = Button.new()
+	effects_button.name = &"EffectsButton"
+	effects_button.custom_minimum_size = Vector2(36.0, 36.0)
+	effects_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	effects_button.focus_mode = Control.FOCUS_NONE
+	effects_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	effects_button.text = tr("FX")
+	effects_button.tooltip_text = tr("Effects")
+	effects_button.pressed.connect(_on_effects_pressed)
+	inline_row.add_child(effects_button)
+	inline_row.move_child(effects_button, undo_history_button.get_index() + 1)
+	for action_btn: Button in [undo_button, redo_button, undo_history_button]:
+		action_btn.custom_minimum_size = Vector2(
+			maxf(action_btn.custom_minimum_size.x, 36.0),
+			maxf(action_btn.custom_minimum_size.y, 36.0),
+		)
 	overflow_button.pressed.connect(_on_overflow_pressed)
 	share_export_button.pressed.connect(_on_share_export_pressed)
 	mode_switch_button.toggled.connect(_on_mode_switch_toggled)
@@ -59,6 +80,7 @@ func _ready() -> void:
 	_managed_items = [
 		global_tool_options, undo_button, redo_button, undo_history_button, frame_group
 	]
+	_managed_items.insert(4, effects_button)
 	_refresh_item_widths()
 	_connect_live_signals()
 	_update_frame_mark()
@@ -140,10 +162,14 @@ func _apply_overflow_layout() -> void:
 	else:
 		var overflow_width := overflow_button.get_combined_minimum_size().x
 		var budget := maxf(0.0, content_width - overflow_width - ITEM_SEPARATION)
-		# Preserve the commands that are most useful during animation work.
-		# The large Global Tool Options group overflows first on narrow windows.
+		# 窄屏下优先保留撤销、重做与含对称开关的全局工具栏，其次 FX、撤销历史和帧序号。
 		var priority: Array[Control] = [
-			undo_button, redo_button, undo_history_button, frame_group, global_tool_options
+			undo_button,
+			redo_button,
+			global_tool_options,
+			effects_button,
+			undo_history_button,
+			frame_group,
 		]
 		for item in priority:
 			var candidate: Array[Control] = []
@@ -382,6 +408,12 @@ func _on_undo_history_pressed() -> void:
 	Global.top_menu_container.edit_menu_id_pressed(Global.EditMenu.UNDO_HISTORY)
 
 
+func _on_effects_pressed() -> void:
+	if Global.current_project == null or not is_instance_valid(Global.top_menu_container):
+		return
+	Global.top_menu_container.popup_effects_menu(effects_button)
+
+
 func _update_frame_mark() -> void:
 	var project := Global.current_project
 	if project == null:
@@ -402,6 +434,7 @@ func _refresh_phosprite_chrome() -> void:
 		undo_button: &"undo",
 		redo_button: &"redo",
 		undo_history_button: &"undo_history",
+		effects_button: &"effects",
 		share_export_button: &"export_share",
 		overflow_button: &"more_overflow",
 	}
@@ -409,6 +442,7 @@ func _refresh_phosprite_chrome() -> void:
 		undo_button,
 		redo_button,
 		undo_history_button,
+		effects_button,
 		overflow_button,
 		share_export_button,
 		mode_switch_button,
@@ -427,7 +461,7 @@ func _refresh_phosprite_chrome() -> void:
 					button.icon = q_tex
 					button.expand_icon = false
 				Stage4.set_q_icon_colors(button, true)
-				if button == overflow_button:
+				if button == overflow_button or (button == effects_button and q_tex != null):
 					button.text = ""
 			else:
 				Stage4.set_q_icon_colors(button, false)
@@ -438,5 +472,7 @@ func _refresh_phosprite_chrome() -> void:
 					button.remove_meta(LEGACY_EXPAND_META)
 				if button == overflow_button:
 					button.text = "…"
+				elif button == effects_button:
+					button.text = tr("FX")
 	_refresh_item_widths()
 	_apply_overflow_layout()

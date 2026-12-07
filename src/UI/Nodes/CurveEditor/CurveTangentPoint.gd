@@ -44,19 +44,25 @@ func _on_gui_input(event: InputEvent) -> void:
 							grandparent.get_child(parent.get_index() + 1).position - parent.position
 						)
 					vector = distance * vector.normalized()
-					position = vector - OFFSET
+					position = parent.OFFSET - Vector2(3.0, 3.0) + vector
 					if event.is_control_or_command_pressed():
-						parent.get_child(1 - get_index()).position = -vector - OFFSET
+						parent.get_child(1 - get_index()).position = (
+							parent.OFFSET - Vector2(3.0, 3.0) - vector
+						)
 					parent.update_tangents()
 				else:
 					moving = true
 			else:
 				moving = false
 	elif moving and event is InputEventMouseMotion:
-		var vector := get_global_mouse_position() - parent.get_global_rect().position + OFFSET
+		var vector := (
+			get_global_mouse_position() - (parent.get_global_rect().position + parent.OFFSET)
+		)
 		vector *= signf(vector.x)
 		vector = distance * vector.normalized()
-		position = vector - OFFSET
+		position = parent.OFFSET - Vector2(3.0, 3.0) + vector
 		if event.is_command_or_control_pressed():
-			parent.get_child(1 - get_index()).position = -vector - OFFSET
+			parent.get_child(1 - get_index()).position = (
+				parent.OFFSET - Vector2(3.0, 3.0) - vector
+			)
 		parent.update_tangents()
