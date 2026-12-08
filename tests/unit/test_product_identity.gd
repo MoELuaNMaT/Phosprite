@@ -141,21 +141,22 @@ func test_ios_icon_export_uses_dedicated_pixel_source() -> void:
 func test_cold_launch_boot_splash_and_gallery_brand_icon_are_clean() -> void:
 	check_eq(
 		ProjectSettings.get_setting("application/boot_splash/show_image"),
-		true,
-		"cold launch must show the centered Phosprite giraffe pixel icon"
+		false,
+		"cold launch native splash hides static giraffe so runtime pixels assemble cleanly"
 	)
 	check_eq(
 		str(ProjectSettings.get_setting("application/boot_splash/image")),
 		"res://assets/graphics/boot_giraffe.png",
-		"boot_splash/image must point at the nearest-neighbor Phosprite giraffe icon"
+		"boot_splash/image reference retains the nearest-neighbor Phosprite giraffe source"
 	)
 	var boot_bg: Color = ProjectSettings.get_setting("application/boot_splash/bg_color")
+	var charcoal_bg := Color(0.109804, 0.105882, 0.101961, 1.0)
+	check_true(
+		boot_bg.is_equal_approx(charcoal_bg),
+		"boot_splash/bg_color must match the #1C1B1A warm charcoal launch backdrop"
+	)
 	var giraffe_img := Image.load_from_file("res://assets/graphics/boot_giraffe.png")
 	check_eq(giraffe_img.get_size(), Vector2i(256, 256), "boot_giraffe.png is 8x crisp 256x256")
-	check_true(
-		boot_bg.is_equal_approx(giraffe_img.get_pixel(0, 0)),
-		"boot_splash/bg_color must match the giraffe icon #1B1C5C background color"
-	)
 	var gallery_scene := FileAccess.get_file_as_string(
 		"res://src/UI/ProjectGallery/ProjectGallery.tscn"
 	)
@@ -188,6 +189,11 @@ func test_cold_launch_boot_splash_and_gallery_brand_icon_are_clean() -> void:
 		"gallery_root.warm_initial_thumbnails()",
 		"cold launch must warm initial gallery thumbnails synchronously on Frame 0"
 	)
+	check_has(
+		shell_src,
+		"_maybe_play_launch_intro()",
+		"cold launch triggers the procedural pixel-assembly launch overlay once gallery is ready"
+	)
 	var main_src := FileAccess.get_file_as_string("res://src/Main.gd")
 	check_true(
 		not main_src.contains("splash_dialog.popup_centered_clamped"),
@@ -196,13 +202,13 @@ func test_cold_launch_boot_splash_and_gallery_brand_icon_are_clean() -> void:
 	var ios_wf := FileAccess.get_file_as_string("res://.github/workflows/ios-build.yml")
 	check_has(
 		ios_wf,
-		"PhospriteGiraffeLaunch",
-		"iOS export must use PhospriteGiraffeLaunch in Info.plist to bust SplashBoard cache"
+		"PhospriteCharcoalLaunch",
+		"iOS export must use PhospriteCharcoalLaunch in Info.plist to bust SplashBoard cache"
 	)
 	check_has(
 		ios_wf,
-		'cp -R "${APP_PATH}/PhospriteGiraffeLaunch.storyboardc" "${APP_PATH}/Launch Screen.storyboardc"',
-		"Godot's loading overlay must use the bundled launch storyboard"
+		'cp -R "${APP_PATH}/PhospriteCharcoalLaunch.storyboardc" "${APP_PATH}/Launch Screen.storyboardc"',
+		"Godot's loading overlay must use the bundled charcoal launch storyboard"
 	)
 
 

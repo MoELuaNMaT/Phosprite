@@ -15,6 +15,7 @@ const ProjectFactoryScript := preload("res://src/ProjectLibrary/ProjectFactory.g
 const ProjectImportServiceScript := preload("res://src/ProjectLibrary/ProjectImportService.gd")
 const CanvasSizeResolverScript := preload("res://src/ProjectLibrary/CanvasSizeResolver.gd")
 const EditorEntryTrace := preload("res://src/AppShell/EditorEntryTrace.gd")
+const LaunchOverlayScript := preload("res://src/AppShell/PhospriteLaunchOverlay.gd")
 const ShareService := preload("res://src/PlatformServices/ShareService.gd")
 
 const MODE_TRANSITION_DURATION := 0.16
@@ -66,6 +67,8 @@ var _batch_queue_active := false
 var _batch_queue_total := 0
 var _batch_queue_index := 0
 var _advancing_batch_queue := false
+var _launch_intro_played := false
+var _launch_overlay: CanvasLayer
 
 
 func configure(
@@ -129,11 +132,38 @@ func startup() -> void:
 		show_gallery(true, false)
 		if is_instance_valid(gallery_root):
 			gallery_root.warm_initial_thumbnails()
+		_maybe_play_launch_intro()
 		var interrupted_phase := EditorEntryTrace.consume_interrupted_phase()
 		if not interrupted_phase.is_empty():
 			Global.popup_error(tr("上次打开画布时异常中断，已自动回到作品库（诊断节点：%s）。") % interrupted_phase)
 	else:
 		_set_mode(Mode.EDITOR, false)
+
+
+## 判断当前启动是否应当播放冷启动像素汇聚开屏动画（仅限非无头托管模式首次进入）
+func should_play_launch_intro() -> bool:
+	return (
+		managed_mode
+		and not _launch_intro_played
+		and not Global.headless_test_mode
+		and DisplayServer.get_name() != "headless"
+	)
+
+
+func _maybe_play_launch_intro() -> void:
+	if not should_play_launch_intro():
+		return
+	_launch_intro_played = true
+	var overlay := LaunchOverlayScript.new() as CanvasLayer
+	if overlay == null:
+		return
+	_launch_overlay = overlay
+	overlay.tree_exited.connect(
+		func() -> void:
+			if _launch_overlay == overlay:
+				_launch_overlay = null
+	)
+	add_child(overlay)
 
 
 func is_gallery() -> bool:
