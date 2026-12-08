@@ -33,16 +33,7 @@ var empty := true:
 		empty = value
 		if empty:
 			mouse_default_cursor_shape = Control.CURSOR_ARROW
-			var disabled_sb: StyleBox = (
-				Global.control.theme.get_stylebox("disabled", "Button")
-				if is_instance_valid(Global.control) and Global.control.theme != null
-				else null
-			)
-			color = (
-				(disabled_sb as StyleBoxFlat).bg_color
-				if disabled_sb is StyleBoxFlat
-				else DEFAULT_COLOR
-			)
+			color = DEFAULT_COLOR
 		else:
 			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
@@ -53,6 +44,7 @@ var is_expand_slot := false:
 		is_expand_slot = value
 		queue_redraw()
 var _show_pending_empty_highlight := false
+var _pending_preview_color := Color.TRANSPARENT
 var _drag_active := false
 
 
@@ -109,18 +101,18 @@ func _draw() -> void:
 		PixelDraw.draw_pixel_swatch_r4(
 			self, size, color, mode, empty, show_left_highlight, show_right_highlight
 		)
-	else:
+	elif not empty:
 		draw_rect(Rect2(Vector2.ZERO, size), color)
 		_draw_legacy_selection()
 
-	if _show_pending_empty_highlight:
-		_draw_dragging_outline()
+	if _show_pending_empty_highlight and empty:
+		_draw_pending_empty_preview()
 	if show_dragging_outline and not empty:
 		_draw_dragging_outline()
 	if is_expand_slot:
 		_draw_expand_plus()
 
-	if Global.show_pixel_indices:
+	if Global.show_pixel_indices and not empty:
 		_draw_color_index()
 
 
@@ -171,8 +163,59 @@ func _sync_transparency_checker() -> void:
 	if get_child_count() == 0:
 		return
 	get_child(0).visible = (
-		Stage4.active_mode() == PhospriteTokens.LEGACY and not is_equal_approx(color.a, 1.0)
+		not empty
+		and Stage4.active_mode() == PhospriteTokens.LEGACY
+		and not is_equal_approx(color.a, 1.0)
 	)
+
+
+func _draw_pending_empty_preview() -> void:
+	var swatch_box := PixelDraw.swatch_rect(size)
+	if swatch_box.size.x < 8 or swatch_box.size.y < 8:
+		swatch_box = Rect2i(Vector2i.ZERO, Vector2i(size.round()))
+	var unit := clampi(Global.pixel_ui_unit, 1, 3)
+	var border_w := maxf(1.5, float(unit))
+	var fill_inset := maxi(2, unit + 2)
+	var inner := swatch_box.grow(-fill_inset)
+	if inner.size.x >= 2 and inner.size.y >= 2:
+		if _pending_preview_color.a < 1.0:
+			var light := Color(0.88, 0.88, 0.88, 0.7)
+			var dark := Color(0.62, 0.62, 0.62, 0.7)
+			var y := 0
+			while y < inner.size.y:
+				var rh := mini(4, inner.size.y - y)
+				var x := 0
+				while x < inner.size.x:
+					var cw := mini(4, inner.size.x - x)
+					var tile_c := light if (((x / 4) + (y / 4)) % 2 == 0) else dark
+					draw_rect(Rect2i(inner.position.x + x, inner.position.y + y, cw, rh), tile_c)
+					x += 4
+				y += 4
+		draw_rect(Rect2(inner), _pending_preview_color)
+	var stroke_col := _pending_preview_color
+	if stroke_col.a < 0.25:
+		stroke_col.a = 0.85
+	var left := float(swatch_box.position.x) + border_w * 0.5
+	var top := float(swatch_box.position.y) + border_w * 0.5
+	var right := float(swatch_box.end.x) - border_w * 0.5
+	var bottom := float(swatch_box.end.y) - border_w * 0.5
+	if right <= left or bottom <= top:
+		return
+	var dash := 4
+	var gap := 3
+	var step := dash + gap
+	for x in range(int(floorf(left)), int(ceilf(right)), step):
+		var sx := maxf(left, float(x))
+		var ex := minf(right, sx + float(dash))
+		if ex > sx:
+			draw_line(Vector2(sx, top), Vector2(ex, top), stroke_col, border_w)
+			draw_line(Vector2(sx, bottom), Vector2(ex, bottom), stroke_col, border_w)
+	for y in range(int(floorf(top)), int(ceilf(bottom)), step):
+		var sy := maxf(top, float(y))
+		var ey := minf(bottom, sy + float(dash))
+		if ey > sy:
+			draw_line(Vector2(left, sy), Vector2(left, ey), stroke_col, border_w)
+			draw_line(Vector2(right, sy), Vector2(right, ey), stroke_col, border_w)
 
 
 func _draw_dragging_outline() -> void:
@@ -212,8 +255,9 @@ func _draw_drag_dash(from: Vector2, to: Vector2) -> void:
 	draw_line(from, to, Color.WHITE, 1.0)
 
 
-func show_pending_empty_highlight(new_value: bool) -> void:
+func show_pending_empty_highlight(new_value: bool, preview_color := Color.TRANSPARENT) -> void:
 	_show_pending_empty_highlight = new_value
+	_pending_preview_color = preview_color if new_value else Color.TRANSPARENT
 	queue_redraw()
 
 

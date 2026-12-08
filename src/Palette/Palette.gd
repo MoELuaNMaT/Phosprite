@@ -208,8 +208,14 @@ func reindex_colors_on_width_increase(old_width: int) -> void:
 
 ## Adds new color to the first empty swatch
 func add_color(new_color: Color, start_index := 0) -> void:
-	# If palette is full automatically increase the palette height
-	if is_full():
+	var cols := maxi(1, width)
+	# 若指定了扩展区的远端空位或调色板已满，一次性扩充到足以容纳目标槽位的高度
+	if start_index >= colors_max:
+		@warning_ignore("integer_division")
+		var needed_height := (start_index / cols) + 1
+		height = maxi(height, needed_height)
+		colors_max = width * height
+	elif is_full():
 		height += 1
 		colors_max = width * height
 	if start_index >= colors_max:
@@ -275,6 +281,12 @@ func _move_right(index: int) -> void:
 func swap_colors(from_index: int, to_index: int) -> void:
 	var from_color: PaletteColor = colors.get(from_index)
 	var to_color: PaletteColor = colors.get(to_index)
+	var cols := maxi(1, width)
+	if (from_color != null or to_color != null) and maxi(from_index, to_index) >= colors_max:
+		@warning_ignore("integer_division")
+		var needed_height := (maxi(from_index, to_index) / cols) + 1
+		height = maxi(height, needed_height)
+		colors_max = width * height
 
 	if not from_color and to_color:
 		colors[from_index] = to_color

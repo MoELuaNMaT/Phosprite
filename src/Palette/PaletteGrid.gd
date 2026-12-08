@@ -17,6 +17,8 @@ const IOS_TOUCH_REORDER_HOLD_MSEC := 450
 const IOS_TOUCH_TARGET_SIZE := 44.0
 const IOS_TOUCH_MOUSE_FILTER_META := &"phosprite_palette_touch_mouse_filter"
 const IOS_TOUCH_TOOLTIP_META := &"phosprite_palette_touch_tooltip"
+const EXTRA_EMPTY_ROWS := 8
+const MIN_EXTRA_EMPTY_SLOTS := 48
 const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
 
 var swatches: Array[PaletteSwatch] = []
@@ -150,6 +152,22 @@ func select_palette(_new_palette_name: String) -> void:
 	select_swatch(MOUSE_BUTTON_RIGHT, right_selected, right_selected)
 
 
+static func compute_display_slot_count(palette: Palette, visible_columns: int) -> int:
+	if not is_instance_valid(palette):
+		return 0
+	var cols := maxi(1, visible_columns)
+	var max_used := -1
+	for idx_key in palette.colors.keys():
+		max_used = maxi(max_used, int(idx_key))
+	@warning_ignore("integer_division")
+	var used_rows := 0 if max_used < 0 else (max_used / cols) + 1
+	var extra_rows := maxi(EXTRA_EMPTY_ROWS, int(ceil(float(MIN_EXTRA_EMPTY_SLOTS) / float(cols))))
+	var min_slots_after_used := (used_rows + extra_rows) * cols
+	var base_slots := maxi(palette.width * palette.height, min_slots_after_used)
+	var rem := base_slots % cols
+	return base_slots if rem == 0 else base_slots + (cols - rem)
+
+
 func setup_swatches() -> void:
 	if grid_locked:
 		columns = maxi(1, grid_size.x)  # Columns cannot be 0
@@ -157,7 +175,9 @@ func setup_swatches() -> void:
 		child.queue_free()
 	swatches.clear()
 	pending_empty_palette_index = -1
-	for i in range(grid_size.x * grid_size.y):
+	var cols_for_slots := maxi(1, grid_size.x) if grid_locked else maxi(1, columns)
+	var total_slots := compute_display_slot_count(current_palette, cols_for_slots)
+	for i in range(total_slots):
 		var swatch := PaletteSwatch.new()
 		swatch.index = i
 		init_swatch(swatch)
@@ -167,20 +187,6 @@ func setup_swatches() -> void:
 		swatch.dragged_outside.connect(_on_palette_swatch_dragged_outside.bind(i))
 		add_child(swatch)
 		swatches.push_back(swatch)
-	if is_instance_valid(current_palette) and current_palette.is_full():
-		var expand_index := grid_size.x * grid_size.y
-		var expand_swatch := PaletteSwatch.new()
-		expand_swatch.index = expand_index
-		expand_swatch.color_index = expand_index
-		expand_swatch.empty = true
-		expand_swatch.is_expand_slot = true
-		expand_swatch.tooltip_text = tr("Expand palette and add current color")
-		expand_swatch.set_swatch_size(swatch_size)
-		if OS.get_name() == "iOS" and _ios_touch_ui_mode:
-			_set_ios_touch_mouse_filter(expand_swatch, true)
-		expand_swatch.pressed.connect(_on_palette_swatch_pressed.bind(expand_index))
-		add_child(expand_swatch)
-		swatches.push_back(expand_swatch)
 
 
 func init_swatch(swatch: PaletteSwatch) -> void:
@@ -202,13 +208,26 @@ func init_swatch(swatch: PaletteSwatch) -> void:
 ## when its Color value is exactly equal to the assigned color. An incoming palette index is only
 ## a preferred location for duplicate colors; it never overrides a color mismatch.
 func find_and_select_color(color_info: Dictionary, mouse_button: int) -> void:
-	clear_pending_empty_swatch()
 	if not is_instance_valid(current_palette):
+		clear_pending_empty_swatch()
 		return
 	var target_color: Color = color_info.get("color", Color(0, 0, 0, 0))
 	var preferred_index: int = color_info.get("index", -1)
 	var selected_index := Palettes.current_palette_get_selected_color_index(mouse_button)
 	var matching_index := _find_exact_color_index(target_color, preferred_index)
+
+	if matching_index >= 0:
+		clear_pending_empty_swatch()
+	elif pending_empty_palette_index >= 0:
+		var pending_grid_idx := convert_palette_index_to_grid_index(pending_empty_palette_index)
+		if (
+			pending_grid_idx >= 0
+			and pending_grid_idx < swatches.size()
+			and swatches[pending_grid_idx].empty
+		):
+			swatches[pending_grid_idx].show_pending_empty_highlight(true, target_color)
+		else:
+			clear_pending_empty_swatch()
 
 	if matching_index == selected_index:
 		return
@@ -262,12 +281,12 @@ func unselect_swatch(mouse_button: int, palette_index: int) -> void:
 		swatches[index].show_selected_highlight(false, mouse_button)
 
 
-func set_pending_empty_swatch(palette_index: int) -> void:
+func set_pending_empty_swatch(palette_index: int, preview_color := Color.TRANSPARENT) -> void:
 	clear_pending_empty_swatch()
 	var index := convert_palette_index_to_grid_index(palette_index)
 	if index >= 0 and index < swatches.size() and swatches[index].empty:
 		pending_empty_palette_index = palette_index
-		swatches[index].show_pending_empty_highlight(true)
+		swatches[index].show_pending_empty_highlight(true, preview_color)
 
 
 func clear_pending_empty_swatch() -> void:

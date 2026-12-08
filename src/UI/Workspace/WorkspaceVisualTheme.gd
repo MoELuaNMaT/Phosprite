@@ -165,10 +165,10 @@ func _rebuild_pixel_styles() -> void:
 	)
 	var soft_shadow := Tokens.color(pixel_mode, &"pixel_shadow")
 	_pixel_module_styles[&"floating"] = PixelStyle.make_style(
-		Tokens.TIER_M, elevated_color, subtle_border, soft_shadow, true, stroke
+		Tokens.TIER_M, elevated_color, subtle_border, soft_shadow, false, stroke
 	)
 	_pixel_module_styles[&"peek"] = PixelStyle.make_style(
-		Tokens.TIER_M, elevated_color, accent_color, soft_shadow, true, stroke
+		Tokens.TIER_M, elevated_color, accent_color, soft_shadow, false, stroke
 	)
 	_pixel_module_styles[&"collapsed"] = PixelStyle.make_style(
 		Tokens.TIER_M, surface_color, subtle_border, soft_shadow, false, stroke

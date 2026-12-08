@@ -443,9 +443,14 @@ func _on_PaletteGrid_swatch_dropped(s_index: int, t_index: int) -> void:
 		else:
 			Palettes.current_palette_copy_colors(s_index, t_index)
 	else:
+		var old_h := palette_in_focus.height
+		var old_max := palette_in_focus.colors_max
 		if palette_is_local:
 			undo_redo.add_do_method(Palettes.current_palette_swap_colors.bind(s_index, t_index))
 			undo_redo.add_undo_method(Palettes.current_palette_swap_colors.bind(t_index, s_index))
+			if maxi(s_index, t_index) >= old_max:
+				undo_redo.add_undo_property(palette_in_focus, "height", old_h)
+				undo_redo.add_undo_property(palette_in_focus, "colors_max", old_max)
 		else:
 			Palettes.current_palette_swap_colors(s_index, t_index)
 	if palette_is_local:
@@ -464,13 +469,18 @@ func _on_PaletteGrid_swatch_pressed(mouse_button: int, index: int) -> void:
 	if is_empty_swatch:
 		if mouse_button != MOUSE_BUTTON_LEFT and mouse_button != MOUSE_BUTTON_RIGHT:
 			return
-		palette_grid.clear_pending_empty_swatch()
-		pending_add_mouse_button = -1
 		var new_color := Tools.get_assigned_color(mouse_button)
-		# Empty cells only become an add target when the active color is not already in the palette.
-		if _palette_contains_color(new_color):
-			return
-		_current_palette_add_color(new_color, index, mouse_button)
+		# 两段式确认：首次轻点先在空位展示当前颜色与同色虚线描边预览，再次点击同一位置才正式写入
+		if (
+			palette_grid.pending_empty_palette_index == index
+			and pending_add_mouse_button == mouse_button
+		):
+			palette_grid.clear_pending_empty_swatch()
+			pending_add_mouse_button = -1
+			_current_palette_add_color(new_color, index, mouse_button)
+		else:
+			pending_add_mouse_button = mouse_button
+			palette_grid.set_pending_empty_swatch(index, new_color)
 		return
 
 	palette_grid.clear_pending_empty_swatch()
@@ -624,10 +634,15 @@ func _current_palette_add_color(color: Color, start_index := 0, select_mouse_but
 	var was_full := palette_in_focus.is_full()
 	var old_height := palette_in_focus.height
 	var old_colors_max := palette_in_focus.colors_max
+	var cols := maxi(1, palette_in_focus.width)
+	var needs_expand := was_full or start_index >= old_colors_max
 	var color_max: int = old_colors_max
-	# If palette is full automatically increase the palette height
-	if was_full:
-		color_max = palette_in_focus.width * (palette_in_focus.height + 1)
+	# 自动扩充到足以覆盖目标扩展槽位或满表下一行
+	if start_index >= old_colors_max:
+		@warning_ignore("integer_division")
+		color_max = cols * ((start_index / cols) + 1)
+	elif was_full:
+		color_max = cols * (palette_in_focus.height + 1)
 	for i in range(start_index, color_max):
 		if not palette_in_focus.colors.has(i):
 			index = i
@@ -638,7 +653,7 @@ func _current_palette_add_color(color: Color, start_index := 0, select_mouse_but
 	palette_in_focus = undo_redo_get_or_create_local_version(palette_in_focus, undo_redo)
 	undo_redo.add_do_method(palette_in_focus.add_color.bind(color, start_index))
 	undo_redo.add_undo_method(palette_in_focus.remove_color.bind(index))
-	if was_full:
+	if needs_expand:
 		undo_redo.add_undo_property(palette_in_focus, "height", old_height)
 		undo_redo.add_undo_property(palette_in_focus, "colors_max", old_colors_max)
 	undo_redo.add_do_method(redraw_current_palette)

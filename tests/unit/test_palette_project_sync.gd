@@ -58,8 +58,13 @@ func test_empty_slot_confirmation_and_drag_out_delete_are_shared_across_inputs()
 	var swatch := FileAccess.get_file_as_string(SWATCH_SOURCE)
 	check_has(
 		panel,
+		"palette_grid.set_pending_empty_swatch(index, new_color)",
+		"first tap on an empty slot previews the active color before confirming",
+	)
+	check_has(
+		panel,
 		"_current_palette_add_color(new_color, index, mouse_button)",
-		"an empty slot must immediately insert the active color on single activation",
+		"second tap on the pending empty slot inserts the active color",
 	)
 	check_has(
 		grid,

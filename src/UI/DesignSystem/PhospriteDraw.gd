@@ -30,6 +30,9 @@ static func draw_pixel_swatch_r4(
 	if rect.size.x < 8 or rect.size.y < 8:
 		item.draw_rect(Rect2(Vector2.ZERO, control_size), fill_color)
 		return
+	if is_empty:
+		# 平时隐藏全部空位，避免和已占用色块混淆
+		return
 	var unit := clampi(Global.pixel_ui_unit, 1, 3)
 	var outline := Tokens.color(mode, &"outline_ink")
 	var primary := Tokens.color(mode, &"accent_primary")
@@ -39,14 +42,10 @@ static func draw_pixel_swatch_r4(
 	var inner := rect.grow(-unit)
 	if inner.size.x < 2 or inner.size.y < 2:
 		return
-	# A swatch is a color sample, not a shaded illustration. Never paint a
-	# white highlight over the user's actual paint color.
-	if is_empty:
-		_draw_silhouette(item, inner, Tokens.color(mode, &"well_surface"), unit)
-	else:
-		if fill_color.a < 1.0:
-			_draw_checker(item, inner, unit, mode)
-		_draw_silhouette(item, inner, fill_color, unit)
+	# 内部填充直接使用规整矩形，避免对内框再次切角产生十字形拐角黒点
+	if fill_color.a < 1.0:
+		_draw_checker_rect(item, inner, mode)
+	item.draw_rect(Rect2(inner), fill_color)
 	if right_selected:
 		# Secondary selection must not consume the reserved coral CTA color.
 		var dot_size := maxi(5, mini(rect.size.x, rect.size.y) / 4)
@@ -143,6 +142,23 @@ static func _draw_silhouette(item: Object, rect: Rect2i, fill: Color, unit: int)
 		var width := rect.size.x - cut * 2
 		if width > 0:
 			item.draw_rect(Rect2i(rect.position.x + cut, rect.position.y + y, width, 1), fill)
+
+
+static func _draw_checker_rect(item: Object, rect: Rect2i, mode: StringName) -> void:
+	var light := Tokens.color(mode, &"panel_surface")
+	var dark := Tokens.color(mode, &"well_surface")
+	var y := 0
+	while y < rect.size.y:
+		var row_h := mini(4, rect.size.y - y)
+		var x := 0
+		while x < rect.size.x:
+			var col_w := mini(4, rect.size.x - x)
+			var tile_color := light if (((x / 4) + (y / 4)) % 2 == 0) else dark
+			item.draw_rect(
+				Rect2i(rect.position.x + x, rect.position.y + y, col_w, row_h), tile_color
+			)
+			x += 4
+		y += 4
 
 
 static func _draw_checker(item: Object, rect: Rect2i, unit: int, mode: StringName) -> void:

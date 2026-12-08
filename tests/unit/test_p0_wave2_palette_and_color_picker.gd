@@ -93,8 +93,8 @@ func test_wave2_palette_and_color_picker_source_contracts() -> void:
 	)
 	check_has(
 		grid_src,
-		"expand_swatch.is_expand_slot = true",
-		"PaletteGrid should append a + expand slot when palette is full"
+		"compute_display_slot_count",
+		"PaletteGrid should generate ample trailing invisible empty slots beyond existing colors",
 	)
 
 	var panel_src := FileAccess.get_file_as_string(PALETTE_PANEL_PATH).replace("\r\n", "\n")
@@ -106,8 +106,13 @@ func test_wave2_palette_and_color_picker_source_contracts() -> void:
 	)
 	check_has(
 		panel_src,
+		"palette_grid.set_pending_empty_swatch(index, new_color)",
+		"first tap on empty swatch should preview active color with dashed outline"
+	)
+	check_has(
+		panel_src,
 		"_current_palette_add_color(new_color, index, mouse_button)",
-		"single tap on empty swatch should immediately add and select active color"
+		"second tap on pending empty swatch should commit adding active color"
 	)
 
 	var picker_src := FileAccess.get_file_as_string(COLOR_PICKER_PATH).replace("\r\n", "\n")
