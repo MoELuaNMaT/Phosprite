@@ -21,6 +21,9 @@ func _ready() -> void:
 		get_tree().change_scene_to_file.call_deferred(MAIN_SCENE_PATH)
 		return
 
+	# 在挂载开屏动画前同步显示缩放，确保 BootScene 与 Main.tscn 坐标系和徽章大小零跳变
+	apply_initial_display_scale(get_window())
+
 	var overlay := LaunchOverlayScript.new() as CanvasLayer
 	if overlay != null:
 		overlay.call(&"set_waiting_for_gallery", true)
@@ -68,3 +71,16 @@ static func should_use_threaded_boot() -> bool:
 		and not Global.headless_test_mode
 		and DisplayServer.get_name() != "headless"
 	)
+
+
+## 在挂载开屏动画前提前同步窗口缩放因子，确保 BootScene 与 Main.tscn 坐标系像素级一致
+static func apply_initial_display_scale(win: Window) -> float:
+	var scale := Global._get_auto_display_scale()
+	Global.shrink = scale
+	Global.auto_content_scale_factor = scale
+	if win != null and DisplayServer.get_name() != "headless":
+		win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
+		win.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
+		win.min_size = Vector2(320, 200)
+		win.content_scale_factor = scale
+	return scale

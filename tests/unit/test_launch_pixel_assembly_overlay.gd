@@ -111,6 +111,24 @@ func test_lightweight_boot_scene_threaded_handoff_and_clean_pck_contracts() -> v
 	check_has(
 		boot_src, "ResourceLoader.load_threaded_request", "BootScene 必须通过工作线程后台异步加载 Main.tscn"
 	)
+	check_has(
+		boot_src,
+		"apply_initial_display_scale(get_window())",
+		"BootScene 必须在挂载开屏动画前同步显示缩放，消除切入 Main.tscn 时的尺寸跳变"
+	)
+	var orig_shrink := Global.shrink
+	var orig_auto_scale := Global.auto_content_scale_factor
+	var expected_scale := Global._get_auto_display_scale()
+	var applied_scale: float = BootSceneScript.apply_initial_display_scale(null)
+	check_true(
+		is_equal_approx(applied_scale, expected_scale), "BootScene 初始缩放因子必须与 Main/Global 自动缩放因子一致"
+	)
+	check_true(
+		is_equal_approx(Global.shrink, expected_scale),
+		"apply_initial_display_scale 必须同步设置 Global.shrink"
+	)
+	Global.shrink = orig_shrink
+	Global.auto_content_scale_factor = orig_auto_scale
 	check_eq(BootSceneScript.should_use_threaded_boot(), false, "无头回归模式下 BootScene 不启用视觉开屏阻塞")
 
 	var app_shell_src := FileAccess.get_file_as_string(APP_SHELL_PATH)
