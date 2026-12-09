@@ -750,10 +750,6 @@ var onion_skinning_blue_red := false  ## If [code]true[/code], then blue-red mod
 var current_version: String = ProjectSettings.get_setting("application/config/version")
 
 # Nodes
-## The [PackedScene] of the button used by layers in the timeline.
-var layer_button_node := preload("res://src/UI/Timeline/LayerButton.tscn")
-## The [PackedScene] of the button used by cels in the timeline.
-var cel_button_scene: PackedScene = load("res://src/UI/Timeline/CelButton.tscn")
 
 ## The control node (aka Main node). It has the [param Main.gd] script attached.
 ##
@@ -784,7 +780,25 @@ var patterns_popup: Popup = null
 var export_dialog: AcceptDialog = null
 ## An error dialog to show errors.
 var error_dialog: AcceptDialog = null
+## The [PackedScene] of the button used by layers in the timeline.
+var layer_button_node: PackedScene:
+	get:
+		if _layer_button_node == null:
+			_layer_button_node = load("res://src/UI/Timeline/LayerButton.tscn") as PackedScene
+		return _layer_button_node
+	set(value):
+		_layer_button_node = value
+## The [PackedScene] of the button used by cels in the timeline.
+var cel_button_scene: PackedScene:
+	get:
+		if _cel_button_scene == null:
+			_cel_button_scene = load("res://src/UI/Timeline/CelButton.tscn") as PackedScene
+		return _cel_button_scene
+	set(value):
+		_cel_button_scene = value
 var _has_explicit_user_font_choice := false
+var _layer_button_node: PackedScene
+var _cel_button_scene: PackedScene
 
 
 ## Resolves every editor UI reference against [param scene_root].
@@ -983,9 +997,9 @@ func _ready() -> void:
 	# Font indexes are not stable across OS upgrades or across machines.
 	# Old iPad installs may have a stale index pointing to a symbol-only font.
 	# Prefer the persisted family name; default legacy iPad indexes to Roboto.
-	var font_names := get_available_font_names()
 	var saved_font_name := str(config_cache.get_value("preferences", "theme_font_name", ""))
 	if not saved_font_name.is_empty():
+		var font_names := get_available_font_names()
 		var selected_font := font_names.find(saved_font_name)
 		theme_font_index = selected_font if selected_font >= 0 else 1
 	elif OS.get_name() == "iOS":

@@ -12,17 +12,31 @@ const BUNDLED_PIXEL_PATH := "res://assets/fonts/FusionPixel12pxProportional.ttf"
 const BUNDLED_CJK_PATH := "res://assets/fonts/NotoSansCJKsc-Regular.otf"
 const DEFAULT_ROBOTO_PATH := "res://assets/fonts/Roboto-Regular.ttf"
 
+static var _cached_pixel: Font
+static var _cached_cjk: Font
+static var _cached_system: SystemFont
+
 
 static func load_bundled_pixel() -> Font:
-	if not ResourceLoader.exists(BUNDLED_PIXEL_PATH):
-		return null
-	return ResourceLoader.load(BUNDLED_PIXEL_PATH, "Font") as Font
+	if _cached_pixel == null and ResourceLoader.exists(BUNDLED_PIXEL_PATH):
+		_cached_pixel = ResourceLoader.load(BUNDLED_PIXEL_PATH, "Font") as Font
+	return _cached_pixel
 
 
 static func load_bundled_cjk() -> Font:
-	if not ResourceLoader.exists(BUNDLED_CJK_PATH):
-		return null
-	return ResourceLoader.load(BUNDLED_CJK_PATH, "Font") as Font
+	if _cached_cjk == null and ResourceLoader.exists(BUNDLED_CJK_PATH):
+		_cached_cjk = ResourceLoader.load(BUNDLED_CJK_PATH, "Font") as Font
+	return _cached_cjk
+
+
+static func _shared_system_font() -> SystemFont:
+	if _cached_system == null:
+		var system := SystemFont.new()
+		system.font_names = PackedStringArray(
+			["PingFang SC", "PingFang TC", "Hiragino Sans GB", "Heiti SC", "Helvetica Neue"]
+		)
+		_cached_system = system
+	return _cached_system
 
 
 static func is_default_ui_font(base: Font) -> bool:
@@ -38,10 +52,7 @@ static func prepare_ios_font(base: Font, use_pixel_default := true) -> Font:
 		# The iOS CI rejects such a package; this also helps identify broken
 		# local builds without altering the user's font selection.
 		push_error("Missing bundled iOS CJK UI font: %s" % BUNDLED_CJK_PATH)
-	var system := SystemFont.new()
-	system.font_names = PackedStringArray(
-		["PingFang SC", "PingFang TC", "Hiragino Sans GB", "Heiti SC", "Helvetica Neue"]
-	)
+	var system := _shared_system_font()
 	var prefer_pixel := (
 		pixel != null
 		and (

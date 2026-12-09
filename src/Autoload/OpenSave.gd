@@ -19,7 +19,6 @@ const MAX_CACHED_SAVE_PREVIEWS := 8
 
 var current_session_backup := ""
 var had_backups_on_startup := false
-var preview_dialog_tscn := preload("res://src/UI/Dialogs/ImportPreviewDialog.tscn")
 var preview_dialogs := []  ## Array of preview dialogs
 var last_dialog_option := 0
 var autosave_timer: Timer
@@ -30,10 +29,20 @@ var custom_importer_scenes := {}  ## Contains ids keys and import option preload
 
 # custom open callbacks for extensions, with file extension as key and callback function as value
 var custom_open_callbacks: Dictionary = {}
+var preview_dialog_tscn: PackedScene:
+	get:
+		if _preview_dialog_tscn == null:
+			_preview_dialog_tscn = (
+				load("res://src/UI/Dialogs/ImportPreviewDialog.tscn") as PackedScene
+			)
+		return _preview_dialog_tscn
+	set(value):
+		_preview_dialog_tscn = value
 var _save_revision_counter := 0
 var _pending_project_previews: Dictionary = {}
 var _saved_preview_cache: Dictionary = {}
 var _saved_preview_order: Array[String] = []
+var _preview_dialog_tscn: PackedScene
 
 
 func _ready() -> void:

@@ -197,7 +197,8 @@ func apply_theme(base_theme_var: ThemeVariation) -> void:
 	var px_mode := PixelTokens.detect_mode(Global.theme_base_color, Global.theme_accent_color)
 	if Global.theme_preset_index != CUSTOM_THEME_INDEX and px_mode != PixelTokens.LEGACY:
 		PixelThemeBridge.apply_to_theme(theme, px_mode, Global.pixel_ui_unit)
-	Global.theme_font_index = Global.theme_font_index  # Trigger the setter
+	if Global.theme_font == null:
+		Global.theme_font_index = Global.theme_font_index  # 仅字体缺失时重建回退链
 	if theme.default_font != Global.theme_font:
 		theme.default_font = Global.theme_font
 	theme.default_font_size = Global.font_size
