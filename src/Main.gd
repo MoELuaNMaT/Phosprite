@@ -430,6 +430,12 @@ func ensure_editor_mounted_sync() -> void:
 func _schedule_background_editor_mount() -> void:
 	if is_editor_mounted:
 		return
+	# 等待冷启动像素汇聚开屏完全结束后再预热挂载编辑器，避免主线程抢占导致动画中途卡顿
+	if is_instance_valid(app_shell_controller) and app_shell_controller.is_launch_intro_active():
+		await app_shell_controller.launch_intro_finished
+		if is_editor_mounted or not is_inside_tree():
+			return
+		await get_tree().process_frame
 	# Let ProjectGallery paint cleanly on screen first before background editor loading starts.
 	await get_tree().process_frame
 	await get_tree().process_frame

@@ -4,6 +4,7 @@ const LaunchOverlayScript := preload("res://src/AppShell/PhospriteLaunchOverlay.
 const AppShellControllerScript := preload("res://src/AppShell/AppShellController.gd")
 const GIRAFFE_TEXTURE: Texture2D = preload("res://assets/graphics/boot_giraffe.png")
 const BLUR_SHADER_PATH := "res://src/UI/DesignSystem/LaunchBlurBackdrop.gdshader"
+const MAIN_SOURCE_PATH := "res://src/Main.gd"
 
 
 func test_extract_logical_cells_preserves_full_giraffe_badge_and_stagger() -> void:
@@ -17,6 +18,7 @@ func test_extract_logical_cells_preserves_full_giraffe_badge_and_stagger() -> vo
 	var bg_count := 0
 	var bg_delay_sum := 0.0
 	var fg_delay_sum := 0.0
+	var min_fg_delay := 999.0
 	for cell in full_cells:
 		var delay := float(cell["delay"])
 		var dur := float(cell["flight_duration"])
@@ -24,6 +26,7 @@ func test_extract_logical_cells_preserves_full_giraffe_badge_and_stagger() -> vo
 		if bool(cell["is_fg"]):
 			fg_count += 1
 			fg_delay_sum += delay
+			min_fg_delay = minf(min_fg_delay, delay)
 		else:
 			bg_count += 1
 			bg_delay_sum += delay
@@ -33,6 +36,7 @@ func test_extract_logical_cells_preserves_full_giraffe_badge_and_stagger() -> vo
 	check_true(
 		(bg_delay_sum / float(bg_count)) < (fg_delay_sum / float(fg_count)), "星空底像素平均应先于长颈鹿主体起飞汇聚"
 	)
+	check_true(min_fg_delay <= 0.05, "前景长颈鹿像素必须在冷启动接管后立即起飞，避免持续黑底空等")
 
 	var safe_rounded_cells: Array[Dictionary] = LaunchOverlayScript.extract_logical_cells(
 		img, 32, true
@@ -51,18 +55,18 @@ func test_launch_phase_state_and_cell_convergence_timeline() -> void:
 	check_true(float(s0["blur_radius"]) > 0.0, "0.0s 应已准备好高斯模糊参数")
 	check_eq(bool(s0["finished"]), false, "0.0s 不得提前结束")
 
-	var s_mid: Dictionary = LaunchOverlayScript.compute_phase_state(0.40)
-	check_eq(str(s_mid["phase"]), "assemble", "0.40s 仍在汇聚阶段")
+	var s_mid: Dictionary = LaunchOverlayScript.compute_phase_state(0.22)
+	check_eq(str(s_mid["phase"]), "assemble", "0.22s 仍在汇聚阶段")
 	check_true(
 		(
 			float(s_mid["tint_alpha"]) < 1.0
 			and float(s_mid["tint_alpha"]) > LaunchOverlayScript.GALLERY_TINT_ALPHA
 		),
-		"汇聚期间炭黑遮罩应逐步变淡，逐渐透出控制台毛玻璃背景"
+		"汇聚期间炭黑遮罩应迅速变淡，逐渐透出控制台毛玻璃背景"
 	)
 
-	var s_hold: Dictionary = LaunchOverlayScript.compute_phase_state(0.75)
-	check_eq(str(s_hold["phase"]), "hold", "0.75s 应处于拼合定格阶段")
+	var s_hold: Dictionary = LaunchOverlayScript.compute_phase_state(0.60)
+	check_eq(str(s_hold["phase"]), "hold", "0.60s 应处于拼合定格阶段")
 	check_true(is_equal_approx(float(s_hold["wordmark_alpha"]), 1.0), "定格阶段字标应完全显现")
 	check_true(is_equal_approx(float(s_hold["icon_alpha"]), 1.0), "定格阶段徽章应完全显形")
 
@@ -72,7 +76,7 @@ func test_launch_phase_state_and_cell_convergence_timeline() -> void:
 	var cell_px := 6.0
 	for cell in full_cells:
 		var tf: Dictionary = LaunchOverlayScript.compute_cell_transform(
-			cell, 0.75, origin, cell_px, 600.0
+			cell, 0.60, origin, cell_px, 400.0
 		)
 		check_eq(bool(tf["settled"]), true, "进入定格期后所有像素格必须全部归位")
 		var expected_pos := (
@@ -80,14 +84,14 @@ func test_launch_phase_state_and_cell_convergence_timeline() -> void:
 		)
 		check_true((tf["pos"] as Vector2).is_equal_approx(expected_pos), "归位像素坐标必须精确对齐目标像素网格")
 
-	var s_done: Dictionary = LaunchOverlayScript.compute_phase_state(1.30)
-	check_eq(bool(s_done["finished"]), true, "1.30s 后动画必须彻底完成")
+	var s_done: Dictionary = LaunchOverlayScript.compute_phase_state(1.10)
+	check_eq(bool(s_done["finished"]), true, "1.10s 后动画必须彻底完成")
 	check_true(is_zero_approx(float(s_done["blur_radius"])), "结束时毛玻璃模糊半径必须归零")
 	check_true(is_zero_approx(float(s_done["tint_alpha"])), "结束时炭黑遮罩必须归零")
 	check_true(is_zero_approx(float(s_done["backdrop_opacity"])), "结束时遮罩图层必须完全透明")
 
 
-func test_blur_shader_compatibility_and_headless_skip_guard() -> void:
+func test_blur_shader_compatibility_and_background_mount_barrier() -> void:
 	var shader_src := FileAccess.get_file_as_string(BLUR_SHADER_PATH)
 	check_has(shader_src, "shader_type canvas_item;", "毛玻璃着色器必须是 canvas_item 类型")
 	check_has(shader_src, "hint_screen_texture", "毛玻璃着色器必须通过 hint_screen_texture 采样控制台")
@@ -99,6 +103,18 @@ func test_blur_shader_compatibility_and_headless_skip_guard() -> void:
 			and not shader_src.contains("DrawableTexture2D")
 		),
 		"着色器严禁包含 Godot 4.7 专属 API 以兼容双端测试与打包"
+	)
+
+	var main_src := FileAccess.get_file_as_string(MAIN_SOURCE_PATH)
+	check_has(
+		main_src,
+		"app_shell_controller.is_launch_intro_active()",
+		"Main 后台编辑器预热必须检查开屏动画状态，防止主线程加载导致动画中途卡顿"
+	)
+	check_has(
+		main_src,
+		"await app_shell_controller.launch_intro_finished",
+		"Main 必须等待开屏动画完成或跳过后再开始后台加载编辑器子场景"
 	)
 
 	var controller := AppShellControllerScript.new()

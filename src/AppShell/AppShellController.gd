@@ -5,6 +5,7 @@ signal mode_changed(mode: Mode)
 signal files_import_source_requested
 signal photos_import_source_requested
 signal import_flow_finished(success: bool)
+signal launch_intro_finished
 
 enum Mode { GALLERY, EDITOR }
 enum NewProjectPurpose { NONE, BLANK, IMPORT_LAYER }
@@ -150,6 +151,11 @@ func should_play_launch_intro() -> bool:
 	)
 
 
+## 查询冷启动开屏动画当前是否仍在播放中
+func is_launch_intro_active() -> bool:
+	return is_instance_valid(_launch_overlay)
+
+
 func _maybe_play_launch_intro() -> void:
 	if not should_play_launch_intro():
 		return
@@ -158,11 +164,16 @@ func _maybe_play_launch_intro() -> void:
 	if overlay == null:
 		return
 	_launch_overlay = overlay
-	overlay.tree_exited.connect(
-		func() -> void:
-			if _launch_overlay == overlay:
-				_launch_overlay = null
-	)
+	var emitted := [false]
+	var complete_intro := func() -> void:
+		if _launch_overlay == overlay:
+			_launch_overlay = null
+		if not emitted[0]:
+			emitted[0] = true
+			launch_intro_finished.emit()
+	if overlay.has_signal(&"intro_finished"):
+		overlay.connect(&"intro_finished", complete_intro)
+	overlay.tree_exited.connect(complete_intro)
 	add_child(overlay)
 
 

@@ -1,10 +1,12 @@
 extends CanvasLayer
 
 ## Phosprite 冷启动程序化像素汇聚开屏动画层：
-## 1) 0.00s 以纯暖夜炭黑 #1C1B1A 无缝衔接 iOS 启动页；
-## 2) 0.00s -> 0.66s 将 32x32 像素长颈鹿从四方汇聚至中心，同时背景渐亮为毛玻璃；
-## 3) 0.66s -> 0.92s 完整徽章与 PHOSPRITE 字标短暂定格；
-## 4) 0.92s -> 1.28s 图标上浮渐隐、毛玻璃平滑消散，切入可交互作品库并自我销毁。
+## 1) 0.00s 以纯暖夜炭黑 #1C1B1A 无缝衔接 iOS 启动页并立刻涌入像素；
+## 2) 0.00s -> 0.52s 将 32x32 像素长颈鹿从四方汇聚至中心，同时背景渐亮为毛玻璃；
+## 3) 0.52s -> 0.72s 完整徽章与 PHOSPRITE 字标短暂定格；
+## 4) 0.72s -> 1.05s 图标上浮渐隐、毛玻璃平滑消散，切入可交互作品库后通知后台加载并销毁。
+
+signal intro_finished
 
 const CHARCOAL_BG := Color(0.109804, 0.105882, 0.101961, 1.0)
 const WORDMARK_COLOR := Color(0.956863, 0.937255, 0.901961, 1.0)
@@ -14,13 +16,13 @@ const BLUR_SHADER: Shader = preload("res://src/UI/DesignSystem/LaunchBlurBackdro
 const UIFont := preload("res://src/UI/DesignSystem/PhospriteUIFont.gd")
 
 const GRID_SIZE := 32
-const ASSEMBLE_END := 0.66
-const HOLD_END := 0.92
-const TOTAL_DURATION := 1.28
+const ASSEMBLE_END := 0.52
+const HOLD_END := 0.72
+const TOTAL_DURATION := 1.05
 const SKIP_FADE_DURATION := 0.18
-const SKIP_ARM_DELAY := 0.15
-const PEAK_BLUR_RADIUS := 22.0
-const GALLERY_TINT_ALPHA := 0.28
+const SKIP_ARM_DELAY := 0.10
+const PEAK_BLUR_RADIUS := 20.0
+const GALLERY_TINT_ALPHA := 0.24
 
 var _cells: Array[Dictionary] = []
 var _elapsed := 0.0
@@ -28,6 +30,7 @@ var _skipping := false
 var _skip_elapsed := 0.0
 var _skip_start_state: Dictionary = {}
 var _finished := false
+var _first_process_frame := true
 var _saved_low_processor_stored := false
 var _saved_low_processor := true
 var _backdrop: ColorRect
@@ -94,7 +97,9 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _finished:
 		return
-	var step := clampf(delta, 0.0, 0.05)
+	# 丢弃 Main._ready() 完成后的首帧超大 delta 尖峰，避免像素瞬间跳跃
+	var step := minf(delta, 0.016) if _first_process_frame else clampf(delta, 0.0, 0.033)
+	_first_process_frame = false
 	if _skipping:
 		_skip_elapsed += step
 		var u := clampf(_skip_elapsed / SKIP_FADE_DURATION, 0.0, 1.0)
@@ -170,15 +175,15 @@ static func extract_logical_cells(
 			else:
 				dir = offset_vec.normalized().rotated((h1 - 0.5) * 0.56)
 
-			var travel_mult := 0.85 + h2 * 0.60
+			var travel_mult := 0.72 + h2 * 0.46
 			var delay: float
 			var flight_duration: float
 			if is_fg:
-				delay = 0.10 + (1.0 - dist_norm) * 0.10 + h2 * 0.04
-				flight_duration = 0.38 + h1 * 0.04
+				delay = 0.02 + (1.0 - dist_norm) * 0.065 + h2 * 0.025
+				flight_duration = 0.35 + h1 * 0.05
 			else:
-				delay = dist_norm * 0.12 + h1 * 0.04
-				flight_duration = 0.36 + h2 * 0.04
+				delay = dist_norm * 0.045 + h1 * 0.015
+				flight_duration = 0.30 + h2 * 0.06
 
 			(
 				cells
@@ -217,8 +222,8 @@ static func compute_phase_state(elapsed: float) -> Dictionary:
 	if elapsed < ASSEMBLE_END:
 		var u := elapsed / ASSEMBLE_END
 		var tint := lerpf(1.0, GALLERY_TINT_ALPHA, _ease_out_cubic(u))
-		var wm_u := clampf((elapsed - 0.42) / (ASSEMBLE_END - 0.42), 0.0, 1.0)
-		var frame_u := clampf((elapsed - 0.50) / (ASSEMBLE_END - 0.50), 0.0, 1.0)
+		var wm_u := clampf((elapsed - 0.30) / (ASSEMBLE_END - 0.30), 0.0, 1.0)
+		var frame_u := clampf((elapsed - 0.38) / (ASSEMBLE_END - 0.38), 0.0, 1.0)
 		return {
 			"phase": "assemble",
 			"blur_radius": PEAK_BLUR_RADIUS,
@@ -307,7 +312,7 @@ static func compute_cell_transform(
 	return {
 		"pos": start_pos.lerp(target_pos, e),
 		"size": lerpf(cell_px * 1.45, cell_px, e),
-		"alpha": clampf(t * 2.6, 0.0, 1.0),
+		"alpha": clampf(0.22 + t * 3.8, 0.0, 1.0),
 		"settled": false,
 	}
 
@@ -378,7 +383,7 @@ func _draw_overlay_content(canvas: Control) -> void:
 		floorf((vp.x - badge_size) * 0.5),
 		floorf((vp.y - badge_size) * 0.5 - cell_px * 1.5 + lift_y)
 	)
-	var spread_radius := maxf(vp.x, vp.y) * 0.62
+	var spread_radius := minf(vp.x, vp.y) * 0.48
 
 	if frame_alpha > 0.01 and icon_alpha > 0.01:
 		var rim_col := Color(
@@ -452,6 +457,7 @@ func _finish() -> void:
 		return
 	_finished = true
 	_restore_low_processor_mode()
+	intro_finished.emit()
 	queue_free()
 
 
