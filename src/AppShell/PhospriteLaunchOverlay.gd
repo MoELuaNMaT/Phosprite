@@ -1,10 +1,10 @@
 extends CanvasLayer
 
 ## Phosprite 冷启动程序化像素汇聚开屏动画层：
-## 1) 0.00s 以纯暖夜炭黑 #1C1B1A 无缝衔接 iOS 启动页并立刻涌入像素；
-## 2) 0.00s -> 0.16s 极速破黑透出作品库毛玻璃；0.00s -> 0.38s 完成 32x32 像素汇聚；
-## 3) 0.38s -> 0.52s 完整徽章与 PHOSPRITE 字标短暂定格；
-## 4) 0.52s -> 0.78s 图标上浮渐隐、毛玻璃平滑消散，切入可交互作品库后通知后台加载并销毁。
+## 1) 0.00s 以纯暖夜炭黑 #1C1B1A 无缝衔接 iOS 启动页，支持在 BootScene 期间提前起播并等待 Main 就绪；
+## 2) 0.00s -> 0.40s 将 32x32 像素长颈鹿从四方汇聚至中心，就绪后 0.20s 内极速破黑露出作品库毛玻璃；
+## 3) 0.40s -> 0.62s 完整徽章与 PHOSPRITE 字标短暂定格；
+## 4) 0.62s -> 0.90s 图标上浮渐隐、毛玻璃平滑消散，切入可交互作品库后通知后台加载并销毁。
 
 signal intro_finished
 
@@ -16,10 +16,10 @@ const BLUR_SHADER: Shader = preload("res://src/UI/DesignSystem/LaunchBlurBackdro
 const UIFont := preload("res://src/UI/DesignSystem/PhospriteUIFont.gd")
 
 const GRID_SIZE := 32
-const TINT_REVEAL_END := 0.16
-const ASSEMBLE_END := 0.38
-const HOLD_END := 0.52
-const TOTAL_DURATION := 0.78
+const TINT_REVEAL_END := 0.20
+const ASSEMBLE_END := 0.40
+const HOLD_END := 0.62
+const TOTAL_DURATION := 0.90
 const SKIP_FADE_DURATION := 0.14
 const SKIP_ARM_DELAY := 0.08
 const PEAK_BLUR_RADIUS := 18.0
@@ -29,9 +29,14 @@ var _cells: Array[Dictionary] = []
 var _elapsed := 0.0
 var _skipping := false
 var _skip_elapsed := 0.0
+var _skip_requested := false
 var _skip_start_state: Dictionary = {}
 var _finished := false
 var _first_process_frame := true
+var _waiting_for_gallery := false
+var _gallery_ready := true
+var _gallery_ready_pending_frame := false
+var _reveal_backdrop_elapsed := 0.0
 var _saved_low_processor_stored := false
 var _saved_low_processor := true
 var _backdrop: ColorRect
@@ -92,14 +97,47 @@ func _ready() -> void:
 	_saved_low_processor_stored = true
 	OS.low_processor_usage_mode = false
 
-	_apply_phase_state(compute_phase_state(0.0))
+	_apply_phase_state(
+		compute_phase_state(0.0, _gallery_ready, 0.0 if _waiting_for_gallery else -1.0)
+	)
+
+
+## 开启或关闭“等待底层 ProjectGallery 就绪”异步模式（BootScene 提前起播时使用）
+func set_waiting_for_gallery(waiting: bool) -> void:
+	_waiting_for_gallery = waiting
+	_gallery_ready = not waiting
+	_gallery_ready_pending_frame = false
+	_reveal_backdrop_elapsed = 0.0
+	if _backdrop_mat != null:
+		_apply_phase_state(compute_phase_state(_elapsed, _gallery_ready, 0.0 if waiting else -1.0))
+
+
+## 通知底层 ProjectGallery 已挂入场景树，延后 1 渲染帧确保帧缓冲已绘出后再透出毛玻璃
+func notify_gallery_ready() -> void:
+	if not _waiting_for_gallery:
+		return
+	_gallery_ready_pending_frame = true
+
+
+## 判断像素是否已汇聚完成（或用户已点击跳过），可用于决定是否从 BootScene 切入 Main
+func is_ready_for_scene_handoff() -> bool:
+	return _elapsed >= ASSEMBLE_END or _skip_requested
 
 
 func _process(delta: float) -> void:
 	if _finished:
 		return
-	# 丢弃 Main._ready() 完成后的首帧超大 delta 尖峰，避免像素瞬间跳跃
-	var step := minf(delta, 0.016) if _first_process_frame else clampf(delta, 0.0, 0.033)
+	if _gallery_ready_pending_frame:
+		_gallery_ready_pending_frame = false
+		_gallery_ready = true
+		_reveal_backdrop_elapsed = 0.0
+		if _skip_requested and not _skipping:
+			_skipping = true
+			_skip_elapsed = 0.0
+			_skip_start_state = compute_phase_state(_elapsed, true, 0.0)
+
+	# 丢弃启动/场景切换后的首帧超大 delta 尖峰，避免像素瞬间跳跃
+	var step: float = minf(delta, 0.016) if _first_process_frame else clampf(delta, 0.0, 0.033)
 	_first_process_frame = false
 	if _skipping:
 		_skip_elapsed += step
@@ -109,6 +147,26 @@ func _process(delta: float) -> void:
 		if is_instance_valid(_canvas):
 			_canvas.queue_redraw()
 		if u >= 1.0:
+			_finish()
+		return
+
+	if _waiting_for_gallery and not _gallery_ready:
+		_elapsed = minf(_elapsed + step, ASSEMBLE_END)
+		var wait_state := compute_phase_state(_elapsed, false, 0.0)
+		_apply_phase_state(wait_state)
+		if is_instance_valid(_canvas):
+			_canvas.queue_redraw()
+		return
+
+	if _waiting_for_gallery and _gallery_ready:
+		_reveal_backdrop_elapsed += step
+		if _elapsed < ASSEMBLE_END or _reveal_backdrop_elapsed >= TINT_REVEAL_END * 0.55:
+			_elapsed += step
+		var reveal_state := compute_phase_state(_elapsed, true, _reveal_backdrop_elapsed)
+		_apply_phase_state(reveal_state)
+		if is_instance_valid(_canvas):
+			_canvas.queue_redraw()
+		if bool(reveal_state["finished"]):
 			_finish()
 		return
 
@@ -206,7 +264,9 @@ static func extract_logical_cells(
 
 
 ## 计算任意时刻开屏各层（毛玻璃模糊、炭黑遮罩、徽章与字标不透明度）的状态
-static func compute_phase_state(elapsed: float) -> Dictionary:
+static func compute_phase_state(
+	elapsed: float, gallery_ready: bool = true, reveal_elapsed: float = -1.0
+) -> Dictionary:
 	if elapsed <= 0.0:
 		return {
 			"phase": "assemble",
@@ -220,15 +280,47 @@ static func compute_phase_state(elapsed: float) -> Dictionary:
 			"allow_passthrough": false,
 			"finished": false,
 		}
+
+	if not gallery_ready:
+		if elapsed < ASSEMBLE_END:
+			var wait_wm := clampf((elapsed - 0.18) / (ASSEMBLE_END - 0.18), 0.0, 1.0)
+			var wait_frame := clampf((elapsed - 0.26) / (ASSEMBLE_END - 0.26), 0.0, 1.0)
+			return {
+				"phase": "assemble",
+				"blur_radius": PEAK_BLUR_RADIUS,
+				"tint_alpha": 1.0,
+				"backdrop_opacity": 1.0,
+				"icon_alpha": 1.0,
+				"icon_lift_y": 0.0,
+				"wordmark_alpha": _ease_out_quad(wait_wm),
+				"frame_alpha": _ease_out_quad(wait_frame),
+				"allow_passthrough": false,
+				"finished": false,
+			}
+		return {
+			"phase": "hold",
+			"blur_radius": PEAK_BLUR_RADIUS,
+			"tint_alpha": 1.0,
+			"backdrop_opacity": 1.0,
+			"icon_alpha": 1.0,
+			"icon_lift_y": 0.0,
+			"wordmark_alpha": 1.0,
+			"frame_alpha": 1.0,
+			"allow_passthrough": false,
+			"finished": false,
+		}
+
+	var effective_reveal_t: float = reveal_elapsed if reveal_elapsed >= 0.0 else elapsed
+	var tint_u := clampf(effective_reveal_t / TINT_REVEAL_END, 0.0, 1.0)
+	var base_tint := lerpf(1.0, GALLERY_TINT_ALPHA, _ease_out_cubic(tint_u))
+
 	if elapsed < ASSEMBLE_END:
-		var tint_u := clampf(elapsed / TINT_REVEAL_END, 0.0, 1.0)
-		var tint := lerpf(1.0, GALLERY_TINT_ALPHA, _ease_out_cubic(tint_u))
 		var wm_u := clampf((elapsed - 0.18) / (ASSEMBLE_END - 0.18), 0.0, 1.0)
 		var frame_u := clampf((elapsed - 0.26) / (ASSEMBLE_END - 0.26), 0.0, 1.0)
 		return {
 			"phase": "assemble",
 			"blur_radius": PEAK_BLUR_RADIUS,
-			"tint_alpha": tint,
+			"tint_alpha": base_tint,
 			"backdrop_opacity": 1.0,
 			"icon_alpha": 1.0,
 			"icon_lift_y": 0.0,
@@ -241,7 +333,7 @@ static func compute_phase_state(elapsed: float) -> Dictionary:
 		return {
 			"phase": "hold",
 			"blur_radius": PEAK_BLUR_RADIUS,
-			"tint_alpha": GALLERY_TINT_ALPHA,
+			"tint_alpha": base_tint,
 			"backdrop_opacity": 1.0,
 			"icon_alpha": 1.0,
 			"icon_lift_y": 0.0,
@@ -258,7 +350,7 @@ static func compute_phase_state(elapsed: float) -> Dictionary:
 		return {
 			"phase": "reveal",
 			"blur_radius": lerpf(PEAK_BLUR_RADIUS, 0.0, e),
-			"tint_alpha": lerpf(GALLERY_TINT_ALPHA, 0.0, e),
+			"tint_alpha": lerpf(base_tint, 0.0, e),
 			"backdrop_opacity": 1.0 - smoothstep(0.65, 1.0, u),
 			"icon_alpha": icon_a,
 			"icon_lift_y": -14.0 * _ease_out_cubic(u),
@@ -322,9 +414,13 @@ static func compute_cell_transform(
 func request_skip() -> void:
 	if _finished or _skipping:
 		return
+	_skip_requested = true
+	if _waiting_for_gallery and not _gallery_ready:
+		return
 	_skipping = true
 	_skip_elapsed = 0.0
-	_skip_start_state = compute_phase_state(_elapsed)
+	var rev_t := _reveal_backdrop_elapsed if _waiting_for_gallery else -1.0
+	_skip_start_state = compute_phase_state(_elapsed, _gallery_ready, rev_t)
 
 
 func _compute_skip_state(u: float) -> Dictionary:
@@ -368,7 +464,8 @@ func _draw_overlay_content(canvas: Control) -> void:
 	if _skipping:
 		state = _compute_skip_state(clampf(_skip_elapsed / SKIP_FADE_DURATION, 0.0, 1.0))
 	else:
-		state = compute_phase_state(_elapsed)
+		var rev_t := _reveal_backdrop_elapsed if _waiting_for_gallery else -1.0
+		state = compute_phase_state(_elapsed, _gallery_ready, rev_t)
 	var icon_alpha := float(state["icon_alpha"])
 	var wordmark_alpha := float(state["wordmark_alpha"])
 	var frame_alpha := float(state["frame_alpha"])

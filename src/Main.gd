@@ -254,6 +254,13 @@ func _ready() -> void:
 	touch_ui_behavior.name = &"TouchUIBehavior"
 	add_child(touch_ui_behavior)
 	touch_ui_behavior.setup(get_tree(), self)
+	if Global.control != self and not Global.headless_test_mode:
+		if Global.defer_editor_boot:
+			Global.control = self
+			Global.error_dialog = get_node_or_null(^"Dialogs/ErrorDialog") as AcceptDialog
+		else:
+			Global.bind_ui_nodes(self)
+			Global.bootstrap_first_project()
 
 	get_tree().set_auto_accept_quit(false)
 	if (

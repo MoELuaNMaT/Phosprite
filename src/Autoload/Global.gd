@@ -786,16 +786,12 @@ var layer_button_node: PackedScene:
 		if _layer_button_node == null:
 			_layer_button_node = load("res://src/UI/Timeline/LayerButton.tscn") as PackedScene
 		return _layer_button_node
-	set(value):
-		_layer_button_node = value
 ## The [PackedScene] of the button used by cels in the timeline.
 var cel_button_scene: PackedScene:
 	get:
 		if _cel_button_scene == null:
 			_cel_button_scene = load("res://src/UI/Timeline/CelButton.tscn") as PackedScene
 		return _cel_button_scene
-	set(value):
-		_cel_button_scene = value
 var _has_explicit_user_font_choice := false
 var _layer_button_node: PackedScene
 var _cel_button_scene: PackedScene
@@ -1011,7 +1007,13 @@ func _ready() -> void:
 	# Themes), so it only runs once an editor scene exists. Under the headless
 	# regression runner the scene is added later, by tests/runner.gd, which calls
 	# bind_ui_nodes() and bootstrap_first_project() itself.
-	if headless_test_mode:
+	if (
+		headless_test_mode
+		or (
+			get_tree().current_scene != null
+			and get_tree().current_scene.name == &"PhospriteBootScene"
+		)
+	):
 		return
 	if defer_editor_boot:
 		control = get_tree().current_scene as Control

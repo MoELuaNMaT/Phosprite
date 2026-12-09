@@ -22,6 +22,7 @@ const ShareService := preload("res://src/PlatformServices/ShareService.gd")
 const MODE_TRANSITION_DURATION := 0.16
 const MODE_TRANSITION_OFFSET := 10.0
 const MODE_TRANSITION_START_ALPHA := 0.72
+const ACTIVE_LAUNCH_OVERLAY_META := &"phosprite_active_launch_overlay"
 
 var managed_mode := false
 var mode := Mode.EDITOR
@@ -160,7 +161,17 @@ func _maybe_play_launch_intro() -> void:
 	if not should_play_launch_intro():
 		return
 	_launch_intro_played = true
-	var overlay := LaunchOverlayScript.new() as CanvasLayer
+	var root: Window = get_tree().root if is_inside_tree() else null
+	var overlay: CanvasLayer = null
+	var adopted := false
+	if root != null and root.has_meta(ACTIVE_LAUNCH_OVERLAY_META):
+		var meta_overlay: Variant = root.get_meta(ACTIVE_LAUNCH_OVERLAY_META)
+		root.remove_meta(ACTIVE_LAUNCH_OVERLAY_META)
+		if is_instance_valid(meta_overlay) and meta_overlay is CanvasLayer:
+			overlay = meta_overlay as CanvasLayer
+			adopted = true
+	if overlay == null:
+		overlay = LaunchOverlayScript.new() as CanvasLayer
 	if overlay == null:
 		return
 	_launch_overlay = overlay
@@ -174,7 +185,11 @@ func _maybe_play_launch_intro() -> void:
 	if overlay.has_signal(&"intro_finished"):
 		overlay.connect(&"intro_finished", complete_intro)
 	overlay.tree_exited.connect(complete_intro)
-	add_child(overlay)
+	if adopted:
+		if overlay.has_method(&"notify_gallery_ready"):
+			overlay.call(&"notify_gallery_ready")
+	else:
+		add_child(overlay)
 
 
 func is_gallery() -> bool:

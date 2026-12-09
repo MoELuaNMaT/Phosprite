@@ -1,11 +1,16 @@
 extends "res://tests/test_base.gd"
 
 const LaunchOverlayScript := preload("res://src/AppShell/PhospriteLaunchOverlay.gd")
+const BootSceneScript := preload("res://src/AppShell/BootScene.gd")
 const AppShellControllerScript := preload("res://src/AppShell/AppShellController.gd")
 const GIRAFFE_TEXTURE: Texture2D = preload("res://assets/graphics/boot_giraffe.png")
 const BLUR_SHADER_PATH := "res://src/UI/DesignSystem/LaunchBlurBackdrop.gdshader"
+const BOOT_SCENE_PATH := "res://src/AppShell/BootScene.tscn"
+const BOOT_SCRIPT_PATH := "res://src/AppShell/BootScene.gd"
 const MAIN_SOURCE_PATH := "res://src/Main.gd"
 const GLOBAL_SOURCE_PATH := "res://src/Autoload/Global.gd"
+const APP_SHELL_PATH := "res://src/AppShell/AppShellController.gd"
+const IOS_WORKFLOW_PATH := "res://.github/workflows/ios-build.yml"
 
 
 func test_extract_logical_cells_preserves_full_giraffe_badge_and_stagger() -> void:
@@ -49,27 +54,24 @@ func test_extract_logical_cells_preserves_full_giraffe_badge_and_stagger() -> vo
 	check_eq(rounded_fg, 424, "即使开启圆角裁剪也绝不裁掉任何长颈鹿或星星前景像素")
 
 
-func test_launch_phase_state_and_cell_convergence_timeline() -> void:
+func test_launch_phase_state_and_async_gallery_wait_timeline() -> void:
 	var s0: Dictionary = LaunchOverlayScript.compute_phase_state(0.0)
 	check_eq(str(s0["phase"]), "assemble", "0.0s 应处于汇聚阶段")
 	check_true(is_equal_approx(float(s0["tint_alpha"]), 1.0), "0.0s 炭黑遮罩必须为 1.0，与原生启动页零闪烁衔接")
 	check_true(float(s0["blur_radius"]) > 0.0, "0.0s 应已准备好高斯模糊参数")
 	check_eq(bool(s0["finished"]), false, "0.0s 不得提前结束")
 
-	var s_mid: Dictionary = LaunchOverlayScript.compute_phase_state(0.08)
-	check_eq(str(s_mid["phase"]), "assemble", "0.08s 仍在快速汇聚与破黑阶段")
-	check_true(
-		(
-			float(s_mid["tint_alpha"]) < 0.50
-			and float(s_mid["tint_alpha"]) > LaunchOverlayScript.GALLERY_TINT_ALPHA
-		),
-		"0.08s 内炭黑遮罩必须已降至半透以下，迅速亮出控制台毛玻璃"
-	)
+	# 异步等待底层作品库尚未就绪时：像素可照常定格，但不得提前透出空白底图
+	var s_wait_hold: Dictionary = LaunchOverlayScript.compute_phase_state(0.60, false, 0.0)
+	check_eq(str(s_wait_hold["phase"]), "hold", "作品库未就绪前应停留在 hold 阶段等待")
+	check_true(is_equal_approx(float(s_wait_hold["tint_alpha"]), 1.0), "作品库尚未就绪前不得提前揭开遮罩，防止露出未渲染底面")
+	check_eq(bool(s_wait_hold["finished"]), false, "作品库未就绪前动画不得结束")
 
-	var s_hold: Dictionary = LaunchOverlayScript.compute_phase_state(0.45)
-	check_eq(str(s_hold["phase"]), "hold", "0.45s 应已进入拼合定格阶段")
-	check_true(is_equal_approx(float(s_hold["wordmark_alpha"]), 1.0), "定格阶段字标应完全显现")
-	check_true(is_equal_approx(float(s_hold["icon_alpha"]), 1.0), "定格阶段徽章应完全显形")
+	# 作品库就绪并推进破黑计时 0.10s 时应迅速亮出毛玻璃
+	var s_revealed: Dictionary = LaunchOverlayScript.compute_phase_state(0.45, true, 0.10)
+	check_eq(str(s_revealed["phase"]), "hold", "0.45s 就绪后应在毛玻璃背景上短暂定格")
+	check_true(float(s_revealed["tint_alpha"]) < 0.50, "作品库就绪后 0.10s 内炭黑遮罩应降至半透以下，迅速亮出控制台毛玻璃")
+	check_true(is_equal_approx(float(s_revealed["wordmark_alpha"]), 1.0), "定格阶段字标应完全显现")
 
 	var img := GIRAFFE_TEXTURE.get_image()
 	var full_cells: Array[Dictionary] = LaunchOverlayScript.extract_logical_cells(img, 32, false)
@@ -85,14 +87,40 @@ func test_launch_phase_state_and_cell_convergence_timeline() -> void:
 		)
 		check_true((tf["pos"] as Vector2).is_equal_approx(expected_pos), "归位像素坐标必须精确对齐目标像素网格")
 
-	var s_done: Dictionary = LaunchOverlayScript.compute_phase_state(0.82)
-	check_eq(bool(s_done["finished"]), true, "0.82s 后动画必须彻底完成")
+	var s_done: Dictionary = LaunchOverlayScript.compute_phase_state(0.95, true, 0.55)
+	check_eq(bool(s_done["finished"]), true, "0.95s 后动画必须彻底完成")
 	check_true(is_zero_approx(float(s_done["blur_radius"])), "结束时毛玻璃模糊半径必须归零")
 	check_true(is_zero_approx(float(s_done["tint_alpha"])), "结束时炭黑遮罩必须归零")
 	check_true(is_zero_approx(float(s_done["backdrop_opacity"])), "结束时遮罩图层必须完全透明")
 
 
-func test_cold_boot_lazy_resources_and_background_mount_barrier() -> void:
+func test_lightweight_boot_scene_threaded_handoff_and_clean_pck_contracts() -> void:
+	check_eq(
+		str(ProjectSettings.get_setting("application/run/main_scene")),
+		BOOT_SCENE_PATH,
+		"应用主入口必须是极轻量化 BootScene.tscn，避免等待 Main.gd 编译才进第一帧"
+	)
+
+	var boot_tscn := FileAccess.get_file_as_string(BOOT_SCENE_PATH)
+	check_true(
+		not boot_tscn.contains("Main.gd") and not boot_tscn.contains("ProjectGallery.tscn"),
+		"BootScene.tscn 严禁挂载 Main.gd 或任何重型 UI 子场景"
+	)
+
+	var boot_src := FileAccess.get_file_as_string(BOOT_SCRIPT_PATH)
+	check_has(
+		boot_src, "ResourceLoader.load_threaded_request", "BootScene 必须通过工作线程后台异步加载 Main.tscn"
+	)
+	check_eq(BootSceneScript.should_use_threaded_boot(), false, "无头回归模式下 BootScene 不启用视觉开屏阻塞")
+
+	var app_shell_src := FileAccess.get_file_as_string(APP_SHELL_PATH)
+	check_has(
+		app_shell_src,
+		"ACTIVE_LAUNCH_OVERLAY_META",
+		"AppShellController 必须认领 BootScene 提前挂起的开屏层，做到零闪烁衔接"
+	)
+	check_has(app_shell_src, "notify_gallery_ready", "AppShellController 在作品库首帧就绪后必须通知开屏层点亮毛玻璃背景")
+
 	var shader_src := FileAccess.get_file_as_string(BLUR_SHADER_PATH)
 	check_has(shader_src, "shader_type canvas_item;", "毛玻璃着色器必须是 canvas_item 类型")
 	check_has(shader_src, "hint_screen_texture", "毛玻璃着色器必须通过 hint_screen_texture 采样控制台")
@@ -128,6 +156,14 @@ func test_cold_boot_lazy_resources_and_background_mount_barrier() -> void:
 		"if not saved_font_name.is_empty():\n\t\tvar font_names := get_available_font_names()",
 		"默认未指定自定义字体时冷启动不得全量扫描 OS 系统字体表"
 	)
+
+	var ios_wf := FileAccess.get_file_as_string(IOS_WORKFLOW_PATH)
+	check_has(
+		ios_wf,
+		"/tmp/godot-headless/Godot.app/Contents/MacOS/Godot",
+		"iOS CI 必须把 Godot.app 解压到 /tmp，避免 macOS 引擎包混入 Phosprite.pck"
+	)
+	check_has(ios_wf, 'if b"Godot.app/" in data:', "iOS CI 归档校验必须拦截 Godot.app 残留泄漏进 Phosprite.pck")
 
 	var controller := AppShellControllerScript.new()
 	controller.managed_mode = true

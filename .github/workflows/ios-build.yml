@@ -348,23 +348,27 @@ jobs:
       - name: Download and extract export templates 💾
         run: |
           TEMPLATES_DIR="${HOME}/Library/Application Support/Godot/export_templates/${GODOT_VERSION}.stable"
-          mkdir -v -p "${TEMPLATES_DIR}"
-          wget -q https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
-          unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz
-          mv ./templates/* "${TEMPLATES_DIR}"
+          mkdir -v -p "${TEMPLATES_DIR}" /tmp/godot-templates
+          wget -q -O /tmp/godot-templates/templates.tpz https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          unzip -q /tmp/godot-templates/templates.tpz -d /tmp/godot-templates
+          mv /tmp/godot-templates/templates/* "${TEMPLATES_DIR}"
+          rm -rf /tmp/godot-templates
           test -f "${TEMPLATES_DIR}/ios.zip"
 
       - name: Download Godot headless binary 🤖
         run: |
-          wget -q https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.universal.zip
-          unzip -q Godot_v${GODOT_VERSION}-stable_macos.universal.zip
-          chmod +x ./Godot.app/Contents/MacOS/Godot
+          rm -rf /tmp/godot-headless
+          mkdir -p /tmp/godot-headless
+          wget -q -O /tmp/godot-headless/godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_macos.universal.zip
+          unzip -q /tmp/godot-headless/godot.zip -d /tmp/godot-headless
+          rm -f /tmp/godot-headless/godot.zip
+          chmod +x /tmp/godot-headless/Godot.app/Contents/MacOS/Godot
 
       - name: Import resources once 📦
         shell: bash
         run: |
           set -euo pipefail
-          ./Godot.app/Contents/MacOS/Godot --headless -v --import 2>&1 | tee godot-import.log
+          /tmp/godot-headless/Godot.app/Contents/MacOS/Godot --headless -v --import 2>&1 | tee godot-import.log
           if grep -E 'UID duplicate detected|ERROR: (Failed to load|Cannot open|Error importing)' godot-import.log; then
             echo "Unresolved resource import failures; refusing to package IPA"
             exit 1
@@ -374,7 +378,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./Godot.app/Contents/MacOS/Godot --headless --path . \
+          /tmp/godot-headless/Godot.app/Contents/MacOS/Godot --headless --path . \
             --script res://tools/verify_ios_font.gd -- --phosprite-test-runner 2>&1 | tee godot-font-verify.log
           grep -F '[PHOSPRITE-FONT-VERIFY] PASS' godot-font-verify.log
           if grep -E 'SCRIPT ERROR:|ERROR: Failed to load script' godot-font-verify.log; then
@@ -385,7 +389,7 @@ jobs:
       - name: Export Xcode project 🔧
         run: |
           mkdir -v -p ./build/ios
-          ./Godot.app/Contents/MacOS/Godot --headless -v --export-release "iOS" ./build/ios/${EXPORT_NAME}.ipa
+          /tmp/godot-headless/Godot.app/Contents/MacOS/Godot --headless -v --export-release "iOS" ./build/ios/${EXPORT_NAME}.ipa
           python3 - <<'PY'
           from pathlib import Path
           import json
@@ -530,15 +534,18 @@ jobs:
               b"NotoSansCJKsc-Regular.otf",
               b"LaunchBlurBackdrop",
               b"PhospriteLaunchOverlay",
+              b"BootScene",
           ):
               if required not in data:
                   raise SystemExit("Required IPA resource missing: " + required.decode())
+          if b"Godot.app/" in data:
+              raise SystemExit("Godot.app leaked into Phosprite.pck")
           if b"tests/runner.gdc" in data or b"tests/runner.gd" in data:
               raise SystemExit("Test runner was exported into release IPA")
           car_bytes = Path("build/ios/Phosprite.xcarchive/Products/Applications/Phosprite.app/Assets.car").read_bytes()
           if b"SplashImage" in car_bytes or b"GiraffeLaunchIcon" in car_bytes:
               raise SystemExit("Legacy static splash assets still compiled into Assets.car")
-          print("[PHOSPRITE-BUILD] Required fonts, launch shaders, and translations are present; static splash assets excluded")
+          print("[PHOSPRITE-BUILD] Required fonts, BootScene, launch shaders, and translations are present; Godot.app & static splash assets excluded")
           PY
           python3 tools/verify_ios_pack_fonts.py "${APP_PATH}/Phosprite.pck"
           echo "[PHOSPRITE-BUILD] Verified IPA version ${VERSION} and bundle ${IDENTIFIER}"
