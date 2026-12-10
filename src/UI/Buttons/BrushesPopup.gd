@@ -280,7 +280,7 @@ func get_brush(type: int, index: int) -> Brush:
 func remove_brush(brush_button: Node) -> void:
 	brush_removed.emit(brush_button.brush)
 
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var undo_brushes: Array = project.brushes.duplicate()
 	project.brushes.erase(brush_button.brush.image)
 
@@ -302,7 +302,7 @@ func remove_brush(brush_button: Node) -> void:
 
 func undo_custom_brush(brush_button: BaseButton = null) -> void:
 	Global.general_undo()
-	var action_name := Global.current_project.undo_redo.get_current_action_name()
+	var action_name := (Global.current_project as Project).undo_redo.get_current_action_name()
 	if action_name == "Delete Custom Brush":
 		$Background/Brushes/Categories/ProjectBrushContainer.add_child(brush_button)
 		$Background/Brushes/Categories/ProjectBrushContainer.move_child(
@@ -313,6 +313,6 @@ func undo_custom_brush(brush_button: BaseButton = null) -> void:
 
 func redo_custom_brush(brush_button: BaseButton = null) -> void:
 	Global.general_redo()
-	var action_name := Global.current_project.undo_redo.get_current_action_name()
+	var action_name := (Global.current_project as Project).undo_redo.get_current_action_name()
 	if action_name == "Delete Custom Brush":
 		$Background/Brushes/Categories/ProjectBrushContainer.remove_child(brush_button)

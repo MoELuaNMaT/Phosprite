@@ -61,7 +61,7 @@ func cursor_move(pos: Vector2i) -> void:
 	_hovering_polygon = []
 	if Global.current_project.get_current_cel() is not CelTileMap:
 		return
-	var cel := Global.current_project.get_current_cel() as CelTileMap
+	var cel := (Global.current_project as Project).get_current_cel() as CelTileMap
 	var tile_index := cel.get_cell_index_at_coords(pos)
 	if tile_index == 0:
 		return
@@ -90,7 +90,7 @@ func draw_indicator(_left: bool) -> void:
 func set_tile_bit(pos: Vector2i) -> void:
 	if Global.current_project.get_current_cel() is not CelTileMap:
 		return
-	var cel := Global.current_project.get_current_cel() as CelTileMap
+	var cel := (Global.current_project as Project).get_current_cel() as CelTileMap
 	var tile_index := cel.get_cell_index_at_coords(pos)
 	if tile_index == 0:
 		return
@@ -148,7 +148,7 @@ func _on_erase_toggled(toggled_on: bool) -> void:
 func _get_undo_data() -> Dictionary:
 	if Global.current_project.get_current_cel() is not CelTileMap:
 		return {}
-	var cel := Global.current_project.get_current_cel() as CelTileMap
+	var cel := (Global.current_project as Project).get_current_cel() as CelTileMap
 	var tileset := cel.tileset
 	var data := {}
 	data[tileset] = tileset.serialize_undo_data()
@@ -157,7 +157,7 @@ func _get_undo_data() -> Dictionary:
 
 func commit_undo(action := "Set tile terrain bits") -> void:
 	var redo_data := _get_undo_data()
-	var undo_redo := Global.current_project.undo_redo
+	var undo_redo := (Global.current_project as Project).undo_redo
 	undo_redo.create_action(action)
 	for tileset: TileSetCustom in redo_data:
 		if tileset not in _undo_data:

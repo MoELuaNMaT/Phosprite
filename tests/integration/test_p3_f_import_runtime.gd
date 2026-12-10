@@ -247,7 +247,7 @@ func test_cold_launch_placeholder_never_saves_and_aseprite_import_handles_name_c
 		return
 	# 1) Cold-launch / empty-editor placeholder project dirtied by palette selection must never
 	# auto-save or flush to managed storage on idle, background, pause, or project switch.
-	var placeholder := Global.current_project
+	var placeholder: Project = Global.current_project
 	check_true(placeholder != null, "managed startup keeps an in-memory placeholder project")
 	if placeholder != null and placeholder.save_path.is_empty():
 		placeholder.has_changed = true
@@ -359,7 +359,7 @@ func _write_source_image(image_size: Vector2i) -> Image:
 func _cleanup_added_projects() -> void:
 	while Global.projects.size() > _baseline_project_count:
 		var index := Global.projects.size() - 1
-		var project := Global.projects[index]
+		var project: Project = Global.projects[index]
 		if index < Global.tabs.tab_count:
 			Global.tabs.remove_tab(index)
 		if not project.project_uuid.is_empty():

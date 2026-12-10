@@ -37,7 +37,7 @@ func _ready() -> void:
 	animate_panel.add_float_property("Tint effect factor", $VBoxContainer/TintSlider)
 
 
-func commit_action(cel: Image, project := Global.current_project) -> void:
+func commit_action(cel: Image, project: Project = Global.current_project) -> void:
 	var red_shift := animate_panel.get_animated_value(commit_idx, Animate.RED_SHIFT) / 255.0
 	var green_shift := animate_panel.get_animated_value(commit_idx, Animate.GREEN_SHIFT) / 255.0
 	var blue_shift := animate_panel.get_animated_value(commit_idx, Animate.BLUE_SHIFT) / 255.0

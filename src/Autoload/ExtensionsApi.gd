@@ -84,6 +84,20 @@ func wait_frame() -> void:  # Await is not available to classes below, so this i
 	await get_tree().process_frame
 
 
+static func _instantiate_project(
+	is_resource: bool, frames: Array, proj_name: String, size: Vector2i, with_size: bool
+):
+	var path := (
+		"res://src/Classes/ResourceProject.gd" if is_resource else "res://src/Classes/Project.gd"
+	)
+	var project_script: Script = load(path)
+	var frame_script: Script = load("res://src/Classes/Frame.gd")
+	var typed_frames := Array(frames, TYPE_OBJECT, &"RefCounted", frame_script)
+	if with_size:
+		return project_script.new(typed_frames, proj_name, size)
+	return project_script.new(typed_frames, proj_name)
+
+
 func _get_caller_extension_name() -> String:
 	var stack := get_stack()
 	for trace in stack:
@@ -150,8 +164,8 @@ class GeneralAPI:
 	## [br][param shader] --> preload of the shader.
 	## [br][param params] --> a dictionary of params used by the shader.
 	## [br][param size] --> It is the project's size.
-	func get_new_shader_image_effect() -> ShaderImageEffect:
-		return ShaderImageEffect.new()
+	func get_new_shader_image_effect():
+		return load("res://src/Classes/ShaderImageEffect.gd").new()
 
 	## Returns parent of the nodes listed in extension.json -> "nodes".
 	func get_extensions_node() -> Node:
@@ -159,7 +173,7 @@ class GeneralAPI:
 
 	## Returns the main [code]Canvas[/code] node,
 	## normally used to add a custom preview to the canvas.
-	func get_canvas() -> Canvas:
+	func get_canvas() -> Node:
 		return Global.canvas
 
 	## Returns a new ValueSlider. Useful for editing floating values
@@ -168,11 +182,11 @@ class GeneralAPI:
 
 	## Returns a new ValueSliderV2. Useful for editing 2D vectors.
 	func create_value_slider_v2() -> ValueSliderV2:
-		return preload("res://src/UI/Nodes/Sliders/ValueSliderV2.tscn").instantiate()
+		return load("res://src/UI/Nodes/Sliders/ValueSliderV2.tscn").instantiate()
 
 	## Returns a new ValueSliderV3. Useful for editing 3D vectors.
 	func create_value_slider_v3() -> ValueSliderV3:
-		return preload("res://src/UI/Nodes/Sliders/ValueSliderV3.tscn").instantiate()
+		return load("res://src/UI/Nodes/Sliders/ValueSliderV3.tscn").instantiate()
 
 
 ## Gives ability to add/remove items from menus in the top bar.
@@ -262,7 +276,7 @@ class PanelAPI:
 	## but it's position can be changed through editing a layout.
 	func add_node_as_tab(node: Node) -> void:
 		var dockable := _get_dockable_container_ui()
-		var top_menu_container := Global.top_menu_container
+		var top_menu_container = Global.top_menu_container
 		var panels_submenu: PopupMenu = top_menu_container.panels_submenu
 		# adding the node to the first tab we find, it'll be re-ordered by layout anyway
 		var tabs := _get_tabs_in_root(dockable.layout.root)
@@ -291,7 +305,7 @@ class PanelAPI:
 
 	## Removes the [param node] from the DockableContainer.
 	func remove_node_from_tab(node: Node) -> void:
-		var top_menu_container := Global.top_menu_container
+		var top_menu_container = Global.top_menu_container
 		var dockable := _get_dockable_container_ui()
 		var panels_submenu: PopupMenu = top_menu_container.panels_submenu
 		# find the tab that contains the node
@@ -595,7 +609,7 @@ class SelectionAPI:
 	## (0 for adding, 1 for subtracting, 2 for intersection).
 	func select_rect(rect: Rect2i, operation := 0) -> void:
 		Global.transform_content_confirmed.emit()
-		var undo_data_tmp := Global.canvas.selection.get_undo_data(false)
+		var undo_data_tmp: Dictionary = Global.canvas.selection.get_undo_data(false)
 		Global.canvas.selection.select_rect(rect, operation)
 		Global.canvas.selection.commit_undo("Select", undo_data_tmp)
 
@@ -606,7 +620,7 @@ class SelectionAPI:
 	func move_selection(
 		destination: Vector2i, with_content := true, transform_standby := false
 	) -> void:
-		var selection_node := Global.canvas.selection
+		var selection_node = Global.canvas.selection
 		Global.transform_content_confirmed.emit()
 		selection_node.transformation_handles.begin_transform(
 			null, Global.current_project, false, not with_content
@@ -627,12 +641,12 @@ class SelectionAPI:
 	func resize_selection(
 		new_size: Vector2i, with_content := true, transform_standby := false
 	) -> void:
-		var selection_node := Global.canvas.selection
+		var selection_node = Global.canvas.selection
 		Global.transform_content_confirmed.emit()
 		selection_node.transformation_handles.begin_transform(
 			null, Global.current_project, false, not with_content
 		)
-		var image_size := selection_node.preview_selection_map.get_used_rect().size
+		var image_size: Vector2i = selection_node.preview_selection_map.get_used_rect().size
 		var delta := new_size - image_size
 		selection_node.transformation_handles.resize_transform(delta)
 		if not transform_standby:
@@ -667,7 +681,7 @@ class SelectionAPI:
 ## Gives access to basic project manipulation functions.
 class ProjectAPI:
 	## The project currently in focus.
-	var current_project: Project:
+	var current_project:
 		set(value):
 			Global.tabs.current_tab = Global.projects.find(value)
 		get:
@@ -679,23 +693,21 @@ class ProjectAPI:
 	## [param frames] is an [Array] of type [Frame]. Usually it can be left as [code][][/code].
 	## If [param is_resource] is [code]true[/code] then a [ResourceProject] is created.
 	func new_project(
-		frames: Array[Frame] = [],
+		frames: Array = [],
 		name := tr("untitled"),
 		size := Vector2(64, 64),
 		fill_color := Color.TRANSPARENT,
 		is_resource := false
-	) -> Project:
+	):
 		if !name.is_valid_filename():
 			name = tr("untitled")
 		if size.x <= 0 or size.y <= 0:
 			size.x = 1
 			size.y = 1
-		var new_proj: Project
-		if is_resource:
-			new_proj = ResourceProject.new(frames, name, size.floor())
-		else:
-			new_proj = Project.new(frames, name, size.floor())
-		new_proj.layers.append(PixelLayer.new(new_proj))
+		var new_proj = ExtensionsApi._instantiate_project(
+			is_resource, frames, name, Vector2i(size.floor()), true
+		)
+		new_proj.layers.append(load("res://src/Classes/Layers/PixelLayer.gd").new(new_proj))
 		new_proj.fill_color = fill_color
 		new_proj.frames.append(new_proj.new_empty_frame())
 		Global.projects.append(new_proj)
@@ -708,29 +720,28 @@ class ProjectAPI:
 		format: Image.Format,
 		is_indexed := false,
 		from_data := PackedByteArray()
-	) -> ImageExtended:
+	) -> Image:
+		var image_ext_script: Script = load("res://src/Classes/ImageExtended.gd")
 		if not from_data.is_empty():
 			var tmp_image := Image.create_from_data(width, height, mipmaps, format, from_data)
-			var new_image := ImageExtended.new()
+			var new_image = image_ext_script.new()
 			new_image.copy_from_custom(tmp_image, is_indexed)
 			return new_image
-		return ImageExtended.create_custom(width, height, mipmaps, format, is_indexed)
+		return image_ext_script.call(&"create_custom", width, height, mipmaps, format, is_indexed)
 
 	## Creates and returns a new [Project] in a new tab, with an optional [param name].
 	## Unlike [method new_project], no starting frame/layer gets created.
 	## Useful if you want to deserialize project data.
 	## If [param is_resource] is [code]true[/code] then a [ResourceProject] is created.
-	func new_empty_project(name := tr("untitled"), is_resource := false) -> Project:
-		var new_proj: Project
-		if is_resource:
-			new_proj = ResourceProject.new([], name)
-		else:
-			new_proj = Project.new([], name)
+	func new_empty_project(name := tr("untitled"), is_resource := false):
+		var new_proj = ExtensionsApi._instantiate_project(
+			is_resource, [], name, Vector2i.ZERO, false
+		)
 		Global.projects.append(new_proj)
 		return new_proj
 
 	## Returns a dictionary containing all the project information.
-	func get_project_info(project: Project) -> Dictionary:
+	func get_project_info(project) -> Dictionary:
 		return project.serialize()
 
 	## Selects the cels and makes the last entry of [param selected_array] as the current cel.
@@ -739,7 +750,7 @@ class ProjectAPI:
 	## Frames/layers start at "0" and end at [param project.frames.size() - 1] and
 	## [param project.layers.size() - 1] respectively.
 	func select_cels(selected_array := [[0, 0]]) -> void:
-		var project := Global.current_project
+		var project = Global.current_project
 		project.selected_cels.clear()
 		for cel_position in selected_array:
 			if typeof(cel_position) == TYPE_ARRAY and cel_position.size() == 2:
@@ -752,13 +763,13 @@ class ProjectAPI:
 	## Returns the current cel.
 	## Cel type can be checked using function [method get_class_name] inside the cel
 	## type can be GroupCel, PixelCel, Cel3D, CelTileMap, AudioCel or BaseCel.
-	func get_current_cel() -> BaseCel:
+	func get_current_cel():
 		return current_project.get_current_cel()
 
 	## Frames are counted from left to right, layers are counted from bottom to top.
 	## Frames/layers start at "0" and end at [param project.frames.size() - 1] and
 	## [param project.layers.size() - 1] respectively.
-	func get_cel_at(project: Project, frame: int, layer: int) -> BaseCel:
+	func get_cel_at(project, frame: int, layer: int):
 		frame = clampi(frame, 0, project.frames.size() - 1)
 		layer = clampi(layer, 0, project.layers.size() - 1)
 		return project.frames[frame].cels[layer]
@@ -773,9 +784,9 @@ class ProjectAPI:
 
 	## Adds a new frame in the current project after frame [param after_frame].
 	func add_new_frame(after_frame: int) -> void:
-		var project := Global.current_project
+		var project = Global.current_project
 		if after_frame < project.frames.size() and after_frame >= 0:
-			var old_current := project.current_frame
+			var old_current := int(project.current_frame)
 			project.current_frame = after_frame  # temporary assignment
 			Global.animation_timeline.add_frame()
 			project.current_frame = old_current
@@ -788,9 +799,9 @@ class ProjectAPI:
 	## [br][param type] = 1 --> GroupLayer,
 	## [br][param type] = 2 --> 3DLayer
 	func add_new_layer(above_layer: int, name := "", type := Global.LayerTypes.PIXEL) -> void:
-		var project := ExtensionsApi.project.current_project
+		var project = ExtensionsApi.project.current_project
 		if above_layer < project.layers.size() and above_layer >= 0:
-			var old_current := project.current_layer
+			var old_current := int(project.current_layer)
 			project.current_layer = above_layer  # temporary assignment
 			if type >= 0 and type < Global.LayerTypes.size():
 				Global.animation_timeline.on_add_layer_list_id_pressed(type)
@@ -1121,7 +1132,7 @@ class SignalsAPI:
 				"There are no projects detected, try calling current_cel_signal after an await."
 			)
 			return
-		var current_cel := Global.current_project.get_current_cel()
+		var current_cel = Global.current_project.get_current_cel()
 		if not current_cel:
 			printerr("There are no cels detected, try calling current_cel_signal after an await.")
 			return

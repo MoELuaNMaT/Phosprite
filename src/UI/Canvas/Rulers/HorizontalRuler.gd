@@ -49,7 +49,7 @@ func _draw() -> void:
 		viewport_container.size / 2 + camera.offset.rotated(-camera.camera_angle) * -zoom
 	)
 
-	var proj_size := Global.current_project.size
+	var proj_size := (Global.current_project as Project).size
 
 	# Calculating the rotated corners of the image, use min to find the farthest left
 	var a := Vector2.ZERO  # Top left

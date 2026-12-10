@@ -14,7 +14,9 @@ var _move_snap_bar: PanelContainer
 var _axis_snap_button: Button
 var _grid_snap_button: Button
 
-@onready var selection_node := Global.canvas.selection if is_instance_valid(Global.canvas) else null
+@onready var selection_node := (
+	(Global.canvas as Canvas).selection if is_instance_valid(Global.canvas as Canvas) else null
+)
 
 
 func has_tool_options() -> bool:
@@ -78,7 +80,7 @@ func _input(event: InputEvent) -> void:
 
 func draw_start(pos: Vector2i) -> void:
 	super.draw_start(pos)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not _can_layer_be_moved(project.layers[project.current_layer]):
 		return
 	_start_pos = pos
@@ -124,7 +126,7 @@ func draw_start(pos: Vector2i) -> void:
 
 func draw_move(pos: Vector2i) -> void:
 	super.draw_move(pos)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not _can_layer_be_moved(project.layers[project.current_layer]):
 		return
 	pos = _snap_position(pos)
@@ -154,7 +156,7 @@ func draw_move(pos: Vector2i) -> void:
 
 
 func draw_end(pos: Vector2i) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not _can_layer_be_moved(project.layers[project.current_layer]):
 		super.draw_end(pos)
 		return
@@ -174,7 +176,7 @@ func draw_end(pos: Vector2i) -> void:
 
 func cancel_tool() -> void:
 	super()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	for cel_key in _initial_cel_offsets:
 		if is_instance_valid(cel_key) and cel_key is CelTileMap:
 			var tilemap_cel := cel_key as CelTileMap
@@ -235,7 +237,7 @@ func _reset_tool() -> void:
 
 func _get_affected_cels() -> Array[BaseCel]:
 	var cels: Array[BaseCel]
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	for cel_index in project.selected_cels:
 		var frame := project.frames[cel_index[0]]
 		var cel: BaseCel = frame.cels[cel_index[1]]
@@ -291,7 +293,7 @@ func _snap_position(pos: Vector2) -> Vector2:
 
 
 func _commit_undo(action: String) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var used_tilesets := project.update_tilemaps(_undo_data, TileSetPanel.TileEditingMode.AUTO)
 	var redo_data := _get_undo_data()
 	var frame := -1
@@ -331,7 +333,7 @@ func _commit_undo(action: String) -> void:
 
 func _get_undo_data() -> Dictionary:
 	var data := {}
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var cels: Array[BaseCel] = []
 	if Global.animation_timeline.animation_timer.is_stopped():
 		for cel in _get_affected_cels():

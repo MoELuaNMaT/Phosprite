@@ -57,7 +57,7 @@ class TouchSpyCanvas:
 	func queue_redraw() -> void:
 		redraw_calls += 1
 
-	func update_selected_cels_textures(project := Global.current_project) -> void:
+	func update_selected_cels_textures(project: Project = Global.current_project) -> void:
 		selected_textures_updates += 1
 		super.update_selected_cels_textures(project)
 
@@ -118,8 +118,8 @@ func _make_mouse_motion_event(
 
 
 func test_p1_03_emulated_touch_mouse_blocked_in_siblings_while_synthetic_passes() -> void:
-	var prev_project := Global.current_project
-	var prev_canvas := Global.canvas
+	var prev_project: Project = Global.current_project
+	var prev_canvas: Canvas = Global.canvas
 	var prev_can_draw := Global.can_draw
 	var prev_has_left := Tools._slots.has(MOUSE_BUTTON_LEFT)
 	var prev_left_slot: Variant = Tools._slots.get(MOUSE_BUTTON_LEFT)
@@ -307,8 +307,8 @@ func test_p1_03_emulated_touch_mouse_blocked_in_siblings_while_synthetic_passes(
 
 
 func test_p1_06_cancel_tool_rolls_back_indexed_tilemap_3d_and_move_states() -> void:
-	var prev_project := Global.current_project
-	var prev_canvas := Global.canvas
+	var prev_project: Project = Global.current_project
+	var prev_canvas: Canvas = Global.canvas
 	var prev_palette := Palettes.current_palette
 	var prev_placing_tiles := TileSetPanel.placing_tiles
 	var prev_has_left := Tools._slots.has(MOUSE_BUTTON_LEFT)
@@ -596,8 +596,8 @@ func test_p1_07_compact_selection_options_keep_tolerance_brush_and_polygon_cance
 
 
 func test_p1_08_selection_curve_text_and_shader_logic_fixes() -> void:
-	var prev_project := Global.current_project
-	var prev_canvas := Global.canvas
+	var prev_project: Project = Global.current_project
+	var prev_canvas: Canvas = Global.canvas
 	var prev_palette := Palettes.current_palette
 
 	var project := _create_transient_project(Vector2i(32, 32))
@@ -809,7 +809,7 @@ void fragment() {
 
 
 func test_p1_09_current_frame_drawer_and_canvas_preview_group_fallback_and_metadata() -> void:
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var prev_display_fx := Global.display_layer_effects
 	Global.display_layer_effects = false
 
@@ -928,7 +928,7 @@ func test_p1_09_current_frame_drawer_and_canvas_preview_group_fallback_and_metad
 
 
 func test_p1_21_canvas_dirty_tracking_skips_zoom_pan_and_refreshes_all_mutations() -> void:
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var prev_display_fx := Global.display_layer_effects
 	Global.display_layer_effects = true
 

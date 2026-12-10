@@ -52,5 +52,5 @@ func _on_text_changed() -> void:
 
 
 func _on_border_redraw() -> void:
-	var border_width := (1.0 / Global.camera.zoom.x) * 2.0 + 1.0
+	var border_width := (1.0 / (Global.camera as CanvasCamera).zoom.x) * 2.0 + 1.0
 	_border_node.draw_rect(_border_node.get_rect(), Color.WHITE, false, border_width)

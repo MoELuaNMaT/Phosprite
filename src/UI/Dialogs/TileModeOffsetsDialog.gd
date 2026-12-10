@@ -118,7 +118,7 @@ func _on_isometric_pressed() -> void:
 
 
 func _on_hexagonal_pointy_top_pressed() -> void:
-	var half := Global.current_project.size / 2
+	var half := (Global.current_project as Project).size / 2
 	tile_mode.tiles.x_basis.x = half.x
 	@warning_ignore("integer_division")
 	tile_mode.tiles.x_basis.y = (Global.current_project.size.y + half.y) / 2
@@ -130,7 +130,7 @@ func _on_hexagonal_pointy_top_pressed() -> void:
 
 
 func _on_hexagonal_flat_top_pressed() -> void:
-	var half := Global.current_project.size / 2
+	var half := (Global.current_project as Project).size / 2
 	@warning_ignore("integer_division")
 	tile_mode.tiles.x_basis.x = (Global.current_project.size.x + half.x) / 2
 	tile_mode.tiles.x_basis.y = half.y
@@ -144,9 +144,9 @@ func _on_hexagonal_flat_top_pressed() -> void:
 func change_mask() -> void:
 	if Global.current_project.tiles.mode == Tiles.MODE.NONE:
 		return
-	var frame_idx := Global.current_project.current_frame
-	var current_frame := Global.current_project.frames[frame_idx]
-	var tiles := Global.current_project.tiles
+	var frame_idx := (Global.current_project as Project).current_frame
+	var current_frame := (Global.current_project as Project).frames[frame_idx]
+	var tiles := (Global.current_project as Project).tiles
 	var tiles_size := tiles.tile_size
 	var image := Image.create(tiles_size.x, tiles_size.y, false, Image.FORMAT_RGBA8)
 	DrawingAlgos.blend_layers(image, current_frame)

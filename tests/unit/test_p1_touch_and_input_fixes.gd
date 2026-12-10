@@ -35,7 +35,7 @@ class FakeAdapterCanvas:
 			)
 			Tools.handle_draw(Vector2i(canvas_pos.floor()), event)
 
-	func update_selected_cels_textures(_project := Global.current_project) -> void:
+	func update_selected_cels_textures(_project: Project = Global.current_project) -> void:
 		textures_refreshed += 1
 
 
@@ -166,7 +166,7 @@ class FakeTransformationHandles:
 
 	func begin_transform(
 		_image: Image = null,
-		_project := Global.current_project,
+		_project: Project = Global.current_project,
 		_force_move_content := false,
 		_force_move_selection_only := false
 	) -> void:
@@ -217,9 +217,9 @@ func _make_drag(index: int, pos: Vector2, relative := Vector2.ZERO) -> InputEven
 
 
 func test_p1_01_outside_ui_touch_release_clears_shared_pencil_and_peek_prefers_native() -> void:
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var prev_viewport := Global.main_viewport
-	var prev_canvas := Global.canvas
+	var prev_canvas: Canvas = Global.canvas
 	var prev_has_left := Tools._slots.has(MOUSE_BUTTON_LEFT)
 	var prev_left_slot: Tools.Slot = Tools._slots.get(MOUSE_BUTTON_LEFT)
 	var prev_shared_bridge := CanvasInputAdapter._shared_pointer_identity_bridge_override
@@ -360,9 +360,9 @@ func test_p1_02_native_pointer_identity_uses_ring_fifo_queue_contract() -> void:
 	)
 
 	# Verify same-frame Finger tap+release followed by Pencil press reusing touch_id = 0.
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var prev_viewport := Global.main_viewport
-	var prev_canvas := Global.canvas
+	var prev_canvas: Canvas = Global.canvas
 	var prev_active_button := Tools.active_button
 	var prev_has_left := Tools._slots.has(MOUSE_BUTTON_LEFT)
 	var prev_left_slot: Tools.Slot = Tools._slots.get(MOUSE_BUTTON_LEFT)
@@ -424,9 +424,9 @@ func test_p1_02_native_pointer_identity_uses_ring_fifo_queue_contract() -> void:
 
 
 func test_p1_04_started_stroke_or_long_press_promotion_blocks_accidental_undo() -> void:
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var prev_viewport := Global.main_viewport
-	var prev_canvas := Global.canvas
+	var prev_canvas: Canvas = Global.canvas
 	var prev_active_button := Tools.active_button
 	var prev_has_left := Tools._slots.has(MOUSE_BUTTON_LEFT)
 	var prev_left_slot: Tools.Slot = Tools._slots.get(MOUSE_BUTTON_LEFT)
@@ -523,10 +523,10 @@ func test_p1_04_started_stroke_or_long_press_promotion_blocks_accidental_undo() 
 
 
 func test_p1_04_micro_pan_breaks_freeze_and_three_finger_tap_triggers_redo() -> void:
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var prev_viewport := Global.main_viewport
-	var prev_canvas := Global.canvas
-	var prev_camera := Global.camera
+	var prev_canvas: Canvas = Global.canvas
+	var prev_camera: CanvasCamera = Global.camera
 	var prev_integer_zoom := Global.integer_zoom
 	var prev_has_left := Tools._slots.has(MOUSE_BUTTON_LEFT)
 	var prev_left_slot: Tools.Slot = Tools._slots.get(MOUSE_BUTTON_LEFT)
@@ -690,10 +690,10 @@ func test_p1_05_long_press_tool_whitelist_and_transform_handle_bypass() -> void:
 
 	# Active selection 44px transform handle hit must bypass long-press wait even when Pencil
 	# is in the Left slot (dual-slot with Selection in Right slot).
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var prev_viewport := Global.main_viewport
-	var prev_canvas := Global.canvas
-	var prev_camera := Global.camera
+	var prev_canvas: Canvas = Global.canvas
+	var prev_camera: CanvasCamera = Global.camera
 	var prev_can_draw := Global.can_draw
 	var prev_has_left := Tools._slots.has(MOUSE_BUTTON_LEFT)
 	var prev_left_slot: Tools.Slot = Tools._slots.get(MOUSE_BUTTON_LEFT)
@@ -797,9 +797,9 @@ func test_p1_05_long_press_tool_whitelist_and_transform_handle_bypass() -> void:
 
 
 func test_p1_07_outside_document_whitelist_and_drag_out_back_in_preserves_stroke() -> void:
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var prev_viewport := Global.main_viewport
-	var prev_canvas := Global.canvas
+	var prev_canvas: Canvas = Global.canvas
 	var prev_can_draw := Global.can_draw
 	var prev_active_button := Tools.active_button
 	var prev_last_pos := Tools._last_position

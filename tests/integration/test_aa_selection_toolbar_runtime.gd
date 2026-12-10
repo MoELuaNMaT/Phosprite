@@ -3,7 +3,7 @@ extends "res://tests/test_base.gd"
 
 func test_selection_toolbar_is_visible_above_canvas_and_hit_test_uses_viewport_coordinates(
 ) -> void:
-	var canvas := Global.canvas
+	var canvas: Canvas = Global.canvas
 	var viewport := Global.main_viewport
 	var editor := Global.control.get_node_or_null(^"MenuAndUI") as Control
 	check_true(is_instance_valid(canvas), "live Canvas exists")
@@ -65,7 +65,7 @@ func test_selection_toolbar_is_visible_above_canvas_and_hit_test_uses_viewport_c
 
 func test_selection_toolbar_hides_when_editor_is_not_visible() -> void:
 	var editor := Global.control.get_node_or_null(^"MenuAndUI") as Control
-	var menu := Global.canvas.selection.get("_selection_context_menu") as PanelContainer
+	var menu := (Global.canvas as Canvas).selection.get("_selection_context_menu") as PanelContainer
 	check_true(editor != null and menu != null, "editor and selection toolbar are available")
 	if editor == null or menu == null:
 		return
@@ -78,7 +78,7 @@ func test_selection_toolbar_hides_when_editor_is_not_visible() -> void:
 
 
 func test_selection_toolbar_can_be_recreated_after_late_editor_binding() -> void:
-	var canvas := Global.canvas
+	var canvas: Canvas = Global.canvas
 	check_true(is_instance_valid(canvas), "editor canvas is alive")
 	if not is_instance_valid(canvas):
 		return
@@ -107,7 +107,7 @@ func test_selection_toolbar_can_be_recreated_after_late_editor_binding() -> void
 
 
 func test_selection_delete_button_is_connected_and_has_touch_target() -> void:
-	var selection := Global.canvas.selection
+	var selection := (Global.canvas as Canvas).selection
 	var menu := selection.get("_selection_context_menu") as PanelContainer
 	check_true(is_instance_valid(menu), "global selection toolbar is initialized")
 	if not is_instance_valid(menu):
@@ -126,7 +126,7 @@ func test_selection_delete_button_is_connected_and_has_touch_target() -> void:
 
 
 func test_delete_clears_only_selected_pixels_keeps_selection_and_supports_undo() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	check_true(is_instance_valid(project), "project exists for deletion test")
 	if not is_instance_valid(project):
 		return

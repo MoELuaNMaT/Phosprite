@@ -101,7 +101,7 @@ func _input(event: InputEvent) -> void:
 					var overlapping: Array[ReferenceImage] = []
 
 					for idx: int in Global.current_project.reference_images.size():
-						var r := Global.current_project.reference_images[idx]
+						var r := (Global.current_project as Project).reference_images[idx]
 						# The bounding polygon
 						var p := get_reference_polygon(idx)
 						if Geometry2D.is_point_in_polygon(local_mouse_pos, p):
@@ -301,7 +301,7 @@ func commit_undo(action: String, undo_data_tmp: Dictionary) -> void:
 		return
 
 	var redo_data: Dictionary = get_undo_data()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 
 	project.undo_redo.create_action(action)
 
@@ -322,7 +322,7 @@ func commit_undo(action: String, undo_data_tmp: Dictionary) -> void:
 func _draw() -> void:
 	if index < 0:
 		return
-	var line_width := 2.0 / Global.camera.zoom.x
+	var line_width := 2.0 / (Global.camera as CanvasCamera).zoom.x
 	# If we are dragging show where the Reference was coming from
 	if dragging:
 		var i: ReferenceImage = Global.current_project.get_current_reference_image()

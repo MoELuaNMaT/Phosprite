@@ -138,7 +138,7 @@ func _current_touch_screen_position() -> Vector2:
 func draw_preview() -> void:
 	if _move:
 		return
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var canvas: Node2D = Global.canvas.previews
 	var pos := canvas.position
 	var canvas_scale := canvas.scale
@@ -161,7 +161,7 @@ func draw_preview() -> void:
 
 func apply_selection(pos: Vector2i) -> void:
 	super.apply_selection(pos)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if !_add and !_subtract and !_intersect:
 		Global.canvas.selection.clear_selection()
 		if _rect.size == Vector2i.ZERO and project.has_selection:
@@ -190,7 +190,7 @@ func apply_selection(pos: Vector2i) -> void:
 ## where the shape will be drawn and what is its size
 func _get_result_rect(origin: Vector2i, dest: Vector2i) -> Rect2i:
 	if Tools.is_placing_tiles():
-		var cel := Global.current_project.get_current_cel() as CelTileMap
+		var cel := (Global.current_project as Project).get_current_cel() as CelTileMap
 		var grid_size := cel.get_tile_size()
 		var offset := cel.offset % grid_size
 		origin = Tools.snap_to_rectangular_grid_boundary(origin, grid_size, offset)

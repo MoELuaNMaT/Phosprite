@@ -240,7 +240,7 @@ func _refresh_label_geometry(active_tag: AnimationTag) -> void:
 
 
 func _on_button_pressed() -> void:
-	var tag_id := Global.current_project.animation_tags.find(tag)
+	var tag_id := (Global.current_project as Project).animation_tags.find(tag)
 	tag_properties.show_dialog(Rect2i(), tag_id, true)
 
 
@@ -251,7 +251,7 @@ func _resize_tag(resize: Drag, value: int) -> void:
 	for frame_tag in Global.current_project.animation_tags:
 		new_animation_tags.append(frame_tag.duplicate())
 
-	var tag_id := Global.current_project.animation_tags.find(tag)
+	var tag_id := (Global.current_project as Project).animation_tags.find(tag)
 	# On iOS, one physical touch may also produce a mouse-emulation callback. The first resize
 	# commit replaces animation_tags with duplicated resources, so a second callback from the old
 	# Tag UI can hold a stale resource reference. Array.find() then returns -1; negative Array

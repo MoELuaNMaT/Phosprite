@@ -285,7 +285,7 @@ func _open_project_path_inner(path: String) -> bool:
 		return true
 	var existing_index := _find_open_project(path)
 	if existing_index >= 0:
-		var existing_project := Global.projects[existing_index]
+		var existing_project: Project = Global.projects[existing_index]
 		if not _activate_managed_editor_project(existing_project):
 			return false
 		show_editor()
@@ -326,7 +326,7 @@ func _on_gallery_project_renamed(old_path: String, new_path: String, new_name: S
 	var project_index := _find_open_project(old_path)
 	if project_index < 0:
 		return
-	var project := Global.projects[project_index]
+	var project: Project = Global.projects[project_index]
 	project.save_path = new_path
 	project.file_name = new_name
 	project.export_profile.file_name = new_name
@@ -336,13 +336,13 @@ func _on_gallery_project_renamed(old_path: String, new_path: String, new_name: S
 
 
 func _on_gallery_projects_deleted(paths: PackedStringArray) -> void:
-	var previous_current := Global.current_project
+	var previous_current: Project = Global.current_project
 	var previous_index := Global.current_project_index
 	for path in paths:
 		var project_index := _find_open_project(path)
 		if project_index < 0:
 			continue
-		var project := Global.projects[project_index]
+		var project: Project = Global.projects[project_index]
 		if is_instance_valid(save_coordinator):
 			save_coordinator.forget_project(project, true)
 		if project_index < Global.tabs.get_tab_count():
@@ -780,7 +780,7 @@ func _finish_managed_import(project: Project, source_path: String, enter_editor 
 func _release_intermediate_imported_project(project: Project) -> void:
 	if project == null:
 		return
-	var previous_current := Global.current_project
+	var previous_current: Project = Global.current_project
 	var previous_index := Global.current_project_index
 	var project_index := Global.projects.find(project)
 	if is_instance_valid(save_coordinator):
@@ -979,7 +979,7 @@ func _on_recovery_canceled() -> void:
 
 func _open_formal_project(path: String) -> bool:
 	EditorEntryTrace.record("02_before_deserialize")
-	var project := OpenSave.open_pxo_file(path, false, false)
+	var project: Project = OpenSave.open_pxo_file(path, false, false)
 	EditorEntryTrace.record("03_after_deserialize")
 	if (
 		project == null
@@ -1020,7 +1020,7 @@ func _activate_managed_editor_project(project: Project) -> bool:
 
 	Global.tabs.set_block_signals(true)
 	for index in range(Global.projects.size() - 1, -1, -1):
-		var other := Global.projects[index]
+		var other: Project = Global.projects[index]
 		if other == project:
 			continue
 		if is_instance_valid(save_coordinator):
@@ -1044,7 +1044,7 @@ func _activate_managed_editor_project(project: Project) -> bool:
 func _find_open_project(path: String) -> int:
 	var normalized := _normalized_path(path)
 	for index in Global.projects.size():
-		var project := Global.projects[index]
+		var project: Project = Global.projects[index]
 		if _normalized_path(project.save_path) == normalized:
 			return index
 	return -1
@@ -1289,8 +1289,8 @@ func _show_save_failure_escape_dialog() -> void:
 	if not is_instance_valid(_save_failure_dialog):
 		return
 	var err_code := save_coordinator.last_error if is_instance_valid(save_coordinator) else FAILED
-	var project_name := (
-		Global.current_project.name if Global.current_project != null else tr("当前作品")
+	var project_name: String = (
+		(Global.current_project as Project).name if Global.current_project != null else tr("当前作品")
 	)
 	_save_failure_dialog.dialog_text = (
 		tr("离开画布前无法保存作品“%s”（错误码 %s：%s）。\n" + "你可以重试保存、先导出临时 .pxo 备份，或放弃未保存改动并返回作品库。")
@@ -1318,7 +1318,7 @@ func _on_save_failure_canceled() -> void:
 
 
 func _export_emergency_backup() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project == null:
 		return
 	var safe_name := ProjectFactoryScript.StoragePolicy.sanitize_project_name(project.name)

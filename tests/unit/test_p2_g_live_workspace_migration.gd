@@ -1901,7 +1901,7 @@ func test_full_background_canvas_gates_tools_to_document_but_keeps_selection_out
 		"tool routing must distinguish the actual document rectangle from the full background Canvas"
 	)
 	check_true(
-		tools_source.contains("slot.tool_node is BaseSelectionTool"),
+		tools_source.contains("_is_base_selection_tool(slot.tool_node)"),
 		"selection tools must explicitly retain outside-document input"
 	)
 	check_true(

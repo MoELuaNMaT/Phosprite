@@ -70,7 +70,7 @@ func test_empty_audio_before_wav_survives_save_and_legacy_numbering() -> void:
 	reader.close()
 	for fixture: String in [path, legacy_path]:
 		check_true(RecoveryStore.validate_snapshot(fixture, project.project_uuid), "valid snapshot")
-		var loaded := OpenSave.open_pxo_file(fixture, false, false, true)
+		var loaded: Project = OpenSave.open_pxo_file(fixture, false, false, true)
 		check_true(loaded != null, "reload audio project")
 		if loaded != null:
 			var tracks := loaded.get_all_audio_layers(false)
@@ -122,7 +122,7 @@ func test_p0_05_transient_project_never_triggers_autosave_or_overwrites_source_p
 	check_true(not original_bytes.is_empty(), "fixture source PXO must be non-empty on disk")
 
 	var projects_before := Global.projects.size()
-	var transient_project := OpenSave.open_pxo_file(source_path, false, false, true)
+	var transient_project: Project = OpenSave.open_pxo_file(source_path, false, false, true)
 	check_true(transient_project != null, "transient open_pxo_file must return a Project")
 	if transient_project == null:
 		return

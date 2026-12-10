@@ -53,7 +53,7 @@ func _on_greyscale_view_changed(enabled: bool) -> void:
 
 
 func _draw() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project == null or project.frames.is_empty():
 		return
 	match mode:
@@ -124,7 +124,7 @@ func _draw() -> void:
 
 
 func _draw_layers() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project == null or project.frames.is_empty() or project.layers.is_empty():
 		return
 	var safe_frame_idx := clampi(frame_index, 0, project.frames.size() - 1)
@@ -196,7 +196,7 @@ func _get_fallback_texture() -> ImageTexture:
 func _on_AnimationTimer_timeout() -> void:
 	match mode:
 		Mode.TIMELINE:
-			var project := Global.current_project
+			var project: Project = Global.current_project
 			var first_frame := 0
 			var last_frame := project.frames.size() - 1
 
@@ -226,7 +226,9 @@ func _cel_switched() -> void:
 
 
 func _split_spritesheet(image: Image, horiz: int, vert: int) -> Array[Rect2]:
-	var sheet_size := image.get_size() if is_instance_valid(image) else Global.current_project.size
+	var sheet_size := (
+		image.get_size() if is_instance_valid(image) else (Global.current_project as Project).size
+	)
 	return _split_spritesheet_size(sheet_size, horiz, vert)
 
 

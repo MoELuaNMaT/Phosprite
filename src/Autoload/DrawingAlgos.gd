@@ -5,9 +5,11 @@ enum GradientDirection { TOP, BOTTOM, LEFT, RIGHT }
 ## Continuation from Image.Interpolation
 enum Interpolation { SCALE3X = 5, CLEANEDGE = 6, OMNISCALE = 7 }
 
-const DUMMY_PRE_MUL_ALPHA_SHADER := preload("res://src/Shaders/DummyPreMulAlpha.gdshader")
-
-var blend_layers_shader := preload("res://src/Shaders/BlendLayers.gdshader")
+var blend_layers_shader: Shader:
+	get:
+		if blend_layers_shader == null:
+			blend_layers_shader = load("res://src/Shaders/BlendLayers.gdshader")
+		return blend_layers_shader
 var clean_edge_shader: Shader:
 	get:
 		if clean_edge_shader == null:
@@ -45,18 +47,20 @@ var nn_shader: Shader:
 			nn_shader = load("res://src/Shaders/Effects/Rotation/NearestNeighbour.gdshader")
 		return nn_shader
 var isometric_tile_cache := {}
+var _dummy_pre_mul_alpha_shader: Shader
+var _script_cache: Dictionary = {}
 
 
 ## Blends canvas layers into passed image starting from the origin position
 func blend_layers(
 	image: Image,
-	frame: Frame,
+	frame,
 	origin := Vector2i.ZERO,
-	project := Global.current_project,
+	project = Global.current_project,
 	only_selected_cels := false,
 	only_selected_layers := false,
 ) -> void:
-	var frame_index := project.frames.find(frame)
+	var frame_index := int(project.frames.find(frame))
 	var previous_ordered_layers: Array[int] = project.ordered_layers
 	project.order_layers(frame_index)
 	var textures: Array[Image] = []
@@ -65,8 +69,8 @@ func blend_layers(
 	# clipping mask booleans.
 	var metadata_image := Image.create(project.layers.size(), 4, false, Image.FORMAT_R8)
 	for i in project.layers.size():
-		var ordered_index := project.ordered_layers[i]
-		var layer := project.layers[ordered_index]
+		var ordered_index := int(project.ordered_layers[i])
+		var layer = project.layers[ordered_index]
 		var include := true if layer.is_visible_in_hierarchy() else false
 		if only_selected_cels and include:
 			var test_array := [frame_index, i]
@@ -80,16 +84,16 @@ func blend_layers(
 					break
 			if not layer_is_selected:
 				include = false
-		var cel := frame.cels[ordered_index]
+		var cel = frame.cels[ordered_index]
 		if DisplayServer.get_name() == "headless":
 			if include:
 				blend_layers_headless(image, project, layer, cel, origin)
 		else:
 			if layer.is_blender():
-				var cel_image := (layer as GroupLayer).blend_children(frame)
+				var cel_image: Image = layer.blend_children(frame)
 				textures.append(cel_image)
 			else:
-				var cel_image := layer.display_effects(cel)
+				var cel_image: Image = layer.display_effects(cel)
 				textures.append(cel_image)
 			if (
 				layer.is_blended_by_ancestor()
@@ -106,22 +110,20 @@ func blend_layers(
 			"metadata": ImageTexture.create_from_image(metadata_image),
 		}
 		var blended := Image.create(project.size.x, project.size.y, false, image.get_format())
-		var gen := ShaderImageEffect.new()
+		var gen = _cls("res://src/Classes/ShaderImageEffect.gd").new()
 		gen.generate_image(blended, blend_layers_shader, params, project.size)
 		image.blend_rect(blended, Rect2i(Vector2i.ZERO, project.size), origin)
 	# Re-order the layers again to ensure correct canvas drawing
 	project.ordered_layers = previous_ordered_layers
 
 
-func set_layer_metadata_image(
-	layer: BaseLayer, cel: BaseCel, image: Image, index: int, include := true
-) -> void:
+func set_layer_metadata_image(layer, cel, image: Image, index: int, include := true) -> void:
 	# Store the blend mode. We are adding 0.5 to it because if we don't, it breaks for
 	# RGH textures due to rounding errors.
 	image.set_pixel(index, 0, Color((layer.blend_mode + 0.5) / 255.0, 0.0, 0.0, 0.0))
 	# Store the opacity
 	if layer.is_visible_in_hierarchy() and include:
-		var opacity := cel.get_final_opacity(layer)
+		var opacity := float(cel.get_final_opacity(layer))
 		image.set_pixel(index, 1, Color(opacity, 0.0, 0.0, 0.0))
 	else:
 		image.set_pixel(index, 1, Color())
@@ -137,10 +139,8 @@ func set_layer_metadata_image(
 		image.set_pixel(index, 3, Color(0.2, 0.0, 0.0, 0.0))
 
 
-func blend_layers_headless(
-	image: Image, project: Project, layer: BaseLayer, cel: BaseCel, origin: Vector2i
-) -> void:
-	var opacity := cel.get_final_opacity(layer)
+func blend_layers_headless(image: Image, project, layer, cel, origin: Vector2i) -> void:
+	var opacity := float(cel.get_final_opacity(layer))
 	var cel_image := Image.new()
 	cel_image.copy_from(cel.get_image())
 	if opacity < 1.0:  # If we have cel or layer transparency
@@ -399,7 +399,7 @@ func transform_image_with_algorithm(
 				shader = omniscale_shader
 			RotationAlgorithm.NNS:
 				shader = nn_shader
-		var gen := ShaderImageEffect.new()
+		var gen = _cls("res://src/Classes/ShaderImageEffect.gd").new()
 		gen.generate_image(image, shader, params, new_image_size)
 	else:
 		var angle := transformation_matrix.get_rotation()
@@ -410,8 +410,8 @@ func transform_image_with_algorithm(
 				nn_rotate(image, angle, pivot)
 			RotationAlgorithm.URD:
 				fake_rotsprite(image, angle, pivot)
-	if image is ImageExtended:
-		image.convert_rgb_to_indexed()
+	if is_instance_of(image, _cls("res://src/Classes/ImageExtended.gd")):
+		image.call(&"convert_rgb_to_indexed")
 
 
 func transform_image_with_viewport(
@@ -470,7 +470,7 @@ func transform_image_with_viewport(
 		RotationAlgorithm.NNS:
 			shader = nn_shader
 		_:
-			shader = DUMMY_PRE_MUL_ALPHA_SHADER
+			shader = _get_dummy_pre_mul_alpha_shader()
 	if is_instance_valid(shader):
 		RenderingServer.material_set_shader(mat_rid, shader.get_rid())
 	RenderingServer.canvas_item_set_material(ci_rid, mat_rid)
@@ -494,8 +494,8 @@ func transform_image_with_viewport(
 	var region := viewport_texture.get_used_rect() if used_rect == Rect2i() else used_rect
 	original_image.copy_from(viewport_texture.get_region(region))
 
-	if original_image is ImageExtended:
-		original_image.convert_rgb_to_indexed()
+	if is_instance_of(original_image, _cls("res://src/Classes/ImageExtended.gd")):
+		original_image.call(&"convert_rgb_to_indexed")
 
 
 func type_is_shader(algorithm: RotationAlgorithm) -> bool:
@@ -898,18 +898,21 @@ func generate_hexagonal_flat_top(image: Image) -> void:
 
 # Image effects
 func center(indices: Array) -> void:
-	var project := Global.current_project
+	var project = Global.current_project
 	Global.transform_content_confirmed.emit(project)
 	var redo_data := {}
 	var undo_data := {}
+	var pixel_cel_script := _cls("res://src/Classes/Cels/PixelCel.gd")
+	var image_ext_script := _cls("res://src/Classes/ImageExtended.gd")
+	var cel_tilemap_script := _cls("res://src/Classes/Cels/CelTileMap.gd")
 	project.undo_redo.create_action("Center Frames")
 	for frame in indices:
 		# Find used rect of the current frame (across all of the layers)
 		var used_rect := Rect2i()
 		for cel in project.frames[frame].cels:
-			if not cel is PixelCel:
+			if not is_instance_of(cel, pixel_cel_script):
 				continue
-			var cel_rect := cel.get_image().get_used_rect()
+			var cel_rect: Rect2i = cel.get_image().get_used_rect()
 			if cel_rect.has_area():
 				used_rect = used_rect.merge(cel_rect) if used_rect.has_area() else cel_rect
 		if not used_rect.has_area():
@@ -918,16 +921,18 @@ func center(indices: Array) -> void:
 		# Now apply centering
 		var offset: Vector2i = (0.5 * (project.size - used_rect.size)).floor()
 		for cel in project.frames[frame].cels:
-			if not cel is PixelCel:
+			if not is_instance_of(cel, pixel_cel_script):
 				continue
-			var cel_image := (cel as PixelCel).get_image()
-			var tmp_centered := project.new_empty_image()
+			var cel_image = cel.get_image()
+			var tmp_centered: Image = project.new_empty_image()
 			tmp_centered.blend_rect(cel_image, used_rect, offset)
-			var centered := ImageExtended.new()
+			var centered = image_ext_script.new()
 			centered.copy_from_custom(tmp_centered, cel_image.is_indexed)
-			if cel is CelTileMap:
-				var tilemap_cel := cel as CelTileMap
-				var tilemap_offset := (offset - used_rect.position) % tilemap_cel.get_tile_size()
+			if is_instance_of(cel, cel_tilemap_script):
+				var tilemap_cel = cel
+				var tilemap_offset: Vector2i = (
+					(offset - used_rect.position) % tilemap_cel.get_tile_size()
+				)
 				tilemap_cel.serialize_undo_data_source_image(
 					centered, redo_data, undo_data, tilemap_offset
 				)
@@ -942,14 +947,16 @@ func center(indices: Array) -> void:
 func scale_project(width: int, height: int, interpolation: int) -> void:
 	var redo_data := {}
 	var undo_data := {}
-	var tilesets: Array[TileSetCustom] = []
+	var tilesets: Array = []
+	var pixel_cel_script := _cls("res://src/Classes/Cels/PixelCel.gd")
+	var cel_tilemap_script := _cls("res://src/Classes/Cels/CelTileMap.gd")
 	for cel in Global.current_project.get_all_pixel_cels():
-		if not cel is PixelCel:
+		if not is_instance_of(cel, pixel_cel_script):
 			continue
-		var cel_image := (cel as PixelCel).get_image()
-		var sprite := resize_image(cel_image, width, height, interpolation) as ImageExtended
-		if cel is CelTileMap:
-			var tilemap_cel := cel as CelTileMap
+		var cel_image = cel.get_image()
+		var sprite = resize_image(cel_image, width, height, interpolation)
+		if is_instance_of(cel, cel_tilemap_script):
+			var tilemap_cel = cel
 			var skip_tileset_undo := not tilesets.has(tilemap_cel.tileset)
 			tilemap_cel.serialize_undo_data_source_image(
 				sprite, redo_data, undo_data, Vector2i.ZERO, skip_tileset_undo, interpolation
@@ -964,12 +971,15 @@ func scale_project(width: int, height: int, interpolation: int) -> void:
 func resize_image(
 	image: Image, width: int, height: int, interpolation: Image.Interpolation
 ) -> Image:
+	var image_ext_script := _cls("res://src/Classes/ImageExtended.gd")
 	var new_image: Image
-	if image is ImageExtended:
-		new_image = ImageExtended.new()
-		new_image.is_indexed = image.is_indexed
-		new_image.copy_from(image)
-		new_image.select_palette("", false)
+	if is_instance_of(image, image_ext_script):
+		var ext_src = image
+		var ext_new = image_ext_script.new()
+		ext_new.is_indexed = ext_src.is_indexed
+		ext_new.copy_from(image)
+		ext_new.select_palette("", false)
+		new_image = ext_new
 	else:
 		new_image = Image.new()
 		new_image.copy_from(image)
@@ -982,15 +992,15 @@ func resize_image(
 			new_image.copy_from(scale_3x(new_image))
 		new_image.resize(width, height, Image.INTERPOLATE_NEAREST)
 	elif interpolation == Interpolation.CLEANEDGE:
-		var gen := ShaderImageEffect.new()
+		var gen = _cls("res://src/Classes/ShaderImageEffect.gd").new()
 		gen.generate_image(new_image, clean_edge_shader, {}, Vector2i(width, height), false)
 	elif interpolation == Interpolation.OMNISCALE and omniscale_shader:
-		var gen := ShaderImageEffect.new()
+		var gen = _cls("res://src/Classes/ShaderImageEffect.gd").new()
 		gen.generate_image(new_image, omniscale_shader, {}, Vector2i(width, height), false)
 	else:
 		new_image.resize(width, height, interpolation)
-	if new_image is ImageExtended:
-		new_image.on_size_changed()
+	if is_instance_of(new_image, image_ext_script):
+		new_image.call(&"on_size_changed")
 	return new_image
 
 
@@ -1001,15 +1011,19 @@ func crop_to_selection() -> void:
 	Global.transform_content_confirmed.emit(Global.current_project)
 	var redo_data := {}
 	var undo_data := {}
-	var rect := Global.current_project.selection_map.get_selection_rect(Global.current_project)
+	var rect: Rect2i = Global.current_project.selection_map.get_selection_rect(
+		Global.current_project
+	)
+	var image_ext_script := _cls("res://src/Classes/ImageExtended.gd")
+	var cel_tilemap_script := _cls("res://src/Classes/Cels/CelTileMap.gd")
 	# Loop through all the cels to crop them
 	for cel in Global.current_project.get_all_pixel_cels():
-		var cel_image := cel.get_image()
-		var tmp_cropped := cel_image.get_region(rect)
-		var cropped := ImageExtended.new()
+		var cel_image = cel.get_image()
+		var tmp_cropped = cel_image.get_region(rect)
+		var cropped = image_ext_script.new()
 		cropped.copy_from_custom(tmp_cropped, cel_image.is_indexed)
-		if cel is CelTileMap:
-			var tilemap_cel := cel as CelTileMap
+		if is_instance_of(cel, cel_tilemap_script):
+			var tilemap_cel = cel
 			var offset := rect.position
 			tilemap_cel.serialize_undo_data_source_image(cropped, redo_data, undo_data, -offset)
 		cropped.add_data_to_dictionary(redo_data, cel_image)
@@ -1023,10 +1037,13 @@ func crop_to_selection() -> void:
 func crop_to_content() -> void:
 	Global.transform_content_confirmed.emit(Global.current_project)
 	var used_rect := Rect2i()
+	var pixel_cel_script := _cls("res://src/Classes/Cels/PixelCel.gd")
+	var image_ext_script := _cls("res://src/Classes/ImageExtended.gd")
+	var cel_tilemap_script := _cls("res://src/Classes/Cels/CelTileMap.gd")
 	for cel in Global.current_project.get_all_pixel_cels():
-		if not cel is PixelCel:
+		if not is_instance_of(cel, pixel_cel_script):
 			continue
-		var cel_used_rect := cel.get_image().get_used_rect()
+		var cel_used_rect: Rect2i = cel.get_image().get_used_rect()
 		if cel_used_rect == Rect2i(0, 0, 0, 0):  # If the cel has no content
 			continue
 
@@ -1045,12 +1062,12 @@ func crop_to_content() -> void:
 	var undo_data := {}
 	# Loop through all the cels to trim them
 	for cel in Global.current_project.get_all_pixel_cels():
-		var cel_image := cel.get_image()
-		var tmp_cropped := cel_image.get_region(used_rect)
-		var cropped := ImageExtended.new()
+		var cel_image = cel.get_image()
+		var tmp_cropped = cel_image.get_region(used_rect)
+		var cropped = image_ext_script.new()
 		cropped.copy_from_custom(tmp_cropped, cel_image.is_indexed)
-		if cel is CelTileMap:
-			var tilemap_cel := cel as CelTileMap
+		if is_instance_of(cel, cel_tilemap_script):
+			var tilemap_cel = cel
 			var offset := used_rect.position
 			tilemap_cel.serialize_undo_data_source_image(cropped, redo_data, undo_data, -offset)
 		cropped.add_data_to_dictionary(redo_data, cel_image)
@@ -1062,17 +1079,24 @@ func crop_to_content() -> void:
 func resize_canvas(width: int, height: int, offset_x: int, offset_y: int) -> void:
 	var redo_data := {}
 	var undo_data := {}
+	var image_ext_script := _cls("res://src/Classes/ImageExtended.gd")
+	var cel_tilemap_script := _cls("res://src/Classes/Cels/CelTileMap.gd")
 	for cel in Global.current_project.get_all_pixel_cels():
-		var cel_image := cel.get_image()
-		var resized := ImageExtended.create_custom(
-			width, height, cel_image.has_mipmaps(), cel_image.get_format(), cel_image.is_indexed
+		var cel_image = cel.get_image()
+		var resized = image_ext_script.call(
+			&"create_custom",
+			width,
+			height,
+			cel_image.has_mipmaps(),
+			cel_image.get_format(),
+			cel_image.is_indexed
 		)
 		resized.blend_rect(
 			cel_image, Rect2i(Vector2i.ZERO, cel_image.get_size()), Vector2i(offset_x, offset_y)
 		)
 		resized.convert_rgb_to_indexed()
-		if cel is CelTileMap:
-			var tilemap_cel := cel as CelTileMap
+		if is_instance_of(cel, cel_tilemap_script):
+			var tilemap_cel = cel
 			var offset := Vector2i(offset_x, offset_y)
 			tilemap_cel.serialize_undo_data_source_image(resized, redo_data, undo_data, offset)
 		resized.add_data_to_dictionary(redo_data, cel_image)
@@ -1084,21 +1108,21 @@ func resize_canvas(width: int, height: int, offset_x: int, offset_y: int) -> voi
 func general_do_and_undo_scale(
 	width: int, height: int, redo_data: Dictionary, undo_data: Dictionary
 ) -> void:
-	var project := Global.current_project
+	var project = Global.current_project
 	var size := Vector2i(width, height)
 	var x_ratio := float(project.size.x) / width
 	var y_ratio := float(project.size.y) / height
 
-	var selection_map_copy := SelectionMap.new()
+	var selection_map_copy = _cls("res://src/Classes/SelectionMap.gd").new()
 	selection_map_copy.copy_from(project.selection_map)
 	selection_map_copy.crop(size.x, size.y)
 	redo_data[project.selection_map] = selection_map_copy.data
 	undo_data[project.selection_map] = project.selection_map.data
 
-	var new_x_symmetry_point := project.x_symmetry_point / x_ratio
-	var new_y_symmetry_point := project.y_symmetry_point / y_ratio
-	var new_x_symmetry_axis_points := project.x_symmetry_axis.points
-	var new_y_symmetry_axis_points := project.y_symmetry_axis.points
+	var new_x_symmetry_point: float = project.x_symmetry_point / x_ratio
+	var new_y_symmetry_point: float = project.y_symmetry_point / y_ratio
+	var new_x_symmetry_axis_points: PackedVector2Array = project.x_symmetry_axis.points
+	var new_y_symmetry_axis_points: PackedVector2Array = project.y_symmetry_axis.points
 	new_x_symmetry_axis_points[0].y /= y_ratio
 	new_x_symmetry_axis_points[1].y /= y_ratio
 	new_y_symmetry_axis_points[0].x /= x_ratio
@@ -1123,3 +1147,15 @@ func general_do_and_undo_scale(
 	project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
 	project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
 	project.undo_redo.commit_action()
+
+
+func _cls(path: String) -> Script:
+	if not _script_cache.has(path):
+		_script_cache[path] = load(path)
+	return _script_cache[path] as Script
+
+
+func _get_dummy_pre_mul_alpha_shader() -> Shader:
+	if _dummy_pre_mul_alpha_shader == null:
+		_dummy_pre_mul_alpha_shader = load("res://src/Shaders/DummyPreMulAlpha.gdshader") as Shader
+	return _dummy_pre_mul_alpha_shader

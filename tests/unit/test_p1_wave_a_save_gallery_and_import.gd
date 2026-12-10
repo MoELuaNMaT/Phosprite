@@ -24,7 +24,7 @@ func teardown() -> void:
 	if has_tabs:
 		Global.tabs.set_block_signals(true)
 	for index in range(Global.projects.size() - 1, -1, -1):
-		var project := Global.projects[index]
+		var project: Project = Global.projects[index]
 		if _added_projects.has(project):
 			if has_tabs and index < Global.tabs.tab_count:
 				Global.tabs.remove_tab(index)

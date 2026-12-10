@@ -209,7 +209,7 @@ func update_config() -> void:
 func update_brush() -> void:
 	$Brush/BrushSize.suffix = "px"  # Assume we are using default brushes
 	if Tools.is_placing_tiles():
-		var tilemap_cel := Global.current_project.get_current_cel() as CelTileMap
+		var tilemap_cel := (Global.current_project as Project).get_current_cel() as CelTileMap
 		var tileset := tilemap_cel.tileset
 		var tile_index := clampi(TileSetPanel.selected_tile_index, 0, tileset.tiles.size() - 1)
 		var tile_image := tileset.tiles[tile_index].image
@@ -378,7 +378,7 @@ func prepare_undo() -> void:
 
 
 func commit_undo(action := "Draw") -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var layer := project.layers[project.current_layer]
 	if layer is Layer3D:
 		var properties: Array[Layer3D.Property]
@@ -436,7 +436,7 @@ func commit_undo(action := "Draw") -> void:
 
 
 func draw_tool(pos: Vector2i) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.has_selection:
 		project.selection_map.lock_selection_rect(project, true)
 	if Global.mirror_view:
@@ -574,7 +574,7 @@ func _restore_indexed_image_data(image_ext: ImageExtended, entry: Dictionary) ->
 
 func draw_tile(pos: Vector2i) -> void:
 	var tile_index := 0 if _is_eraser else TileSetPanel.selected_tile_index
-	var mirrored_positions := Tools.get_mirrored_positions(pos, Global.current_project)
+	var mirrored_positions := Tools.get_mirrored_positions(pos, Global.current_project as Project)
 	var tile_positions: Array[Vector2i] = []
 	tile_positions.resize(mirrored_positions.size() + 1)
 	tile_positions[0] = get_cell_position(pos)
@@ -653,7 +653,7 @@ func _draw_tool(pos: Vector2, draw_brush := true) -> PackedVector2Array:
 
 
 func draw_fill_gap(start: Vector2i, end: Vector2i) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.has_selection:
 		project.selection_map.lock_selection_rect(project, true)
 	if Global.mirror_view:
@@ -821,7 +821,7 @@ func _draw_tool_circle_from_map(pos: Vector2i) -> Array[Vector2i]:
 
 
 func draw_tool_brush(brush_position: Vector2i) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	# image brushes work differently, (we have to consider all 8 surrounding points)
 	var central_point := project.tiles.get_canon_position(brush_position)
 	var positions := project.tiles.get_point_in_tiles(central_point)
@@ -863,7 +863,7 @@ func draw_tool_brush(brush_position: Vector2i) -> void:
 
 
 func remove_unselected_parts_of_brush(brush: Image, dst: Vector2i) -> Image:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if !project.has_selection:
 		return brush
 	var brush_size := brush.get_size()
@@ -882,7 +882,7 @@ func draw_indicator(left: bool) -> void:
 	var color := Global.left_tool_color if left else Global.right_tool_color
 	var snapped_position := snap_position(_cursor)
 	if Tools.is_placing_tiles():
-		var tilemap_cel := Global.current_project.get_current_cel() as CelTileMap
+		var tilemap_cel := (Global.current_project as Project).get_current_cel() as CelTileMap
 		var grid_size := tilemap_cel.get_tile_size()
 		var grid_center := Vector2()
 		if tilemap_cel.get_tile_shape() != TileSet.TILE_SHAPE_SQUARE:
@@ -899,7 +899,9 @@ func draw_indicator(left: bool) -> void:
 		and Global.current_project.tiles.mode == Tiles.MODE.NONE
 	):
 		var pos := _line_start if _draw_line else _cursor
-		var nearest_pos := Global.current_project.selection_map.get_nearest_position(pos)
+		var nearest_pos := (Global.current_project as Project).selection_map.get_nearest_position(
+			pos
+		)
 		if nearest_pos != Vector2i.ZERO:
 			var offset := nearest_pos
 			draw_indicator_at(snapped_position, offset, Color.GREEN)
@@ -907,7 +909,7 @@ func draw_indicator(left: bool) -> void:
 
 	if Global.current_project.tiles.mode and Global.current_project.tiles.has_point(_cursor):
 		var pos := _line_start if _draw_line else _cursor
-		var nearest_tile := Global.current_project.tiles.get_nearest_tile(pos)
+		var nearest_tile := (Global.current_project as Project).tiles.get_nearest_tile(pos)
 		if nearest_tile.position != Vector2i.ZERO:
 			var offset := nearest_tile.position
 			draw_indicator_at(snapped_position, offset, Color.GREEN)
@@ -1134,7 +1136,7 @@ func _line_angle_constraint(start: Vector2, end: Vector2) -> Dictionary:
 
 func _get_undo_data() -> Dictionary:
 	var data := {}
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var cels: Array[BaseCel] = []
 	if Global.animation_timeline.animation_timer.is_stopped():
 		for cel_index in project.selected_cels:

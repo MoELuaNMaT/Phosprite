@@ -278,7 +278,7 @@ func test_storage_policy_reads_no_global_state() -> void:
 	var src := FileAccess.get_file_as_string("res://src/PlatformServices/StoragePolicy.gd")
 	check_has(
 		src,
-		"static func make_initial_project_path(project: Project) -> String:",
+		"static func make_initial_project_path(project) -> String:",
 		"the allocator must receive the project it names the file after"
 	)
 	check_true(

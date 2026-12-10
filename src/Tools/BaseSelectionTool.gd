@@ -29,7 +29,7 @@ var _selection_wrap_checkbox: CheckBox
 var _selection_modify_group: HFlowContainer
 var _observed_selection_project: Project
 
-@onready var selection_node := Global.canvas.selection
+@onready var selection_node := (Global.canvas as Canvas).selection
 @onready var transformation_handles := selection_node.transformation_handles
 @onready var algorithm_option_button := $Algorithm as OptionButton
 @onready var position_sliders := $Position as ValueSliderV2
@@ -268,7 +268,7 @@ func _refresh_selection_action_states() -> void:
 	if not is_instance_valid(_selection_wrap_checkbox):
 		return
 	_selection_wrap_checkbox.set_pressed_no_signal(SelectionNode.flag_tilemode)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not is_instance_valid(project):
 		return
 	var has_selection := project.has_selection
@@ -347,7 +347,7 @@ func update_config() -> void:
 
 func set_spinbox_values() -> void:
 	_skip_slider_logic = true
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var select_rect := project.selection_map.get_selection_rect(project)
 	var has_selection := select_rect.has_area()
 	if not has_selection:
@@ -369,7 +369,7 @@ func draw_start(mouse_pos: Vector2i) -> void:
 	_transformation_status_changed = false
 	if transformation_handles.arrow_key_move:
 		return
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	_intersect = Input.is_action_pressed("selection_intersect", true)
 	_add = Input.is_action_pressed("selection_add", true)
 	_subtract = Input.is_action_pressed("selection_subtract", true)
@@ -421,7 +421,7 @@ func draw_move(pos: Vector2i) -> void:
 		return
 	if not _move:
 		return
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var select_rect := project.selection_map.get_selection_rect(project)
 	if Tools.is_placing_tiles():
 		var cel := project.get_current_cel() as CelTileMap
@@ -497,7 +497,7 @@ func select_tilemap_cell(
 
 func _get_selected_draw_unlocked_cels() -> Array[BaseCel]:
 	var cels: Array[BaseCel]
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	for cel_index in project.selected_cels:
 		var cel: BaseCel = project.frames[cel_index[0]].cels[cel_index[1]]
 		if not cel is PixelCel:

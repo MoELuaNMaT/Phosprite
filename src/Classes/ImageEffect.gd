@@ -74,7 +74,7 @@ func _confirmed() -> void:
 		0, "Re-apply %s" % name.replace("Dialog", "").capitalize()
 	)
 	commit_idx = -1
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if affect == SELECTED_CELS:
 		prepare_animator(project)
 		var undo_data := _get_undo_data(project)
@@ -147,7 +147,7 @@ func _confirmed() -> void:
 			_commit_undo("Draw", undo_data, _project)
 
 
-func commit_action(_cel: Image, _project := Global.current_project) -> void:
+func commit_action(_cel: Image, _project: Project = Global.current_project) -> void:
 	pass
 
 
@@ -283,7 +283,7 @@ func _on_AffectOptionButton_item_selected(index: int) -> void:
 
 func set_and_update_preview_image(frame_idx: int) -> void:
 	_preview_idx = frame_idx
-	var frame := Global.current_project.frames[frame_idx]
+	var frame := (Global.current_project as Project).frames[frame_idx]
 	selected_cels.resize(Global.current_project.size.x, Global.current_project.size.y)
 	selected_cels.fill(Color(0, 0, 0, 0))
 	DrawingAlgos.blend_layers(selected_cels, frame, Vector2i.ZERO, Global.current_project, true)

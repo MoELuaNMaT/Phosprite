@@ -62,7 +62,7 @@ func _ready() -> void:
 			and not _bound_project.fps_changed.is_connected(_is_playing_audio)
 		):
 			_bound_project.fps_changed.connect(_is_playing_audio)
-		var audio_layer := Global.current_project.layers[layer] as AudioLayer
+		var audio_layer := (Global.current_project as Project).layers[layer] as AudioLayer
 		_bound_audio_layer = audio_layer
 		if is_instance_valid(audio_layer):
 			if not audio_layer.audio_changed.is_connected(_is_playing_audio):
@@ -137,7 +137,7 @@ func _on_cel_ui_color_changed() -> void:
 func _sync_link_actions_visibility() -> void:
 	if OS.get_name() != "iOS" or not cel is PixelCel:
 		return
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var selected_frames := {}
 	if project != null:
 		for selected_cel in project.selected_cels:
@@ -221,7 +221,7 @@ func button_setup() -> void:
 		custom_minimum_size.x = Global.animation_timeline.cel_size
 		custom_minimum_size.y = Global.animation_timeline.cel_size
 
-	var base_layer := Global.current_project.layers[layer]
+	var base_layer := (Global.current_project as Project).layers[layer]
 	tooltip_text = tr("Frame: %s, Layer: %s") % [frame + 1, base_layer.name]
 	if cel is not AudioCel:
 		cel_texture.texture = cel.image_texture
@@ -232,7 +232,7 @@ func button_setup() -> void:
 
 
 func _on_CelButton_pressed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if Input.is_action_just_released(&"left_mouse") or Input.is_action_just_released(&"ui_accept"):
 		Global.transform_content_confirmed.emit()
 		var change_cel := true
@@ -281,7 +281,7 @@ func _on_CelButton_pressed() -> void:
 
 
 func _on_PopupMenu_id_pressed(id: int) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var layer_class := project.layers[layer]
 	match id:
 		MenuOptions.PROPERTIES:
@@ -382,7 +382,7 @@ func _on_PopupMenu_id_pressed(id: int) -> void:
 ## Clones the cel content only (skips other properties like duration, opacity etc...)
 func _clone_cel_content() -> void:
 	var indices := _get_cel_indices()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Draw")
 	var new_selected_cels := []
 	var new_end_frame: Frame = null  # Frame to be added at end of timeline if required
@@ -427,7 +427,7 @@ func _clone_cel_content() -> void:
 
 func _delete_cel_content() -> void:
 	var indices := _get_cel_indices()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Draw")
 	for cel_index in indices:
 		var frame_index: int = cel_index[0]
@@ -499,7 +499,7 @@ func _drag_uses_modifier_swap(data: Array) -> bool:
 
 
 func _can_drop_data(pos: Vector2, data) -> bool:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if typeof(data) != TYPE_ARRAY or data.size() < 2:
 		Global.animation_timeline.drag_highlight.visible = false
 		return false
@@ -623,7 +623,7 @@ func _drop_data(pos: Vector2, data) -> void:
 	if drop_cels.size() > 0:
 		offset.x = frame - drop_cels[0][0]  # We don't need a new array for this
 		offset.y = layer - Array(drop_layers).max()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Move Cels")
 	if _drag_uses_modifier_swap(data) or different_layers:  # Swap cels
 		var swap_cel_positions := []
@@ -683,7 +683,7 @@ func _get_region_rect(x_begin: float, x_end: float) -> Rect2:
 
 
 func _get_cel_indices(add_current_cel := false) -> Array:
-	var indices := Global.current_project.selected_cels.duplicate()
+	var indices := (Global.current_project as Project).selected_cels.duplicate()
 	if not [frame, layer] in indices:
 		if add_current_cel:
 			indices.append([frame, layer])
@@ -703,7 +703,7 @@ func _sort_cel_indices_by_frame(a: Array, b: Array) -> bool:
 func _is_playing_audio() -> void:
 	if not is_inside_tree() or Global.current_project == null:
 		return
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if frame >= project.frames.size() or layer >= project.layers.size():
 		return
 	var frame_class := project.frames[frame]

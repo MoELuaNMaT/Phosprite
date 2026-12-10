@@ -44,7 +44,7 @@ func _reset_tool() -> void:
 
 
 func draw_preview() -> void:
-	var canvas := Global.canvas.previews_sprite
+	var canvas := (Global.canvas as Canvas).previews_sprite
 	if _last_position != Vector2.INF and !_move:
 		var image := Image.create(
 			Global.current_project.size.x, Global.current_project.size.y, false, Image.FORMAT_LA8
@@ -69,7 +69,7 @@ func draw_preview() -> void:
 
 func apply_selection(_position) -> void:
 	super.apply_selection(_position)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var cleared := false
 	var previous_selection_map := SelectionMap.new()  # Used for intersect
 	previous_selection_map.copy_from(project.selection_map)

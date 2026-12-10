@@ -65,7 +65,7 @@ func _ready() -> void:
 	if not Global.cel_switched.is_connected(_on_cel_switched):
 		Global.cel_switched.connect(_on_cel_switched)
 	popup_menu.about_to_popup.connect(_sync_layer_context_menu)
-	var layer := Global.current_project.layers[layer_index]
+	var layer := (Global.current_project as Project).layers[layer_index]
 	_bound_layer = layer
 	if not layer.name_changed.is_connected(_on_layer_name_changed):
 		layer.name_changed.connect(_on_layer_name_changed)
@@ -212,7 +212,7 @@ func _refresh_stage4_visuals() -> void:
 		or layer_index >= Global.current_project.layers.size()
 	):
 		return
-	var layer := Global.current_project.layers[layer_index]
+	var layer := (Global.current_project as Project).layers[layer_index]
 	var ltype := layer.get_layer_type()
 	if mode != PhospriteTokens.LEGACY and ltype >= 0 and ltype < Q_LAYER_TYPE_IDS.size():
 		var q_id: StringName = Q_LAYER_TYPE_IDS[ltype]
@@ -262,7 +262,7 @@ func _on_cel_switched() -> void:
 	if not is_inside_tree() or not is_instance_valid(main_button):
 		return
 	z_index = 1 if button_pressed else 0
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var layer := _resolve_layer()
 	if project == null or layer == null:
 		return
@@ -336,7 +336,7 @@ func _on_animation_finished() -> void:
 func _play_audio(single_frame: bool) -> void:
 	if not is_instance_valid(audio_player):
 		return
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var base_layer := _resolve_layer()
 	if project == null or not (base_layer is AudioLayer):
 		return
@@ -357,7 +357,7 @@ func _play_audio(single_frame: bool) -> void:
 
 
 func _resolve_layer() -> BaseLayer:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project != null and layer_index >= 0 and layer_index < project.layers.size():
 		_bound_layer = project.layers[layer_index]
 		return _bound_layer
@@ -495,7 +495,7 @@ func _cancel_layer_rename() -> void:
 
 
 func _on_layer_main_button_pressed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	Global.transform_content_confirmed.emit()
 	var prev_curr_layer := project.current_layer
 	if Input.is_action_pressed(&"shift"):
@@ -575,7 +575,7 @@ func _save_layer_name(new_name: String) -> void:
 
 
 func _on_expand_button_pressed() -> void:
-	var layer := Global.current_project.layers[layer_index]
+	var layer := (Global.current_project as Project).layers[layer_index]
 	layer.expanded = !layer.expanded
 	_update_buttons_all_layers()
 
@@ -586,7 +586,7 @@ func _on_visibility_button_pressed() -> void:
 		project.undo_redo.create_action("Change Layer Visibility")
 
 	Global.transform_content_confirmed.emit()
-	var layer := Global.current_project.layers[layer_index]
+	var layer := (Global.current_project as Project).layers[layer_index]
 	if Input.is_key_pressed(KEY_ALT):
 		var one_hidden_by_other_layer := false
 		for other_layer in Global.current_project.layers:
@@ -647,7 +647,7 @@ func _on_visibility_button_pressed() -> void:
 func _on_lock_button_pressed() -> void:
 	var project = Global.current_project
 	Global.transform_content_confirmed.emit()
-	var layer := Global.current_project.layers[layer_index]
+	var layer := (Global.current_project as Project).layers[layer_index]
 
 	if Global.layer_locking_undoable:
 		project.undo_redo.create_action("Change Layer Locked Status")
@@ -674,7 +674,9 @@ func _on_lock_button_pressed() -> void:
 
 
 func _update_delete_layer_button() -> void:
-	var layer := Global.current_project.layers[Global.current_project.current_layer]
+	var layer := (Global.current_project as Project).layers[
+		(Global.current_project as Project).current_layer
+	]
 	var child_count := layer.get_child_count(true)
 	Global.disable_button(
 		Global.animation_timeline.remove_layer,
@@ -684,7 +686,7 @@ func _update_delete_layer_button() -> void:
 
 func _on_link_button_pressed() -> void:
 	Global.transform_content_confirmed.emit()
-	var layer := Global.current_project.layers[layer_index]
+	var layer := (Global.current_project as Project).layers[layer_index]
 	if not layer is PixelLayer:
 		return
 	layer.new_cels_linked = !layer.new_cels_linked
@@ -695,7 +697,7 @@ func _on_link_button_pressed() -> void:
 
 func _select_current_layer() -> void:
 	Global.current_project.selected_cels.clear()
-	var frame_layer := [Global.current_project.current_frame, layer_index]
+	var frame_layer := [(Global.current_project as Project).current_frame, layer_index]
 	if !Global.current_project.selected_cels.has(frame_layer):
 		Global.current_project.selected_cels.append(frame_layer)
 
@@ -703,7 +705,7 @@ func _select_current_layer() -> void:
 
 
 func _on_popup_menu_id_pressed(id: int) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var context_layer := project.layers[layer_index]
 	if id == MenuOptions.PROPERTIES:
 		properties.layer_indices = _get_layer_indices()
@@ -754,7 +756,7 @@ func _on_popup_menu_id_pressed(id: int) -> void:
 
 func _sync_layer_context_menu() -> void:
 	_focus_context_layer()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project == null or layer_index >= project.layers.size():
 		return
 	var timeline := Global.animation_timeline as AnimationTimeline
@@ -770,7 +772,7 @@ func _sync_layer_context_menu() -> void:
 
 
 func _focus_context_layer() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project == null or layer_index < 0 or layer_index >= project.layers.size():
 		return
 	var selected := false

@@ -87,7 +87,7 @@ func _on_selection_properties_updated() -> void:
 
 
 func _update_on_zoom() -> void:
-	var zoom := Global.camera.zoom.x
+	var zoom := (Global.camera as CanvasCamera).zoom.x
 	var size := maxi(
 		Global.current_project.selection_map.get_size().x,
 		Global.current_project.selection_map.get_size().y
@@ -97,7 +97,7 @@ func _update_on_zoom() -> void:
 
 
 func select_rect(rect: Rect2i, operation := SelectionOperation.ADD) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	# Used only if the selection is outside of the canvas boundaries,
 	# on the left and/or above (negative coords)
 	var offset_position := Vector2i.ZERO
@@ -133,7 +133,7 @@ func select_rect(rect: Rect2i, operation := SelectionOperation.ADD) -> void:
 
 
 func transform_content_confirm(
-	project := Global.current_project, should_emit_signal := true
+	project: Project = Global.current_project, should_emit_signal := true
 ) -> void:
 	if not transformation_handles.is_transforming():
 		return
@@ -191,7 +191,7 @@ func transform_content_confirm(
 		transformation_confirmed.emit()
 
 
-func transform_content_cancel(project := Global.current_project) -> void:
+func transform_content_cancel(project: Project = Global.current_project) -> void:
 	if not transformation_handles.is_transforming():
 		return
 	project.selection_offset = transformation_handles.pre_transform_selection_offset
@@ -223,7 +223,7 @@ func commit_undo(action: String, undo_data_tmp: Dictionary) -> void:
 	if !undo_data_tmp:
 		print("No undo data found!")
 		return
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if Tools.is_placing_tiles() and not is_pasting:
 		for cel in undo_data_tmp:
 			if cel is CelTileMap:
@@ -250,7 +250,7 @@ func commit_undo(action: String, undo_data_tmp: Dictionary) -> void:
 
 func get_undo_data(undo_image: bool) -> Dictionary:
 	var data := {}
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	data[project.selection_map] = project.selection_map.data
 	data["outline_offset"] = project.selection_offset
 	data["undo_image"] = undo_image
@@ -272,7 +272,7 @@ func _update_marching_ants() -> void:
 # with typed arrays being cast into other types.
 func get_selected_draw_cels() -> Array[BaseCel]:
 	var cels: Array[BaseCel] = []
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	for cel_index in project.selected_cels:
 		var cel: BaseCel = project.frames[cel_index[0]].cels[cel_index[1]]
 		if not cel is PixelCel:
@@ -284,7 +284,7 @@ func get_selected_draw_cels() -> Array[BaseCel]:
 
 func _get_selected_draw_images(tile_cel_pointer: Array[CelTileMap]) -> Array[ImageExtended]:
 	var images: Array[ImageExtended] = []
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	for cel_index in project.selected_cels:
 		var cel: BaseCel = project.frames[cel_index[0]].cels[cel_index[1]]
 		if not cel is PixelCel:
@@ -301,7 +301,7 @@ func _get_selected_draw_images(tile_cel_pointer: Array[CelTileMap]) -> Array[Ima
 
 ## Returns the portion of current cel's image enclosed by the selection.
 func get_enclosed_image() -> Image:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if !project.has_selection:
 		return
 
@@ -315,7 +315,7 @@ func get_enclosed_image() -> Image:
 
 
 func cut() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if !project.layers[project.current_layer].can_layer_get_drawn():
 		return
 	copy()
@@ -324,7 +324,7 @@ func cut() -> void:
 
 ## Copies the selection content (works in or between pixelorama instances only).
 func copy() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var cl_image := Image.new()
 	var cl_selection_map := SelectionMap.new()
 	var cl_big_bounding_rectangle := Rect2()
@@ -442,7 +442,7 @@ func paste(in_place := false) -> void:
 		return
 	undo_data = get_undo_data(true)
 	clear_selection()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 
 	var clip_map := SelectionMap.new()
 	clip_map.data = clipboard.selection_map
@@ -459,7 +459,7 @@ func paste(in_place := false) -> void:
 	var grid_size := Global.grids[0].grid_size
 	var grid_offset := Global.grids[0].grid_offset
 	if not in_place:  # If "Paste" is selected, and not "Paste in Place"
-		var camera_center := Global.camera.camera_screen_center
+		var camera_center := (Global.camera as CanvasCamera).camera_screen_center
 		camera_center -= Vector2(selection_rect.size) / 2.0
 		var max_pos := project.size - selection_rect.size
 		if max_pos.x >= 0:
@@ -472,7 +472,7 @@ func paste(in_place := false) -> void:
 			camera_center.y = 0
 		transform_origin = Vector2i(camera_center.floor())
 		if Tools.is_placing_tiles():
-			var tilemap_cel := Global.current_project.get_current_cel() as CelTileMap
+			var tilemap_cel := (Global.current_project as Project).get_current_cel() as CelTileMap
 			var tile_size := tilemap_cel.get_tile_size()
 			var offset := tilemap_cel.offset % tile_size
 			transform_origin = Vector2i(
@@ -493,7 +493,7 @@ func paste(in_place := false) -> void:
 		project.selection_map.move_bitmap_values(Global.current_project, false)
 	else:
 		if Tools.is_placing_tiles():
-			var tilemap_cel := Global.current_project.get_current_cel() as CelTileMap
+			var tilemap_cel := (Global.current_project as Project).get_current_cel() as CelTileMap
 			var tile_size := tilemap_cel.get_tile_size()
 			var offset := tilemap_cel.offset % tile_size
 			project.selection_offset = Tools.snap_to_rectangular_grid_boundary(
@@ -545,7 +545,7 @@ func paste_from_clipboard() -> void:
 		return
 	undo_data = get_undo_data(true)
 	clear_selection()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	clipboard_image.convert(project.get_image_format())
 	var clip_map := SelectionMap.new()
 	clip_map.copy_from(
@@ -574,7 +574,7 @@ func paste_from_clipboard() -> void:
 ## The floating selection menu deletes pixels from the current drawable cel,
 ## but keeps the selection rectangle so another action can use the same area.
 func delete_selection_contents() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if (
 		not is_instance_valid(project)
 		or not project.has_selection
@@ -590,7 +590,7 @@ func delete_selection_contents() -> void:
 ## Deletes the drawing enclosed within the selection's area.
 ## Toolbar deletion keeps the selection; existing Cut and keyboard actions do not.
 func delete(selected_cels := true, preserve_selection := false) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if !project.layers[project.current_layer].can_layer_get_drawn():
 		return
 	if transformation_handles.is_transforming():
@@ -671,7 +671,7 @@ func new_brush() -> void:
 func select_all() -> void:
 	var undo_data_tmp := get_undo_data(false)
 	clear_selection()
-	var full_rect := Rect2i(Vector2i.ZERO, Global.current_project.size)
+	var full_rect := Rect2i(Vector2i.ZERO, (Global.current_project as Project).size)
 	select_rect(full_rect)
 	commit_undo("Select", undo_data_tmp)
 	_update_selection_context_menu()
@@ -680,7 +680,7 @@ func select_all() -> void:
 ## Inverts the selection.
 func invert() -> void:
 	transform_content_confirm()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var undo_data_tmp := get_undo_data(false)
 	project.selection_map.crop(project.size.x, project.size.y)
 	project.selection_map.invert()
@@ -692,7 +692,7 @@ func invert() -> void:
 
 ## Clears the selection.
 func clear_selection(use_undo := false) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not project.has_selection:
 		return
 	transform_content_confirm()
@@ -711,7 +711,7 @@ func clear_selection(use_undo := false) -> void:
 
 
 func reselect() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.has_selection or project.prev_selection_map.is_invisible():
 		return
 	var undo_data_tmp := get_undo_data(false)
@@ -722,7 +722,7 @@ func reselect() -> void:
 
 func select_cel_rect() -> void:
 	transform_content_confirm()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var undo_data_tmp := get_undo_data(false)
 	project.selection_map.crop(project.size.x, project.size.y)
 	project.selection_map.clear()
@@ -742,7 +742,7 @@ func select_cel_rect() -> void:
 
 func select_cel_pixels(layer: BaseLayer, frame: Frame) -> void:
 	transform_content_confirm()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var undo_data_tmp := get_undo_data(false)
 	project.selection_map.crop(project.size.x, project.size.y)
 	project.selection_map.clear()
@@ -981,7 +981,7 @@ func _update_selection_context_menu() -> void:
 	):
 		_selection_context_menu.hide()
 		return
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not project.has_selection or not Tools.selection_tool_has_selection():
 		_selection_context_menu.hide()
 		return
@@ -1084,7 +1084,7 @@ func is_selection_menu_point(screen_point: Vector2) -> bool:
 ## Create a real pixel layer containing only the selected pixels. The source
 ## layer is not modified, and the normal layer command owns undo/redo.
 func create_layer_from_selection() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if is_pasting or not project.has_selection:
 		return
 	if not project.get_current_cel() is PixelCel:
@@ -1118,7 +1118,7 @@ func create_layer_from_selection() -> void:
 
 
 static func get_selected_image(cel_image: Image) -> Image:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var selection_map_copy := project.selection_map.return_cropped_copy(project, project.size)
 	var selection_rect := selection_map_copy.get_used_rect()
 	var image := Image.create(

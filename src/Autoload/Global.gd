@@ -11,17 +11,17 @@ signal pixelorama_opened  ## Emitted as soon as Pixelorama fully opens up.
 @warning_ignore("unused_signal")
 signal pixelorama_about_to_close  ## Emitted just before Pixelorama is about to close.
 @warning_ignore("unused_signal")
-signal project_created(project: Project)  ## Emitted when a new project class is initialized.
+signal project_created(project)  ## Emitted when a new project class is initialized.
 signal project_about_to_switch  ## Emitted before a project is about to be switched
 signal project_switched  ## Emitted whenever you switch to some other project tab.
 signal cel_switched  ## Emitted whenever you select a different cel.
 @warning_ignore("unused_signal")
-signal project_data_changed(project: Project)  ## Emitted when project data is modified.
+signal project_data_changed(project)  ## Emitted when project data is modified.
 ## Emitted when we are about to confirm a transformation.
-signal transform_content_confirmed(project: Project, should_emit_signal: bool)
+signal transform_content_confirmed(project, should_emit_signal: bool)
 ## Emitted when we are about to cancel a transformation.
 @warning_ignore("unused_signal")
-signal transform_content_canceled(project: Project)
+signal transform_content_canceled(project)
 @warning_ignore("unused_signal")
 signal font_loaded  ## Emitted when a new font has been loaded, or an old one gets unloaded.
 signal collapse_main_menu_changed  ## Emitted when [member collapse_main_menu] changes.
@@ -180,13 +180,16 @@ var data_directories: PackedStringArray = [home_data_directory]
 var config_cache := ConfigFile.new()
 var loaded_locales: PackedStringArray = LANGUAGES_DICT.keys()
 
-var projects: Array[Project] = []  ## Array of currently open projects.
+var projects: Array = []  ## Array of currently open projects.
 var project_switch_guard := Callable()
-var current_project: Project:  ## The project that currently in focus.
+var current_project:  ## The project that currently in focus.
 	set(value):
 		current_project = value
 		if top_menu_container.file_menu:
-			if current_project is ResourceProject:
+			if (
+				current_project != null
+				and is_instance_of(current_project, load("res://src/Classes/ResourceProject.gd"))
+			):
 				top_menu_container.file_menu.set_item_disabled(FileMenu.SAVE_AS, true)
 				top_menu_container.file_menu.set_item_disabled(FileMenu.EXPORT, true)
 				top_menu_container.file_menu.set_item_disabled(FileMenu.EXPORT_AS, true)
@@ -214,11 +217,7 @@ var current_project_index := 0:
 		project_switched.emit()
 		project_switched.disconnect(current_project.change_project)
 		cel_switched.emit()
-var default_layouts: Array[DockableLayout] = [
-	preload("res://assets/layouts/Default.tres"),
-	preload("res://assets/layouts/Tallscreen.tres"),
-]
-var layouts: Array[DockableLayout] = []
+var layouts: Array = []
 var loaded_fonts: Array[Font] = [
 	ThemeDB.fallback_font,
 	preload("res://assets/fonts/Roboto-Regular.ttf"),
@@ -258,7 +257,7 @@ var integer_zoom := false:
 		if value == integer_zoom:
 			return
 		integer_zoom = value
-		var zoom_slider: ValueSlider = top_menu_container.get_node("%ZoomSlider")
+		var zoom_slider = top_menu_container.get_node("%ZoomSlider")
 		if value:
 			zoom_slider.min_value = 100
 			zoom_slider.snap_step = 100
@@ -460,8 +459,8 @@ var guide_color := Color.PURPLE:
 			return
 		guide_color = value
 		for guide in canvas.get_children():
-			if guide is Guide:
-				guide.set_color(guide_color)
+			if guide.has_method(&"set_color"):
+				guide.call(&"set_color", guide_color)
 ## Found in Preferences. The size of checkers in the checker background.
 var checker_size := 10:
 	set(value):
@@ -763,9 +762,9 @@ var tabs: TabBar = null
 ## Contains viewport of the main canvas. It has the [param ViewportContainer.gd] script attached.
 var main_viewport: SubViewportContainer = null
 ## The main canvas node. It has the [param Canvas.gd] script attached.
-var canvas: Canvas = null
+var canvas = null
 ## Camera of the main canvas.
-var camera: CanvasCamera = null
+var camera = null
 ## Transparent checker of the main canvas. It has the [param TransparentChecker.gd] script attached.
 var transparent_checker: ColorRect = null
 ## The top menu container. It has the [param TopMenuContainer.gd] script attached.
@@ -780,6 +779,15 @@ var patterns_popup: Popup = null
 var export_dialog: AcceptDialog = null
 ## An error dialog to show errors.
 var error_dialog: AcceptDialog = null
+## 默认布局资源列表，按需加载避免冷启动同步解析 .tres。
+var default_layouts: Array:
+	get:
+		if _default_layouts.is_empty():
+			_default_layouts = [
+				load("res://assets/layouts/Default.tres"),
+				load("res://assets/layouts/Tallscreen.tres"),
+			]
+		return _default_layouts
 ## The [PackedScene] of the button used by layers in the timeline.
 var layer_button_node: PackedScene:
 	get:
@@ -793,6 +801,7 @@ var cel_button_scene: PackedScene:
 			_cel_button_scene = load("res://src/UI/Timeline/CelButton.tscn") as PackedScene
 		return _cel_button_scene
 var _has_explicit_user_font_choice := false
+var _default_layouts: Array = []
 var _layer_button_node: PackedScene
 var _cel_button_scene: PackedScene
 
@@ -1009,10 +1018,8 @@ func _ready() -> void:
 	# bind_ui_nodes() and bootstrap_first_project() itself.
 	if (
 		headless_test_mode
-		or (
-			get_tree().current_scene != null
-			and get_tree().current_scene.name == &"PhospriteBootScene"
-		)
+		or get_tree().current_scene == null
+		or get_tree().current_scene.name == &"PhospriteBootScene"
 	):
 		return
 	if defer_editor_boot:
@@ -1029,11 +1036,16 @@ func bootstrap_first_project() -> void:
 	if not projects.is_empty():
 		return
 	var proj_size := Vector2i(default_width, default_height)
-	var initial_project := ProjectFactory.create_project_shell(
-		[], ProjectFactory.make_untitled_name(), proj_size
+	var project_factory: Script = load("res://src/ProjectLibrary/ProjectFactory.gd")
+	var empty_frames := Array([], TYPE_OBJECT, &"RefCounted", load("res://src/Classes/Frame.gd"))
+	var initial_project = project_factory.call(
+		&"create_project_shell",
+		empty_frames,
+		project_factory.call(&"make_untitled_name"),
+		proj_size
 	)
 	if STORAGE_POLICY_BOOT.uses_managed_project_storage():
-		ProjectFactory.mark_placeholder_project(initial_project, true)
+		project_factory.call(&"mark_placeholder_project", initial_project, true)
 	projects.append(initial_project)
 	current_project = projects[0]
 	current_project.fill_color = default_fill_color
@@ -1427,15 +1439,15 @@ func notification_label(text: String) -> void:
 
 
 ## Performs the general, bare minimum stuff needed after an undo is done.
-func general_undo(project := current_project) -> void:
-	var action_name := project.undo_redo.get_current_action_name()
+func general_undo(project = current_project) -> void:
+	var action_name := str(project.undo_redo.get_current_action_name())
 	notification_label("Undo: %s" % action_name)
 
 
 ## Performs the general, bare minimum stuff needed after a redo is done.
-func general_redo(project := current_project) -> void:
+func general_redo(project = current_project) -> void:
 	if control.redone:
-		var action_name := project.undo_redo.get_current_action_name()
+		var action_name := str(project.undo_redo.get_current_action_name())
 		notification_label("Redo: %s" % action_name)
 
 
@@ -1446,13 +1458,13 @@ func general_redo(project := current_project) -> void:
 ## happens only in one cel then the cel's frame and layer should be passed to [param frame_index]
 ## and [param layer_index] respectively, otherwise the entire timeline will be refreshed.
 func undo_or_redo(
-	undo: bool, frame_index := -1, layer_index := -1, project := current_project
+	undo: bool, frame_index := -1, layer_index := -1, project = current_project
 ) -> void:
 	if undo:
 		general_undo(project)
 	else:
 		general_redo(project)
-	var action_name := project.undo_redo.get_current_action_name()
+	var action_name := str(project.undo_redo.get_current_action_name())
 	if (
 		action_name
 		in [
@@ -1468,23 +1480,24 @@ func undo_or_redo(
 		]
 	):
 		if layer_index > -1 and frame_index > -1:
-			var cel := project.frames[frame_index].cels[layer_index]
+			var cel = project.frames[frame_index].cels[layer_index]
 			if action_name == "Scale":
 				cel.size_changed(project.size)
 			canvas.update_texture(layer_index, frame_index, project, undo)
 		else:
 			for i in project.frames.size():
 				for j in project.layers.size():
-					var cel := project.frames[i].cels[j]
+					var cel = project.frames[i].cels[j]
 					if action_name == "Scale":
 						cel.size_changed(project.size)
 					canvas.update_texture(j, i, project, undo)
 
 		if action_name == "Scale":
+			var cel_3d_script: Script = load("res://src/Classes/Cels/Cel3D.gd")
 			for i in project.frames.size():
 				for j in project.layers.size():
-					var current_cel := project.frames[i].cels[j]
-					if current_cel is not Cel3D:
+					var current_cel = project.frames[i].cels[j]
+					if not is_instance_of(current_cel, cel_3d_script):
 						current_cel.image_texture.set_image(current_cel.get_image())
 			project.selection_map_changed()
 
@@ -1650,7 +1663,7 @@ func find_font_from_name(font_name: String) -> Font:
 ## [param redo_data] and [param undo_data] are Dictionaries,
 ## with keys of type [Image] and [Dictionary] values, coming from [member Image.data].
 func undo_redo_compress_images(
-	redo_data: Dictionary, undo_data: Dictionary, project := current_project
+	redo_data: Dictionary, undo_data: Dictionary, project = current_project
 ) -> void:
 	for image in redo_data:
 		if not image is Image:
@@ -1679,12 +1692,12 @@ func undo_redo_compress_images(
 func undo_redo_draw_op(
 	image: Image, new_size: Vector2i, compressed_image_data: PackedByteArray, buffer_size: int
 ) -> void:
-	if image is ImageExtended and image.is_indexed:
+	if image != null and image.get(&"is_indexed"):
 		# If using indexed mode,
 		# just convert the indices to RGB instead of setting the image data directly.
 		if image.get_size() != new_size:
 			image.crop(new_size.x, new_size.y)
-		image.convert_indexed_to_rgb()
+		image.call(&"convert_indexed_to_rgb")
 	else:
 		var decompressed := compressed_image_data.decompress(buffer_size)
 		image.set_data(
@@ -1695,219 +1708,10 @@ func undo_redo_draw_op(
 func create_node_from_variable(
 	curr_value: Variant, value_changed: Callable, properties := {}, started_editing := Callable()
 ) -> Control:
-	var hint: PropertyHint = properties.get("hint", PROPERTY_HINT_NONE)
-	var hint_string: String = properties.get("hint_string", "")
-	var min_value = null
-	var max_value = null
-	var step = null
-	var allow_lesser := false
-	var allow_greater := false
-	var prefix := ""
-	var suffix := ""
-	if "or_less" in hint_string:
-		allow_lesser = true
-	if "or_greater" in hint_string:
-		allow_greater = true
-	var hint_string_split := hint_string.split(",")
-	for i in hint_string_split.size():
-		var option := hint_string_split[i]
-		if i == 0 and hint_string_split[0].is_valid_float():
-			min_value = hint_string_split[0].to_float()
-		elif i == 1 and hint_string_split[1].is_valid_float():
-			max_value = hint_string_split[1].to_float()
-		elif i == 2 and hint_string_split[2].is_valid_float():
-			step = hint_string_split[2].to_float()
-		elif option.begins_with("prefix:"):
-			prefix = option.replace("prefix:", "")
-		elif option.begins_with("suffix:"):
-			suffix = option.replace("suffix:", "")
-	var type := typeof(curr_value)
-	match type:
-		TYPE_BOOL:
-			var check_box := CheckBox.new()
-			check_box.text = "On"
-			check_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			check_box.button_pressed = curr_value == true
-			if started_editing.is_valid():
-				check_box.button_down.connect(started_editing)
-			if value_changed.is_valid():
-				check_box.toggled.connect(value_changed)
-			return check_box
-		TYPE_INT, TYPE_FLOAT:
-			if hint == PROPERTY_HINT_ENUM or hint == PROPERTY_HINT_ENUM_SUGGESTION:
-				var option_button := OptionButton.new()
-				option_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				for option in hint_string_split:
-					option_button.add_item(option)
-				option_button.select(curr_value)
-				if started_editing.is_valid():
-					option_button.button_down.connect(started_editing)
-				if value_changed.is_valid():
-					option_button.item_selected.connect(value_changed)
-				return option_button
-			else:
-				var slider := ValueSlider.new()
-				if type == TYPE_FLOAT:
-					slider.step = 0.01
-				if typeof(step) == type:
-					step = snapped(step, 0.000001)
-					slider.step = step
-				slider.allow_lesser = allow_lesser
-				slider.allow_greater = allow_greater
-				if typeof(min_value) == type:
-					slider.min_value = min_value
-				if typeof(max_value) == type:
-					slider.max_value = max_value
-				slider.prefix = prefix
-				slider.suffix = suffix
-				slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				slider.value = curr_value
-				if started_editing.is_valid():
-					slider.drag_started.connect(started_editing)
-				if value_changed.is_valid():
-					slider.value_changed.connect(value_changed)
-				return slider
-		TYPE_VECTOR2, TYPE_VECTOR2I:
-			var slider := ShaderLoader.VALUE_SLIDER_V2_TSCN.instantiate() as ValueSliderV2
-			slider.show_ratio = true
-			if type == TYPE_VECTOR2:
-				slider.step = 0.01
-			if typeof(step) in [TYPE_FLOAT, TYPE_INT]:
-				slider.step = step
-			slider.allow_lesser = allow_lesser
-			slider.allow_greater = allow_greater
-			if typeof(min_value) == type:
-				slider.min_value = min_value
-			elif typeof(min_value) in [TYPE_FLOAT, TYPE_INT]:
-				slider.min_value = Vector2(min_value, min_value)
-			if typeof(max_value) == type:
-				slider.max_value = max_value
-			elif typeof(max_value) in [TYPE_FLOAT, TYPE_INT]:
-				slider.max_value = Vector2(max_value, max_value)
-			slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			slider.value = curr_value
-			if started_editing.is_valid():
-				slider.drag_started.connect(started_editing)
-			if value_changed.is_valid():
-				slider.value_changed.connect(value_changed)
-			return slider
-		TYPE_VECTOR3, TYPE_VECTOR3I:
-			var slider := ShaderLoader.VALUE_SLIDER_V3_TSCN.instantiate() as ValueSliderV3
-			slider.show_ratio = true
-			if type == TYPE_VECTOR3:
-				slider.step = 0.01
-			if typeof(step) in [TYPE_FLOAT, TYPE_INT]:
-				slider.step = step
-			slider.allow_lesser = allow_lesser
-			slider.allow_greater = allow_greater
-			if typeof(min_value) == type:
-				slider.min_value = min_value
-			elif typeof(min_value) in [TYPE_FLOAT, TYPE_INT]:
-				if min_value <= -9999:
-					min_value = -100
-				slider.min_value = Vector3(min_value, min_value, min_value)
-			if typeof(max_value) == type:
-				slider.max_value = max_value
-			elif typeof(max_value) in [TYPE_FLOAT, TYPE_INT]:
-				if max_value >= 9999:
-					max_value = 100
-				slider.max_value = Vector3(max_value, max_value, max_value)
-			slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			if "radians_as_degrees" in hint_string:
-				slider.value = radians_to_degrees(curr_value)
-			else:
-				slider.value = curr_value
-			if started_editing.is_valid():
-				slider.drag_started.connect(started_editing)
-			if value_changed.is_valid():
-				if "radians_as_degrees" in hint_string:
-					slider.value_changed.connect(
-						func(new_value): value_changed.call(degrees_to_radians(new_value))
-					)
-				else:
-					slider.value_changed.connect(value_changed)
-			return slider
-		TYPE_VECTOR4, TYPE_VECTOR4I, TYPE_COLOR:
-			var color_picker_button := ColorPickerButton.new()
-			color_picker_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			color_picker_button.color = curr_value
-			if started_editing.is_valid():
-				color_picker_button.button_down.connect(started_editing)
-			if value_changed.is_valid():
-				color_picker_button.color_changed.connect(value_changed)
-			return color_picker_button
-		TYPE_BASIS:
-			var sliders := ShaderLoader.BASIS_SLIDERS_TSCN.instantiate() as BasisSliders
-			if typeof(step) in [TYPE_FLOAT, TYPE_INT]:
-				sliders.step = step
-			sliders.allow_lesser = allow_lesser
-			sliders.allow_greater = allow_greater
-			if typeof(min_value) == type:
-				sliders.min_value = min_value
-			if typeof(max_value) == type:
-				sliders.max_value = max_value
-			sliders.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			sliders.value = curr_value
-			if started_editing.is_valid():
-				sliders.drag_started.connect(started_editing)
-			if value_changed.is_valid():
-				sliders.value_changed.connect(value_changed)
-			return sliders
-		TYPE_STRING, TYPE_STRING_NAME:
-			var line_edit := LineEdit.new()
-			line_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			line_edit.text = curr_value
-			if started_editing.is_valid():
-				line_edit.editing_toggled.connect(
-					func(toggled_on: bool):
-						if toggled_on:
-							started_editing.call()
-				)
-			if value_changed.is_valid():
-				line_edit.text_submitted.connect(value_changed)
-			return line_edit
-		TYPE_OBJECT:
-			if curr_value is Font:
-				var option_button := OptionButton.new()
-				option_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				var font_name := (curr_value as Font).get_font_name()
-				for available_font_name in get_available_font_names():
-					option_button.add_item(available_font_name)
-					if font_name == available_font_name:
-						option_button.select(option_button.item_count - 1)
-				if started_editing.is_valid():
-					option_button.button_down.connect(started_editing)
-				if value_changed.is_valid():
-					option_button.item_selected.connect(value_changed)
-				return option_button
-			elif curr_value is Texture2D:
-				var button := Button.new()
-				button.text = "Load texture"
-				if started_editing.is_valid():
-					button.button_down.connect(started_editing)
-				if value_changed.is_valid():
-					button.pressed.connect(popup_image_file_dialog.bind(value_changed))
-				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-				var mod_button := Button.new()
-				mod_button.name = "ModifyButton"
-				mod_button.text = "Modify"
-				if value_changed.is_valid():
-					mod_button.pressed.connect(
-						func():
-							ShaderLoader.modify_texture_resource(
-								curr_value.get_image(),
-								"",
-								on_resource_proj_updated.bind(value_changed)
-							)
-					)
-				mod_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				mod_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-				var hbox := HBoxContainer.new()
-				hbox.add_child(button)
-				hbox.add_child(mod_button)
-				return hbox
-	return null
+	var factory: Script = load("res://src/Classes/GlobalVariableWidgetFactory.gd")
+	return factory.call(
+		&"create_node_from_variable", self, curr_value, value_changed, properties, started_editing
+	)
 
 
 func degrees_to_radians(value_in_deg) -> Variant:
@@ -1972,11 +1776,11 @@ func popup_image_file_dialog(on_file_selected: Callable) -> void:
 
 # TODO: Remove duplicate code, either keep this or
 # _shader_update_texture in ShaderLoader.
-func on_resource_proj_updated(resource_proj: ResourceProject, value_changed: Callable) -> void:
+func on_resource_proj_updated(resource_proj, value_changed: Callable) -> void:
 	var warnings := ""
 	if resource_proj.frames.size() > 1:
 		warnings += "This resource is intended to have 1 frame only. Extra frames will be ignored."
-	var updated_image := resource_proj.get_frame_image(0)
+	var updated_image := resource_proj.get_frame_image(0) as Image
 	if value_changed and value_changed.is_valid():
 		value_changed.call(ImageTexture.create_from_image(updated_image))
 	if not warnings.is_empty():

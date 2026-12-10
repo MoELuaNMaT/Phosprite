@@ -62,7 +62,7 @@ static func _resolve_indexed_swatch_color(
 
 
 static func sample_color(pos: Vector2i, mode := TOP_COLOR) -> Dictionary:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project == null:
 		return {}
 	pos = project.tiles.get_canon_position(pos)
@@ -113,7 +113,7 @@ static func sample_color(pos: Vector2i, mode := TOP_COLOR) -> Dictionary:
 
 
 static func pick_color(pos: Vector2i, target_button: int, mode := TOP_COLOR) -> bool:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project == null:
 		return false
 	pos = project.tiles.get_canon_position(pos)

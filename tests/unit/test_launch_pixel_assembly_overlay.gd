@@ -187,3 +187,70 @@ func test_lightweight_boot_scene_threaded_handoff_and_clean_pck_contracts() -> v
 	controller.managed_mode = true
 	check_eq(controller.should_play_launch_intro(), false, "无头测试模式下必须跳过开屏动画，防止干扰回归用例")
 	controller.free()
+
+
+func test_autoloads_avoid_static_editor_preloads_and_heavy_classes() -> void:
+	var autoload_paths: PackedStringArray = [
+		"res://src/Autoload/Global.gd",
+		"res://src/Autoload/Import.gd",
+		"res://src/Autoload/OpenSave.gd",
+		"res://src/Autoload/DrawingAlgos.gd",
+		"res://src/Autoload/Tools.gd",
+		"res://src/Autoload/Export.gd",
+		"res://src/Autoload/Palettes.gd",
+		"res://src/Autoload/ExtensionsApi.gd",
+	]
+	var forbidden_classes: PackedStringArray = [
+		"Project",
+		"Canvas",
+		"AnimationTimeline",
+		"ShaderLoader",
+		"Brushes",
+	]
+	var heavy_preload_re := RegEx.new()
+	heavy_preload_re.compile("preload\\s*\\(\\s*[\"'][^\"']*(?:\\.tscn|\\.gdshader)[\"']\\s*\\)")
+	var class_regexes: Dictionary[String, RegEx] = {}
+	for cls_name in forbidden_classes:
+		var re := RegEx.new()
+		re.compile("\\b" + cls_name + "\\b")
+		class_regexes[cls_name] = re
+
+	for path in autoload_paths:
+		var raw := FileAccess.get_file_as_string(path).replace("\r\n", "\n")
+		check_true(
+			heavy_preload_re.search(raw) == null, "%s 不得包含静态 .tscn 或 .gdshader preload" % path
+		)
+		var stripped := _strip_gd_comments_and_strings(raw)
+		for cls_name in forbidden_classes:
+			check_true(
+				class_regexes[cls_name].search(stripped) == null,
+				"%s 不得在代码中静态引用重型类 %s" % [path, cls_name]
+			)
+
+
+static func _strip_gd_comments_and_strings(text: String) -> String:
+	var out := PackedStringArray()
+	var i := 0
+	var n := text.length()
+	while i < n:
+		var ch := text.substr(i, 1)
+		var tri := text.substr(i, 3)
+		if tri == '"""' or tri == "'''":
+			i += 3
+			while i < n and text.substr(i, 3) != tri:
+				i += 2 if text.substr(i, 1) == "\\" else 1
+			i += 3
+			out.append(" ")
+		elif ch == '"' or ch == "'":
+			i += 1
+			while i < n and text.substr(i, 1) != ch:
+				i += 2 if text.substr(i, 1) == "\\" else 1
+			i += 1
+			out.append(" ")
+		elif ch == "#":
+			while i < n and text.substr(i, 1) != "\n":
+				i += 1
+		else:
+			out.append(ch)
+			i += 1
+	return "".join(out)

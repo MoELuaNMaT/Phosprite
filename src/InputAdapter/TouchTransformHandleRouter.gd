@@ -20,7 +20,7 @@ static func hits_transform_handle(canvas, viewport_position: Vector2) -> bool:
 	if not Tools.has_selection_tool():
 		return false
 
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not is_instance_valid(project) or not project.has_selection or project.layers.is_empty():
 		return false
 	if not project.layers[project.current_layer].can_layer_get_drawn():
@@ -48,7 +48,7 @@ static func handle_event(canvas, viewport_position: Vector2, event: InputEvent) 
 	if not Tools.has_selection_tool():
 		return false
 
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not is_instance_valid(project) or project.layers.is_empty():
 		return false
 	if not project.layers[project.current_layer].can_layer_get_drawn():

@@ -283,7 +283,7 @@ func _on_cel_texture_changed() -> void:
 
 
 func _sync_selected() -> void:
-	var selected := (
+	var selected: bool = (
 		_project != null
 		and _project == Global.current_project
 		and layer_index >= 0

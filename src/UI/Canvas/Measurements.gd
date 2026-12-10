@@ -133,7 +133,7 @@ func _draw_line_measurement() -> void:
 
 
 func _prepare_cel_rect() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var pos := canvas.current_pixel.floor()
 	if Global.mirror_view:
 		pos.x = project.size.x - pos.x - 1
@@ -155,7 +155,7 @@ func _prepare_cel_rect() -> void:
 
 
 func _prepare_movement_rect() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.has_selection and not Tools.is_placing_tiles():
 		rect_bounds = canvas.selection.preview_selection_map.get_used_rect()
 		rect_bounds.position = Vector2i(
@@ -166,7 +166,7 @@ func _prepare_movement_rect() -> void:
 		return
 	if rect_bounds.has_area():
 		return
-	var selected_cels := Global.current_project.selected_cels
+	var selected_cels := (Global.current_project as Project).selected_cels
 	var frames := []
 	for selected_cel in selected_cels:
 		if not selected_cel[0] in frames:
@@ -194,7 +194,7 @@ func _prepare_movement_rect() -> void:
 
 
 func _draw_move_measurement() -> void:
-	var p_size := Global.current_project.size
+	var p_size := (Global.current_project as Project).size
 	var dashed_color := line_color
 	dashed_color.a = 0.5
 	# Draw boundary

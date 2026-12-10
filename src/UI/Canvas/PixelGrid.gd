@@ -14,11 +14,11 @@ func _draw() -> void:
 	if not Global.draw_pixel_grid:
 		return
 
-	var zoom_percentage := 100.0 * Global.camera.zoom.x
+	var zoom_percentage := 100.0 * (Global.camera as CanvasCamera).zoom.x
 	if zoom_percentage < Global.pixel_grid_show_at_zoom:
 		return
 
-	var target_rect := Global.current_project.tiles.get_bounding_rect()
+	var target_rect := (Global.current_project as Project).tiles.get_bounding_rect()
 	if not target_rect.has_area():
 		return
 
@@ -45,12 +45,12 @@ func _draw() -> void:
 
 
 func _on_project_about_to_switch() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.resized.is_connected(queue_redraw):
 		project.resized.disconnect(queue_redraw)
 
 
 func _on_project_switched() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not project.resized.is_connected(queue_redraw):
 		project.resized.connect(queue_redraw)

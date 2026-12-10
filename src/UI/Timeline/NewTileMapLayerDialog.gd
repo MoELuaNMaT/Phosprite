@@ -10,7 +10,7 @@ extends ConfirmationDialog
 
 
 func _on_confirmed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var layer_name := name_line_edit.text
 	var tileset_name := tileset_name_line_edit.text.strip_edges()
 	if tileset_name.is_empty():  # Use placeholder name if the tileset name is not given
@@ -33,7 +33,7 @@ func _on_visibility_changed() -> void:
 
 
 func _on_about_to_popup() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var default_name := tr("Tilemap") + " %s" % (project.layers.size() + 1)
 	name_line_edit.text = default_name
 	tileset_option_button.clear()
@@ -46,7 +46,7 @@ func _on_about_to_popup() -> void:
 
 func _on_tileset_option_button_item_selected(index: int) -> void:
 	if index > 0:
-		var tileset := Global.current_project.tilesets[index - 1]
+		var tileset := (Global.current_project as Project).tilesets[index - 1]
 		tileset_name_line_edit.text = tileset.name
 		tile_size_slider.value = tileset.tile_size
 	tileset_name_line_edit.editable = index == 0

@@ -468,7 +468,7 @@ func adapt_size_to_canvas(canvas_size: Vector2, force: bool = false) -> bool:
 	if canvas_size.x <= 0.0 or canvas_size.y <= 0.0 or not is_inside_tree():
 		return false
 	if Global.current_project != null:
-		var project_id := Global.current_project.get_instance_id()
+		var project_id := (Global.current_project as Project).get_instance_id()
 		if not force and _last_adapted_project_id == project_id:
 			return false
 		_last_adapted_project_id = project_id

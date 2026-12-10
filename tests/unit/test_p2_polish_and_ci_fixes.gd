@@ -99,7 +99,7 @@ func test_p2_01_prepare_ios_font_preserves_custom_user_font_and_defaults_to_pixe
 
 func test_p2_02_theme_global_icons_bar_u_warm_tokens_and_drag_highlights() -> void:
 	# 1. Stage4Timeline.apply refreshes update_global_layer_buttons.
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var temp_proj := Project.new([], "p2_02_timeline", Vector2i(8, 8), true)
 	Global.current_project = temp_proj
 	var mock_timeline := MockTimelineHeaderTarget.new()

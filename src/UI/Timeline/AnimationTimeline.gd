@@ -245,7 +245,7 @@ func _draw_highlight_cels(cel_coords: Array, offset: Vector2i) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if event.is_action_pressed(&"go_to_previous_layer"):
 		Global.transform_content_confirmed.emit()
 		project.selected_cels.clear()
@@ -358,7 +358,7 @@ func get_saved_workspace_height(mode: int, project: Object = Global.current_proj
 
 
 func store_workspace_height(
-	height: float, mode := timeline_mode, project: Object = Global.current_project
+	height: float, mode := timeline_mode, project: Object = Global.current_project as Project
 ) -> void:
 	PROJECT_STATE.store_height(project, mode, height)
 
@@ -467,7 +467,7 @@ func _fill_blend_modes_option_button() -> void:
 		selected_layers_are_groups = false
 	else:
 		for idx_pair in Global.current_project.selected_cels:
-			var layer := Global.current_project.layers[idx_pair[1]]
+			var layer := (Global.current_project as Project).layers[idx_pair[1]]
 			if not layer is GroupLayer:
 				selected_layers_are_groups = false
 				break
@@ -475,7 +475,7 @@ func _fill_blend_modes_option_button() -> void:
 
 
 func _on_blend_modes_item_selected(index: int) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var current_mode := blend_modes_button.get_item_id(index)
 	if Global.layer_blend_mode_undoable:
 		project.undo_redo.create_action("Set Blend Mode")
@@ -505,7 +505,7 @@ func _update_layers() -> void:
 
 
 func add_frame() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var frame_add_index := project.current_frame + 1
 	project.undo_redo.create_action("Add Frame")
 	undo_redo_add_frame(frame_add_index)
@@ -524,7 +524,7 @@ func add_frame() -> void:
 ## reused in multiple undo actions like adding frame, cloning cel etc. Returns the new frame for
 ## further adjustment outside of this method.
 func undo_redo_add_frame(frame_add_index: int) -> Frame:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var frame := project.new_empty_frame()
 	for l in range(project.layers.size()):
 		if project.layers[l].new_cels_linked:  # If the link button is pressed
@@ -562,7 +562,7 @@ func _on_DeleteFrame_pressed() -> void:
 
 
 func delete_frames(indices: PackedInt32Array = []) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.frames.size() == 1:
 		return
 
@@ -634,7 +634,7 @@ func copy_frames(
 	indices := [], destination := -1, select_all_cels := true, tag_name_from: AnimationTag = null
 ) -> void:
 	Global.transform_content_confirmed.emit()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 
 	if indices.size() == 0:
 		for cel in Global.current_project.selected_cels:
@@ -744,7 +744,7 @@ func _on_MoveRight_pressed() -> void:
 
 
 func move_frames(frame: int, rate: int) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var frame_indices: PackedInt32Array = []
 	var moved_frame_indices: PackedInt32Array = []
 	for cel in project.selected_cels:
@@ -823,7 +823,7 @@ func move_frames(frame: int, rate: int) -> void:
 
 
 func reverse_frames(indices: PackedInt32Array = []) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Change Frame Order")
 	project.undo_redo.add_do_method(project.reverse_frames.bind(indices))
 	project.undo_redo.add_undo_method(project.reverse_frames.bind(indices))
@@ -887,7 +887,7 @@ func _on_AnimationTimer_timeout() -> void:
 		return
 
 	Global.transform_content_confirmed.emit()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var fps := project.fps
 	# Recalculate start and end points if user deliberately changed the frame.
 	if project.current_frame != animation_canon_frame:
@@ -963,7 +963,7 @@ func calculate_start_end(project: Project) -> void:
 
 
 func play_animation(play: bool, forward_dir: bool) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	calculate_start_end(project)
 
 	if first_frame == last_frame:
@@ -1003,7 +1003,7 @@ func play_animation(play: bool, forward_dir: bool) -> void:
 
 func _on_NextFrame_pressed() -> void:
 	Global.transform_content_confirmed.emit()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.selected_cels.clear()
 	if project.current_frame < project.frames.size() - 1:
 		project.change_cel(project.current_frame + 1, -1)
@@ -1013,7 +1013,7 @@ func _on_NextFrame_pressed() -> void:
 
 func _on_PreviousFrame_pressed() -> void:
 	Global.transform_content_confirmed.emit()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.selected_cels.clear()
 	if project.current_frame > 0:
 		project.change_cel(project.current_frame - 1, -1)
@@ -1074,7 +1074,7 @@ func _on_FuturePlacement_item_selected(index: int) -> void:
 
 # Layer buttons
 func _on_add_layer_pressed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var layer := PixelLayer.new(project)
 	add_layer(layer, project)
 
@@ -1083,7 +1083,7 @@ func on_add_layer_list_id_pressed(id: int) -> void:
 	if id == Global.LayerTypes.TILEMAP:
 		new_tile_map_layer_dialog.popup_centered_clamped()
 	else:
-		var project := Global.current_project
+		var project: Project = Global.current_project
 		var layer: BaseLayer
 		match id:
 			Global.LayerTypes.PIXEL:
@@ -1133,7 +1133,7 @@ func add_layer(layer: BaseLayer, project: Project) -> void:
 
 func _on_CloneLayer_pressed() -> void:
 	Global.transform_content_confirmed.emit()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var source_layers := project.layers[project.current_layer].get_children(true)
 	source_layers.append(project.layers[project.current_layer])
 
@@ -1205,7 +1205,7 @@ func _on_CloneLayer_pressed() -> void:
 
 
 func _on_RemoveLayer_pressed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.layers.size() == 1:
 		return
 
@@ -1242,7 +1242,7 @@ func _on_RemoveLayer_pressed() -> void:
 ## Move the layer up or down in layer order and/or reparent to be deeper/shallower in the
 ## layer hierarchy depending on its current index and parent
 func change_layer_order(up: bool) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var layer := project.layers[project.current_layer]
 	var child_count := layer.get_child_count(true)
 	var from_indices: PackedInt32Array = range(layer.index - child_count, layer.index + 1)
@@ -1297,7 +1297,7 @@ func change_layer_order(up: bool) -> void:
 
 
 func _on_MergeDownLayer_pressed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var top_layer := project.layers[project.current_layer]
 	var bottom_layer := project.layers[project.current_layer - 1]
 	if not bottom_layer is PixelLayer:
@@ -1371,7 +1371,7 @@ func _on_MergeDownLayer_pressed() -> void:
 
 
 func flatten_layers(indices: PackedInt32Array, only_visible := false) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if indices.size() <= 1:
 		# If only the selected layer is about to be flattened,
 		# flatten all of the layers in the project
@@ -1472,7 +1472,7 @@ func flatten_layers(indices: PackedInt32Array, only_visible := false) -> void:
 
 
 func update_layer_expanded_status() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	for layer_button: LayerButton in layer_vbox.get_children():
 		layer_button.update_buttons()
 		var expanded := project.layers[layer_button.layer_index].is_expanded_in_hierarchy()
@@ -1482,11 +1482,11 @@ func update_layer_expanded_status() -> void:
 
 func _on_opacity_slider_value_changed(value: float) -> void:
 	var new_opacity := value / 100.0
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if Global.layer_opacity_undoable:
 		project.undo_redo.create_action("Change Layer Opacity", UndoRedo.MergeMode.MERGE_ENDS)
 		for idx_pair in Global.current_project.selected_cels:
-			var layer := Global.current_project.layers[idx_pair[1]]
+			var layer := (Global.current_project as Project).layers[idx_pair[1]]
 
 			project.undo_redo.add_do_property(layer, "opacity", new_opacity)
 			project.undo_redo.add_undo_property(layer, "opacity", layer.opacity)
@@ -1500,7 +1500,7 @@ func _on_opacity_slider_value_changed(value: float) -> void:
 		project.undo_redo.commit_action()
 	else:
 		for idx_pair in Global.current_project.selected_cels:
-			var layer := Global.current_project.layers[idx_pair[1]]
+			var layer := (Global.current_project as Project).layers[idx_pair[1]]
 			layer.opacity = new_opacity
 			Global.canvas.queue_redraw()
 			_update_layer_settings_ui()
@@ -1515,7 +1515,7 @@ func _on_timeline_settings_visibility_changed() -> void:
 
 
 func _on_project_about_to_switch() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	store_project_timeline_mode(timeline_mode, project)
 	single_frame_layer_strip.set_project(null)
 	if project.layers_updated.is_connected(_update_layer_ui):
@@ -1527,7 +1527,7 @@ func _on_project_about_to_switch() -> void:
 
 
 func _on_project_switched() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	single_frame_layer_strip.set_project(project)
 	# The old project's height was already stored by project_about_to_switch.
 	# Do not announce an outgoing mode transition after Global.current_project has changed,
@@ -1579,14 +1579,14 @@ func _cel_switched() -> void:
 	_toggle_layer_buttons()
 	_fill_blend_modes_option_button()
 	_update_layer_settings_ui()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	frame_scroll_container.ensure_control_visible(frame_hbox.get_child(project.current_frame))
 	var layer_index := project.layers.size() - project.current_layer - 1
 	timeline_scroll.ensure_control_visible(layer_vbox.get_child(layer_index))
 
 
 func _update_layer_settings_ui() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var layer := project.layers[project.current_layer]
 	# Temporarily disconnect it in order to prevent layer opacity changing
 	# on different layers, or while undoing.
@@ -1599,7 +1599,7 @@ func _update_layer_settings_ui() -> void:
 
 ## Update the layer indices and layer/cel buttons
 func _update_layer_ui() -> void:
-	var layers := Global.current_project.layers
+	var layers := (Global.current_project as Project).layers
 	for l in layers.size():
 		layers[l].index = l
 		layer_vbox.get_child(layers.size() - 1 - l).layer_index = l
@@ -1607,7 +1607,7 @@ func _update_layer_ui() -> void:
 
 
 func _update_frame_ui() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	for f in project.frames.size():  # Update the frames and frame buttons
 		frame_hbox.get_child(f).frame = f
 		frame_hbox.get_child(f).text = str(f + 1)
@@ -1618,7 +1618,7 @@ func _update_frame_ui() -> void:
 
 
 func update_cel_button_ui(layer_index: int) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var cel_hbox: HBoxContainer = cel_vbox.get_child(project.layers.size() - 1 - layer_index)
 	for f in project.frames.size():
 		cel_hbox.get_child(f).layer = layer_index
@@ -1627,7 +1627,7 @@ func update_cel_button_ui(layer_index: int) -> void:
 
 
 func _on_animation_tags_changed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	_sync_tag_row_visibility()
 	for child in tag_container.get_children():
 		child.queue_free()
@@ -1649,7 +1649,7 @@ static func _should_show_tag_row(has_tags: bool, keyframe_enabled: bool, on_ios:
 
 
 func _sync_tag_row_visibility() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var has_tags := is_instance_valid(project) and not project.animation_tags.is_empty()
 	var show_row := _should_show_tag_row(
 		has_tags, keyframe_timeline.visible, OS.get_name() == "iOS"
@@ -1663,7 +1663,7 @@ func _sync_tag_row_visibility() -> void:
 
 
 func set_timeline_first_and_last_frames() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	first_frame = 0
 	last_frame = project.frames.size() - 1
 	if Global.play_only_tags:
@@ -1674,14 +1674,14 @@ func set_timeline_first_and_last_frames() -> void:
 
 
 func _toggle_frame_buttons() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	Global.disable_button(delete_frame, project.frames.size() == 1)
 	Global.disable_button(move_frame_left, project.current_frame == 0)
 	Global.disable_button(move_frame_right, project.current_frame == project.frames.size() - 1)
 
 
 func _toggle_layer_buttons() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.layers.is_empty() or project.current_layer >= project.layers.size():
 		return
 	var layer := project.layers[project.current_layer]
@@ -1718,7 +1718,7 @@ func _toggle_layer_buttons() -> void:
 
 
 func project_changed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	fps_spinbox.value = project.fps
 	_toggle_frame_buttons()
 	_toggle_layer_buttons()
@@ -1768,7 +1768,7 @@ func project_changed() -> void:
 
 
 func project_frame_added(frame: int) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var button := FRAME_BUTTON_TSCN.instantiate() as Button
 	button.frame = frame
 	frame_hbox.add_child(button)
@@ -1793,7 +1793,7 @@ func project_frame_removed(frame: int) -> void:
 
 
 func project_layer_added(layer_index: int) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var layer := project.layers[layer_index]
 	var layer_button := layer.instantiate_layer_button() as LayerButton
 	layer_button.layer_index = layer_index
@@ -1834,7 +1834,7 @@ func project_layer_removed(layer_index: int) -> void:
 
 func project_cel_added(frame: int, layer: int) -> void:
 	var cel_hbox := cel_vbox.get_child(cel_vbox.get_child_count() - 1 - layer)
-	var cel_button := Global.current_project.frames[frame].cels[layer].instantiate_cel_button()
+	var cel_button = Global.current_project.frames[frame].cels[layer].instantiate_cel_button()
 	cel_button.frame = frame
 	cel_button.layer = layer
 	cel_hbox.add_child(cel_button)
@@ -1848,7 +1848,7 @@ func project_cel_removed(frame: int, layer: int) -> void:
 
 
 func open_current_layer_effects() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if (
 		project == null
 		or project.current_layer < 0

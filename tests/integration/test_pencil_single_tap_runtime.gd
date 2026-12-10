@@ -6,8 +6,8 @@ func _viewport_pos_for_pixel(canvas: Canvas, pixel: Vector2i) -> Vector2:
 
 
 func test_pencil_single_tap_and_two_pixel_drag_draw_starting_pixel() -> void:
-	var project := Global.current_project
-	var canvas := Global.canvas
+	var project: Project = Global.current_project
+	var canvas: Canvas = Global.canvas
 	check_true(is_instance_valid(project), "editor must have an active project")
 	check_true(is_instance_valid(canvas), "editor must have an active canvas")
 	if not is_instance_valid(project) or not is_instance_valid(canvas):
@@ -206,7 +206,7 @@ func test_pencil_single_tap_and_two_pixel_drag_draw_starting_pixel() -> void:
 
 
 func test_eraser_ignores_unchanged_pixel_snapshots() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var eraser := BaseDrawTool.new()
 	eraser._is_eraser = true
 	var cel := project.get_current_cel() as PixelCel

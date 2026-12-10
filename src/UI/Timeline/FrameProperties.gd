@@ -14,7 +14,7 @@ func _on_FrameProperties_about_to_show() -> void:
 		frame_num.set_text(str(frame_indices[0] + 1))
 	else:
 		frame_num.set_text("[%s...%s]" % [frame_indices[0] + 1, frame_indices[-1] + 1])
-	var frame := Global.current_project.frames[frame_indices[0]]
+	var frame := (Global.current_project as Project).frames[frame_indices[0]]
 	var duration := frame.duration
 	frame_dur.set_value(duration)
 	user_data_text_edit.text = frame.user_data
@@ -25,7 +25,7 @@ func _on_FrameProperties_visibility_changed() -> void:
 
 
 func _on_FrameProperties_confirmed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var new_duration: float = frame_dur.get_value()
 	var new_user_data := user_data_text_edit.text
 	project.undo_redo.create_action("Change frame duration")

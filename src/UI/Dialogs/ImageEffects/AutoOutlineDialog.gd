@@ -52,7 +52,7 @@ func _disconnect_observed_layer() -> void:
 
 
 func _resolve_active_pixel_layer() -> PixelLayer:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not is_instance_valid(project) or project.layers.is_empty():
 		return null
 	var idx := clampi(project.current_layer, 0, project.layers.size() - 1)
@@ -80,7 +80,7 @@ func _on_visibility_changed() -> void:
 
 
 func _begin_preview_session() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var layer := _resolve_active_pixel_layer()
 	if not is_instance_valid(project) or not is_instance_valid(layer):
 		_session_active = false

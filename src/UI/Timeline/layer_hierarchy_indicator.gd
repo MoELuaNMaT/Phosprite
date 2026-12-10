@@ -6,7 +6,9 @@ const X_OFFSET := 8
 var layer_index := 0:
 	set(value):
 		layer_index = value
-		var hierarchy_depth := Global.current_project.layers[layer_index].get_hierarchy_depth()
+		var hierarchy_depth := (
+			(Global.current_project as Project).layers[layer_index].get_hierarchy_depth()
+		)
 		custom_minimum_size.x = hierarchy_depth * hierarchy_depth_pixel_shift
 var hierarchy_depth_pixel_shift := 16
 var is_line_reaching_bottom := false
@@ -21,7 +23,7 @@ func _ready() -> void:
 
 
 func _draw() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var layer := project.layers[layer_index]
 	var self_and_ancestors := layer.get_ancestors()
 	if self_and_ancestors.is_empty():  # Layer has no parents.
@@ -55,11 +57,11 @@ func _draw() -> void:
 
 
 func _on_project_about_to_switch() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.layers_updated.disconnect(queue_redraw)
 
 
 func _on_project_switched() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not project.layers_updated.is_connected(queue_redraw):
 		project.layers_updated.connect(queue_redraw)

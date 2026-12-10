@@ -1016,7 +1016,7 @@ func _restore_current_project_timeline_height() -> void:
 func _schedule_timeline_height_reconcile(mode: int) -> void:
 	_timeline_height_restore_generation += 1
 	var generation := _timeline_height_restore_generation
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	_restore_timeline_height_after_layout.call_deferred(mode, project, generation)
 
 
@@ -1604,7 +1604,7 @@ func _canvas_screen_rect() -> Rect2:
 		viewport_container.size / 2.0
 		+ canvas_camera.offset.rotated(-canvas_camera.camera_angle) * -zoom
 	)
-	var project_size := Vector2(Global.current_project.size)
+	var project_size := Vector2((Global.current_project as Project).size)
 	var corners: Array[Vector2] = [
 		Vector2.ZERO,
 		Vector2(project_size.x, 0.0),

@@ -74,8 +74,8 @@ func update_boundary_color() -> void:
 
 
 func _input(_event: InputEvent) -> void:
-	var mouse_point := Global.canvas.current_pixel
-	var project_size := Global.current_project.size
+	var mouse_point := (Global.canvas as Canvas).current_pixel
+	var project_size := (Global.current_project as Project).size
 	var start := Vector2(pos_x.value, pos_y.value)
 	if (
 		Input.is_action_just_pressed("left_mouse")
@@ -165,7 +165,7 @@ func generate_line_data(initial_data: Dictionary = {}) -> Dictionary:
 
 
 func add_line(loaded_line_data := {}, is_tracker := false) -> void:
-	var p_size := Global.current_project.size  # for use later in function
+	var p_size := (Global.current_project as Project).size  # for use later in function
 
 	# Note: line_data will automatically get default values if loaded_line_data = {}
 	var line_data := generate_line_data(loaded_line_data)
@@ -225,7 +225,7 @@ func remove_line(line_index: int) -> void:
 
 
 func update_data_to_project(removal := false) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var idx := get_index()
 	# If deletion is requested
 	if removal:

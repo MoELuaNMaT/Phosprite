@@ -9,7 +9,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	var current_cel := Global.current_project.get_current_cel()
+	var current_cel := (Global.current_project as Project).get_current_cel()
 	if current_cel is CelTileMap and Input.is_action_pressed("ctrl"):
 		var tilemap_cel := current_cel as CelTileMap
 		var tile_size := tilemap_cel.get_tile_size()

@@ -24,7 +24,7 @@ func _ready() -> void:
 	animate_panel.add_float_property("Thickness", $VBoxContainer/OutlineOptions/ThickValue)
 
 
-func commit_action(cel: Image, project := Global.current_project) -> void:
+func commit_action(cel: Image, project: Project = Global.current_project) -> void:
 	var anim_thickness := animate_panel.get_animated_value(commit_idx, Animate.THICKNESS)
 	var selection_tex: ImageTexture
 	if selection_checkbox.button_pressed and project.has_selection:

@@ -185,5 +185,5 @@ static func allocate_project_target(
 ## Returns the path a project without one should be saved to: its display name
 ## reduced to a legal file name when free, or a timestamped untitled path on
 ## empty/untitled/colliding names.
-static func make_initial_project_path(project: Project) -> String:
+static func make_initial_project_path(project) -> String:
 	return str(allocate_project_target(project.name, PROJECTS_DIRECTORY)["path"])

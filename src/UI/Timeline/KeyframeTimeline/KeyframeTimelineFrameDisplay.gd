@@ -10,7 +10,7 @@ func _ready() -> void:
 
 func _draw() -> void:
 	var font := Themes.get_font()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	for i in project.frames.size():
 		var xx := i * KeyframeTimeline.frame_ui_size - x_offset
 		if (i + 1) * KeyframeTimeline.frame_ui_size - x_offset > 1:

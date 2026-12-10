@@ -58,7 +58,7 @@ func _ready() -> void:
 
 
 func get_hovering_gizmo(pos: Vector2) -> Layer3D.Gizmos:
-	var draw_scale := Vector2(10.0, 10.0) / Global.camera.zoom
+	var draw_scale := Vector2(10.0, 10.0) / (Global.camera as CanvasCamera).zoom
 	pos -= gizmos_origin
 	# Scale the position based on the zoom, has the same effect as enlarging the shapes
 	pos /= draw_scale
@@ -89,7 +89,7 @@ func get_hovering_gizmo(pos: Vector2) -> Layer3D.Gizmos:
 
 
 func get_hovering_light(pos: Vector2) -> Node3D:
-	var draw_scale := Vector2(20.0, 20.0) / Global.camera.zoom
+	var draw_scale := Vector2(20.0, 20.0) / (Global.camera as CanvasCamera).zoom
 	for object in layer_3d.always_visible:
 		if not layer_3d.always_visible[object]:
 			continue
@@ -235,7 +235,7 @@ func clear_points(object3d: Node3D) -> void:
 func _draw() -> void:
 	if not Global.current_project.get_current_cel() is Cel3D:
 		return
-	var draw_scale := Vector2(10.0, 10.0) / Global.camera.zoom
+	var draw_scale := Vector2(10.0, 10.0) / (Global.camera as CanvasCamera).zoom
 	for object in layer_3d.always_visible:
 		if not layer_3d.always_visible[object]:
 			continue

@@ -264,7 +264,7 @@ func cancel_tool() -> void:
 func draw_preview() -> void:
 	if not _drawing:
 		return
-	var previews := Global.canvas.previews_sprite
+	var previews := (Global.canvas as Canvas).previews_sprite
 	var points := _bezier()
 	var final_points := get_coords_to_draw(points, false)
 	var image := Image.create(
@@ -283,8 +283,8 @@ func draw_preview() -> void:
 	var texture := ImageTexture.create_from_image(image)
 	previews.texture = texture
 
-	var canvas := Global.canvas.previews
-	var circle_radius := Vector2.ONE * (5.0 / Global.camera.zoom.x)
+	var canvas := (Global.canvas as Canvas).previews
+	var circle_radius := Vector2.ONE * (5.0 / (Global.camera as CanvasCamera).zoom.x)
 	if _is_hovering_first_position(_last_mouse_position) and _curve.point_count > 1:
 		var circle_center := _curve.get_point_position(0)
 		if Global.mirror_view:  # This fixes previewing in mirror mode
@@ -364,7 +364,7 @@ func _clear() -> void:
 ## Get the [member _curve]'s baked points, and draw lines between them
 ## using [method Geometry2D.bresenham_line].
 func _bezier() -> Array[Vector2i]:
-	var last_pixel := Global.canvas.current_pixel.floor()
+	var last_pixel := (Global.canvas as Canvas).current_pixel.floor()
 	if Global.mirror_view:
 		# Mirror the last point of the curve
 		last_pixel.x = (Global.current_project.size.x - 1) - last_pixel.x
@@ -399,7 +399,7 @@ func _is_hovering_first_position(pos: Vector2) -> bool:
 	if Vector2i(_curve.get_point_position(0).floor()) == Vector2i(pos.floor()):
 		return true
 	if _is_touch_curve_input() and is_instance_valid(Global.canvas):
-		var canvas_transform := Global.canvas.get_global_transform_with_canvas()
+		var canvas_transform := (Global.canvas as Canvas).get_global_transform_with_canvas()
 		var first_screen := canvas_transform * _curve.get_point_position(0)
 		var pos_screen := canvas_transform * (Vector2(pos.floor()) + Vector2(0.5, 0.5))
 		return not CANVAS_INPUT_ADAPTER.long_press_motion_exceeds_slop(first_screen, pos_screen)

@@ -277,7 +277,7 @@ func draw_start(pos: Vector2i) -> void:
 	super(pos)
 	Global.transform_content_confirmed.emit()
 	_undo_data = _get_undo_data()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not project.layers[project.current_layer].can_layer_get_drawn():
 		return
 	if not project.can_pixel_get_drawn(pos):
@@ -400,7 +400,7 @@ func _reset_tool() -> void:
 
 
 func apply_gradient(pos: Vector2) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var angle := rad_to_deg(-pos.angle_to_point(_click_pos))
 	var pivot := _click_pos / Vector2(project.size)
 	var radius := pos - _click_pos
@@ -436,7 +436,7 @@ func apply_gradient(pos: Vector2) -> void:
 
 
 func commit_undo() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var tile_editing_mode := TileSetPanel.tile_editing_mode
 	if TileSetPanel.placing_tiles:
 		tile_editing_mode = TileSetPanel.TileEditingMode.STACK
@@ -471,8 +471,8 @@ func _get_undo_data() -> Dictionary:
 		Global.current_project.serialize_cel_undo_data(_get_selected_draw_cels(), data)
 	else:
 		var cels: Array[BaseCel]
-		for frame in Global.current_project.frames:
-			var cel := frame.cels[Global.current_project.current_layer]
+		for frame in (Global.current_project as Project).frames:
+			var cel := frame.cels[(Global.current_project as Project).current_layer]
 			if not cel is PixelCel:
 				continue
 			cels.append(cel)

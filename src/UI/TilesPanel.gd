@@ -17,6 +17,7 @@ const ROTATION_MATRIX: Array[bool] = [
 static var placing_tiles := false:
 	set(value):
 		placing_tiles = value
+		Tools.placing_tiles = value
 		_call_update_brushes()
 static var tile_editing_mode := TileEditingMode.AUTO
 static var selected_tile_index := 0:
@@ -125,7 +126,7 @@ func _on_cel_switched() -> void:
 		set_tileset(null)
 		_clear_tile_buttons()
 		return
-	var cel := Global.current_project.get_current_cel() as CelTileMap
+	var cel := (Global.current_project as Project).get_current_cel() as CelTileMap
 	set_tileset(cel.tileset)
 	_update_tileset()
 	if cel.place_only_mode:
@@ -380,7 +381,7 @@ func _on_tile_button_popup_menu_index_pressed(index: int) -> void:
 		else:
 			select_copy = [tile_index_menu_popped]
 		var action_started := false
-		var project := Global.current_project
+		var project: Project = Global.current_project
 		var undo_data_tileset := current_tileset.serialize_undo_data()
 		var tilemap_cels: Array[CelTileMap] = []
 		var redo_data_tilemaps := {}

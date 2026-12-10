@@ -496,7 +496,7 @@ func test_p1_13_open_save_quiet_extreme_aspect_wav_and_save_backoff() -> void:
 
 func test_p1_14_aseprite_tilemap_linked_cel_orphan_cleanup_and_export_fixes() -> void:
 	_reset_test_dirs()
-	var prev_canvas := Global.canvas
+	var prev_canvas: Canvas = Global.canvas
 	var prev_tabs := Global.tabs
 	var prev_control := Global.control
 	var prev_palette := Palettes.current_palette
@@ -628,7 +628,7 @@ func test_p1_14_aseprite_tilemap_linked_cel_orphan_cleanup_and_export_fixes() ->
 		"parsed Aseprite project must enter Global.projects"
 	)
 	if Global.projects.size() > projects_before_import:
-		var imported_ase := Global.projects[Global.projects.size() - 1]
+		var imported_ase: Project = Global.projects[Global.projects.size() - 1]
 		check_eq(imported_ase.frames.size(), 2, "imported Aseprite must preserve 2 frames")
 		var imp_cel_0 := imported_ase.frames[0].cels[0]
 		var imp_cel_1 := imported_ase.frames[1].cels[0]
@@ -814,7 +814,7 @@ func test_p1_15a_16_21_library_case_rename_cache_imports_and_spritesheet_guard()
 	# 3) Batch image import intermediate Project release + cancel refresh + Gallery UI helpers.
 	var prev_projects := Global.projects.duplicate()
 	var prev_idx := Global.current_project_index
-	var prev_canvas := Global.canvas
+	var prev_canvas: Canvas = Global.canvas
 	var prev_control := Global.control
 
 	var host := Control.new()

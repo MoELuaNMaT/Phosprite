@@ -18,7 +18,9 @@ func _on_about_to_popup() -> void:
 	Global.transform_content_confirmed.emit()
 	image.resize(Global.current_project.size.x, Global.current_project.size.y)
 	image.fill(Color(0.0, 0.0, 0.0, 0.0))
-	var frame := Global.current_project.frames[Global.current_project.current_frame]
+	var frame := (Global.current_project as Project).frames[
+		(Global.current_project as Project).current_frame
+	]
 	DrawingAlgos.blend_layers(image, frame)
 	if width_spinbox.value == Global.current_project.size.x:
 		_on_width_value_changed(width_spinbox.value)

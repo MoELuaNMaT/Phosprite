@@ -95,7 +95,7 @@ func duplicate_cel() -> BaseCel:
 func update_texture(_undo := false) -> void:
 	texture_changed.emit()
 	if link_set != null:
-		var frame := Global.current_project.current_frame
+		var frame := (Global.current_project as Project).current_frame
 		# This check is needed in case the user has selected multiple cels that are also linked
 		if self in Global.current_project.frames[frame].cels:
 			for cel in link_set["cels"]:

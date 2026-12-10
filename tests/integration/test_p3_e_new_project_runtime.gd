@@ -200,7 +200,7 @@ func test_new_project_is_saved_before_editor_and_blank_canvas_is_transparent() -
 		"legacy runtime must retain only one logical tab even though managed UI hides the TabBar",
 	)
 
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	check_eq(project.size, Vector2i(85, 64), "new Project must keep the selected preset size")
 	check_eq(project.palettes.size(), 3, "new Project must contain the three starter palettes")
 	check_true(project.palettes.has("Endesga 32"), "new Project must contain Endesga 32")
@@ -267,7 +267,7 @@ func test_failed_first_save_rolls_back_project_tab_and_stays_in_gallery() -> voi
 	_configure_managed(BLOCKER_PATH)
 	var count_before := Global.projects.size()
 	var tabs_before := Global.tabs.tab_count
-	var current_before := Global.current_project
+	var current_before: Project = Global.current_project
 
 	check_true(
 		not _main.app_shell_controller.create_new_project(Vector2i(64, 64)),
@@ -320,7 +320,7 @@ func _configure_managed(directory: String) -> void:
 func _cleanup_added_projects() -> void:
 	Global.tabs.set_block_signals(true)
 	for index in range(Global.projects.size() - 1, -1, -1):
-		var project := Global.projects[index]
+		var project: Project = Global.projects[index]
 		if not (
 			project.save_path.begins_with(TEST_ROOT) or project.save_path.begins_with(BLOCKER_PATH)
 		):

@@ -274,7 +274,7 @@ static func _toggled_frame_cels(
 
 
 func _toggle_swipe_frame_selection(frame_button: Control) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not is_instance_valid(project) or not is_instance_valid(frame_button):
 		return
 	var frame := int(frame_button.get("frame"))
@@ -300,7 +300,7 @@ func _toggle_swipe_frame_selection(frame_button: Control) -> void:
 
 
 func _clear_swipe_frame_mode() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if is_instance_valid(project) and project.has_meta(FRAME_SWIPE_MULTI_META):
 		project.remove_meta(FRAME_SWIPE_MULTI_META)
 
@@ -342,7 +342,7 @@ func _begin_reorder(touch_index: int, screen_position: Vector2) -> bool:
 
 
 func _prepare_source_selection_for_reorder(kind: int, source: Control) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	Global.transform_content_confirmed.emit()
 	if kind == TouchTargetKind.CEL:
 		var frame := int(source.get("frame"))
@@ -749,7 +749,7 @@ func _apply_touch_selection(kind: int, target: Control) -> void:
 
 
 func _select_cel_for_touch(cel_button: Control) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var frame := int(cel_button.get("frame"))
 	var layer := int(cel_button.get("layer"))
 	_clear_swipe_frame_mode()
@@ -759,7 +759,7 @@ func _select_cel_for_touch(cel_button: Control) -> void:
 
 
 func _select_frame_for_touch(frame_button: Control) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var frame := int(frame_button.get("frame"))
 	_clear_swipe_frame_mode()
 	project.selected_cels.clear()
@@ -773,7 +773,7 @@ func _show_existing_context_menu(kind: int, target: Control, screen_position: Ve
 		return
 	# A held, unselected item becomes the action target. Holding any already
 	# selected item preserves the group, allowing multi-item context actions.
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var has_target := false
 	if kind == TouchTargetKind.CEL:
 		has_target = [int(target.get("frame")), int(target.get("layer"))] in project.selected_cels
@@ -790,7 +790,7 @@ func _show_existing_context_menu(kind: int, target: Control, screen_position: Ve
 
 
 func _prepare_frame_popup(popup: PopupMenu, frame: int) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var single_frame := project.frames.size() == 1
 	popup.set_item_disabled(FRAME_MENU_REMOVE, single_frame)
 	popup.set_item_disabled(FRAME_MENU_MOVE_LEFT, single_frame or frame <= 0)

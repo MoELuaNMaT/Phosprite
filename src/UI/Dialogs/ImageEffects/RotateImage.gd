@@ -40,7 +40,7 @@ func _about_to_popup() -> void:
 
 
 func _calculate_pivot() -> void:
-	var project_size := Global.current_project.size
+	var project_size := (Global.current_project as Project).size
 	pivot = project_size / 2.0
 
 	# Pivot correction in case of even size
@@ -55,7 +55,7 @@ func _calculate_pivot() -> void:
 			pivot.y -= 0.5
 
 	if Global.current_project.has_selection and selection_checkbox.button_pressed:
-		var selection_rectangle := Global.current_project.selection_map.get_used_rect()
+		var selection_rectangle := (Global.current_project as Project).selection_map.get_used_rect()
 		pivot = (
 			selection_rectangle.position
 			+ ((selection_rectangle.end - selection_rectangle.position) / 2)
@@ -75,7 +75,7 @@ func _calculate_pivot() -> void:
 	_on_Pivot_value_changed(pivot)
 
 
-func commit_action(cel: Image, project := Global.current_project) -> void:
+func commit_action(cel: Image, project: Project = Global.current_project) -> void:
 	var angle := deg_to_rad(animate_panel.get_animated_value(commit_idx, Animate.ANGLE))
 	var init_angle := deg_to_rad(animate_panel.get_animated_value(commit_idx, Animate.INIT_ANGLE))
 	var rotation_algorithm := type_option_button.get_selected_id()

@@ -9,7 +9,7 @@ func _ready() -> void:
 func _draw() -> void:
 	if not _has_tile_property_painter_tool():
 		return
-	var current_cel := Global.current_project.get_current_cel()
+	var current_cel := (Global.current_project as Project).get_current_cel()
 	if not current_cel is CelTileMap:
 		return
 	var tilemap_cel := current_cel as CelTileMap

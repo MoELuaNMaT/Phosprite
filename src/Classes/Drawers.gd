@@ -80,7 +80,7 @@ func reset() -> void:
 
 
 func set_pixel(image: Image, position: Vector2i, color: Color, ignore_mirroring := false) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not Tools.check_alpha_lock(image, position):
 		drawers[0].set_pixel(image, position, color, color_op)
 	if ignore_mirroring:

@@ -30,7 +30,7 @@ class FakeAdapterCanvas:
 	func handle_adapter_tool_event(_viewport_position: Vector2, event: InputEvent) -> void:
 		dispatched_events.append(event)
 
-	func update_selected_cels_textures(_project := Global.current_project) -> void:
+	func update_selected_cels_textures(_project: Project = Global.current_project) -> void:
 		textures_refreshed += 1
 
 	func _notification(what: int) -> void:
@@ -141,9 +141,9 @@ func _make_drag_event(index: int, pos: Vector2, relative := Vector2.ZERO) -> Inp
 
 
 func test_p0_06_touches_cancelled_discards_pending_touch_and_rolls_back_active_stroke() -> void:
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var prev_viewport := Global.main_viewport
-	var prev_canvas := Global.canvas
+	var prev_canvas: Canvas = Global.canvas
 	var prev_active_button := Tools.active_button
 	var prev_has_left_slot := Tools._slots.has(MOUSE_BUTTON_LEFT)
 	var prev_left_slot: Variant = Tools._slots.get(MOUSE_BUTTON_LEFT)
@@ -338,10 +338,10 @@ func test_p0_06_native_bridge_and_ui_controllers_handle_touches_cancelled() -> v
 
 
 func test_p0_07_non_paste_selection_transform_shows_confirm_and_cancel_buttons() -> void:
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var prev_control := Global.control
 	var prev_viewport := Global.main_viewport
-	var prev_canvas := Global.canvas
+	var prev_canvas: Canvas = Global.canvas
 	var prev_display_fx := Global.display_layer_effects
 	var prev_has_left_slot := Tools._slots.has(MOUSE_BUTTON_LEFT)
 	var prev_left_slot: Variant = Tools._slots.get(MOUSE_BUTTON_LEFT)
@@ -457,7 +457,7 @@ func test_p0_07_non_paste_selection_transform_shows_confirm_and_cancel_buttons()
 
 
 func test_p0_08_indexed_color_sampling_current_layer_and_bounds() -> void:
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var prev_palette := Palettes.current_palette
 
 	var palette := Palette.new("p0_indexed_palette", 4, 2)
@@ -605,9 +605,9 @@ func test_p0_09_flood_fill_in_offset_selection_fills_u_shape_accurately() -> voi
 
 
 func test_p0_10_display_effects_on_indexed_layer_avoids_recursive_queue_redraw() -> void:
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	var prev_palette := Palettes.current_palette
-	var prev_canvas := Global.canvas
+	var prev_canvas: Canvas = Global.canvas
 
 	var palette := Palette.new("p0_fx_palette", 4, 1)
 	var swatch := Color.html("#ffaa00")

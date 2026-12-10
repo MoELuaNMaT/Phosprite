@@ -18,7 +18,7 @@ enum Types { EXPAND, SHRINK, BORDER, CENTER }
 @onready var brush_option_button: OptionButton = $Options/ExpandShrinkBorder/BrushOptionButton
 @onready var with_content_node := $Options/HBoxContainer/WithContent
 @onready var relative_checkbox := $Options/CenterContent/RelativeCheckbox
-@onready var selection_node := Global.canvas.selection
+@onready var selection_node := (Global.canvas as Canvas).selection
 
 
 func _on_about_to_popup() -> void:
@@ -36,7 +36,7 @@ func _on_visibility_changed() -> void:
 
 
 func _on_confirmed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if !project.has_selection:
 		return
 	var width: int = width_slider.value

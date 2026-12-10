@@ -2,7 +2,7 @@ extends "res://tests/test_base.gd"
 
 
 func test_layer_scoped_auto_outline_isolation_cloning_and_legacy_migration() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var top := Global.top_menu_container
 	check_true(is_instance_valid(project), "editor must have an active project")
 	if not is_instance_valid(project) or project.frames.is_empty():
@@ -91,7 +91,7 @@ func test_layer_scoped_auto_outline_isolation_cloning_and_legacy_migration() -> 
 
 
 func test_effects_large_checkbox_live_preview_confirm_cancel_and_wheel_dimming() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var top := Global.top_menu_container
 	var timeline := Global.animation_timeline
 	check_true(is_instance_valid(project), "active project exists")

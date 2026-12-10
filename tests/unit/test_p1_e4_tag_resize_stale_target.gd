@@ -5,7 +5,9 @@ const TAG_UI_SOURCE := "res://src/UI/Timeline/AnimationTagUI.gd"
 
 func test_stale_tag_reference_cannot_index_an_unrelated_tag() -> void:
 	var src := FileAccess.get_file_as_string(TAG_UI_SOURCE)
-	var lookup_pos := src.find("var tag_id := Global.current_project.animation_tags.find(tag)")
+	var lookup_pos := src.find(
+		"var tag_id := (Global.current_project as Project).animation_tags.find(tag)"
+	)
 	var guard_pos := src.find("if tag_id < 0 or tag_id >= new_animation_tags.size():", lookup_pos)
 	var from_write_pos := src.find("new_animation_tags[tag_id].from = value", guard_pos)
 	var to_write_pos := src.find("new_animation_tags[tag_id].to = value", guard_pos)

@@ -58,7 +58,11 @@ func _unregister_crop_overlay() -> void:
 func draw_start(pos: Vector2i) -> void:
 	super.draw_start(pos)
 	_drag_changed = false
-	var zoom_x := Global.camera.zoom.x if is_instance_valid(Global.camera) else 1.0
+	var zoom_x := (
+		(Global.camera as CanvasCamera).zoom.x
+		if is_instance_valid(Global.camera as CanvasCamera)
+		else 1.0
+	)
 	_active_handle = CropRect.hit_test_rect_handle(
 		_crop.rect, Vector2(pos), zoom_x, _crop.has_pending_crop
 	)

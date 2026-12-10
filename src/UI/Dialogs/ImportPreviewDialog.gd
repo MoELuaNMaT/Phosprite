@@ -365,7 +365,7 @@ func _on_ImportOption_item_selected(id: ImageImportOptions) -> void:
 		# Fill the at layer option button:
 		var at_layer_option_button: OptionButton = at_layer_option.get_node("AtLayerOption")
 		at_layer_option_button.clear()
-		var layers := Global.current_project.layers.duplicate()
+		var layers := (Global.current_project as Project).layers.duplicate()
 		layers.reverse()
 		var i := 0
 		for l in layers:
@@ -383,7 +383,7 @@ func _on_ImportOption_item_selected(id: ImageImportOptions) -> void:
 		# Fill the at layer option button:
 		var at_layer_option_button: OptionButton = at_layer_option.get_node("AtLayerOption")
 		at_layer_option_button.clear()
-		var layers := Global.current_project.layers.duplicate()
+		var layers := (Global.current_project as Project).layers.duplicate()
 		layers.reverse()
 		var i := 0
 		for l: BaseLayer in layers:

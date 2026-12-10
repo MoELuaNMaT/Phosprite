@@ -261,7 +261,7 @@ func initialize_recording() -> void:
 			child.visible = false
 
 
-func finalize_recording(project := Global.current_project) -> void:
+func finalize_recording(project: Project = Global.current_project) -> void:
 	if recorded_projects.has(project) and Export.is_ffmpeg_installed() and should_export_gif:
 		export_gif(project)
 		recorded_projects.erase(project)

@@ -1392,13 +1392,11 @@ func _finish_two_finger_tap_release(
 	var should_undo := _two_finger_tap_valid and _two_finger_undo_redo_enabled
 	_clear_two_finger_tap_candidate()
 	if should_undo and Global.current_project != null:
+		var current_project: Project = Global.current_project
 		var had_undo := (
-			is_instance_valid(Global.current_project.undo_redo)
-			and Global.current_project.undo_redo.has_undo()
+			is_instance_valid(current_project.undo_redo) and current_project.undo_redo.has_undo()
 		)
-		var action_name := (
-			Global.current_project.undo_redo.get_current_action_name() if had_undo else ""
-		)
+		var action_name := current_project.undo_redo.get_current_action_name() if had_undo else ""
 		Global.current_project.commit_undo()
 		if had_undo:
 			var hud_text: String = (
@@ -1503,16 +1501,16 @@ func _finish_three_finger_tap_release(
 	var should_redo := _three_finger_tap_valid and _two_finger_undo_redo_enabled
 	_clear_three_finger_tap_candidate()
 	if should_redo and Global.current_project != null:
+		var current_project: Project = Global.current_project
 		var had_redo := (
-			is_instance_valid(Global.current_project.undo_redo)
-			and Global.current_project.undo_redo.has_redo()
+			is_instance_valid(current_project.undo_redo) and current_project.undo_redo.has_redo()
 		)
 		var action_name := ""
 		if had_redo:
-			var next_idx := Global.current_project.undo_redo.get_current_action() + 1
-			if next_idx >= 0 and next_idx < Global.current_project.undo_redo.get_action_count():
-				action_name = Global.current_project.undo_redo.get_action_name(next_idx)
-		Global.current_project.commit_redo()
+			var next_idx := current_project.undo_redo.get_current_action() + 1
+			if next_idx >= 0 and next_idx < current_project.undo_redo.get_action_count():
+				action_name = current_project.undo_redo.get_action_name(next_idx)
+		current_project.commit_redo()
 		if had_redo:
 			var hud_text: String = (
 				str(TranslationServer.translate("已重做"))
@@ -1853,7 +1851,7 @@ func _clear_pointer_identity_pending() -> void:
 
 
 func _cancel_active_tool(canvas: Node2D = null) -> void:
-	var target_canvas := canvas if is_instance_valid(canvas) else Global.canvas
+	var target_canvas := canvas if is_instance_valid(canvas) else (Global.canvas as Canvas)
 	if is_instance_valid(target_canvas) and is_instance_valid(target_canvas.selection):
 		var handles = target_canvas.selection.transformation_handles
 		if is_instance_valid(handles) and is_instance_valid(handles.active_handle):

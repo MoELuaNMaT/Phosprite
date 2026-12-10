@@ -18,7 +18,7 @@ func test_real_bottom_timeline_restores_distinct_mode_heights_without_manual_sto
 		as WorkspaceInteractionController
 	)
 	var timeline := Global.animation_timeline as AnimationTimeline
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	check_true(manager != null, "real editor must expose WorkspaceManager")
 	check_true(dock_host != null, "real editor must expose WorkspaceDockHost")
 	check_true(interaction != null, "real editor must expose WorkspaceInteractionController")
@@ -174,7 +174,7 @@ func test_real_bottom_timeline_restores_distinct_mode_heights_without_manual_sto
 func test_real_project_switch_updates_mode_and_single_frame_binding() -> void:
 	check_true(tree != null, "integration suite should receive the SceneTree")
 	var timeline := Global.animation_timeline as AnimationTimeline
-	var project_a := Global.current_project
+	var project_a: Project = Global.current_project
 	check_true(timeline != null, "real editor must expose AnimationTimeline")
 	check_true(project_a != null, "real editor must expose project A")
 	if timeline == null or project_a == null:

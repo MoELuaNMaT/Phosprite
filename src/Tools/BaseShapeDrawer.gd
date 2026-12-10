@@ -243,7 +243,7 @@ func _current_touch_screen_position() -> Vector2:
 func draw_preview() -> void:
 	if not _drawing:
 		return
-	var canvas := Global.canvas.previews_sprite
+	var canvas := (Global.canvas as Canvas).previews_sprite
 	var rect := _get_result_rect(_start, _dest)
 	var points := _get_points(Vector2i.ZERO, rect.size)
 	var final_points := get_coords_to_draw(points, false)
@@ -325,7 +325,7 @@ func _set_cursor_text(rect: Rect2i) -> void:
 func _show_perfect_hud(text: String, duration := 1.2) -> void:
 	if not is_instance_valid(Global.canvas) or not Global.canvas.is_inside_tree():
 		return
-	var viewport := Global.canvas.get_viewport()
+	var viewport := (Global.canvas as Canvas).get_viewport()
 	if not is_instance_valid(viewport):
 		return
 	if not is_instance_valid(_perfect_hud_layer):

@@ -237,7 +237,11 @@ func _draw() -> void:
 
 
 func _draw_crop_handles_and_dimensions() -> void:
-	var zoom_vec := Global.camera.zoom if is_instance_valid(Global.camera) else Vector2.ONE
+	var zoom_vec := (
+		(Global.camera as CanvasCamera).zoom
+		if is_instance_valid(Global.camera as CanvasCamera)
+		else Vector2.ONE
+	)
 	var inv_zoom := Vector2(
 		1.0 / maxf(absf(zoom_vec.x), 0.001), 1.0 / maxf(absf(zoom_vec.y), 0.001)
 	)
@@ -412,7 +416,7 @@ func _position_confirm_bar() -> void:
 		or not is_instance_valid(Global.control)
 	):
 		return
-	var canvas_to_viewport := Global.canvas.get_global_transform_with_canvas()
+	var canvas_to_viewport := (Global.canvas as Canvas).get_global_transform_with_canvas()
 	var viewport_to_screen := Global.main_viewport.get_global_transform_with_canvas()
 	var screen_to_root := Global.control.get_global_transform_with_canvas().affine_inverse()
 	var viewport_to_root := screen_to_root * viewport_to_screen

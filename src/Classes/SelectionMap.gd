@@ -20,7 +20,7 @@ func _init() -> void:
 
 
 func is_pixel_selected(
-	pixel: Vector2i, calculate_offset := true, project := Global.current_project
+	pixel: Vector2i, calculate_offset := true, project: Project = Global.current_project
 ) -> bool:
 	if calculate_offset:
 		var selection_position := get_selection_rect(project).position
@@ -37,7 +37,7 @@ func is_pixel_selected(
 func get_nearest_position(pixel: Vector2i) -> Vector2i:
 	if SelectionNode.flag_tilemode:
 		# functions more or less the same way as the tilemode
-		var size := Global.current_project.size
+		var size := (Global.current_project as Project).size
 		var selection_rect := get_used_rect()
 		var start_x := selection_rect.position.x - selection_rect.size.x
 		var end_x := selection_rect.position.x + 2 * selection_rect.size.x

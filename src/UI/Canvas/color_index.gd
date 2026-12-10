@@ -20,7 +20,7 @@ func _draw() -> void:
 	# when we zoom out there is a visual issue that inverts the text
 	# (kind of how you look through a magnifying glass)
 	# so we should restrict the rendering distance of this preview.
-	var zoom_percentage := 100.0 * Global.camera.zoom.x
+	var zoom_percentage := 100.0 * (Global.camera as CanvasCamera).zoom.x
 	if zoom_percentage < Global.pixel_grid_show_at_zoom:
 		return
 	var project = ExtensionsApi.project.current_project

@@ -304,7 +304,7 @@ func _acquire_project(path: String) -> Dictionary:
 		if _normalized_path(project.save_path) == normalized:
 			return {"project": project, "temporary": false}
 
-	var project := OpenSave.open_pxo_file(path, false, false, true)
+	var project: Project = OpenSave.open_pxo_file(path, false, false, true)
 	if project == null:
 		return {"project": null, "temporary": false}
 	return {"project": project, "temporary": true}

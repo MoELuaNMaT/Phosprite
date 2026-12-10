@@ -115,7 +115,7 @@ func cancel_tool() -> void:
 
 
 func draw_preview() -> void:
-	var previews := Global.canvas.previews_sprite
+	var previews := (Global.canvas as Canvas).previews_sprite
 	if _ongoing_selection and !_move:
 		var preview_draw_points := _draw_points.duplicate() as Array[Vector2i]
 		preview_draw_points.append_array(
@@ -131,9 +131,9 @@ func draw_preview() -> void:
 			if Rect2i(Vector2i.ZERO, image.get_size()).has_point(draw_point):
 				image.set_pixelv(draw_point, Color.WHITE)
 
-		var circle_radius := Vector2.ONE * (10.0 / Global.camera.zoom.x)
+		var circle_radius := Vector2.ONE * (10.0 / (Global.camera as CanvasCamera).zoom.x)
 		if _last_position == _draw_points[0] and _draw_points.size() > 1:
-			var canvas := Global.canvas.previews
+			var canvas := (Global.canvas as Canvas).previews
 			draw_empty_circle(
 				canvas, Vector2(_draw_points[0]) + Vector2.ONE * 0.5, circle_radius, Color.BLACK
 			)
@@ -153,7 +153,7 @@ func apply_selection(pos: Vector2i) -> void:
 	super.apply_selection(pos)
 	if !_ready_to_apply:
 		return
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var cleared := false
 	var previous_selection_map := SelectionMap.new()  # Used for intersect
 	previous_selection_map.copy_from(project.selection_map)
@@ -194,7 +194,7 @@ func _clear() -> void:
 func _is_ios_touch_close_to_first_point() -> bool:
 	if _draw_points.size() <= 1 or not _is_adapter_touch_polygon_input():
 		return false
-	var canvas_transform := Global.canvas.get_global_transform_with_canvas()
+	var canvas_transform := (Global.canvas as Canvas).get_global_transform_with_canvas()
 	var first_point_screen := canvas_transform * (Vector2(_draw_points[0]) + Vector2.ONE * 0.5)
 	return not CANVAS_INPUT_ADAPTER.long_press_motion_exceeds_slop(
 		first_point_screen, _current_touch_screen_position()

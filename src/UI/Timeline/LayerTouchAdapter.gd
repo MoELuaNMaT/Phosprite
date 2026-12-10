@@ -230,7 +230,7 @@ func _handle_ios_layer_touch(event: InputEventScreenTouch) -> bool:
 
 	_select_layer_for_touch()
 	# A tap always exits swipe multi-selection and focuses just this layer.
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if is_instance_valid(project) and project.has_meta(LAYER_SWIPE_MULTI_META):
 		project.remove_meta(LAYER_SWIPE_MULTI_META)
 	get_viewport().set_input_as_handled()
@@ -585,7 +585,7 @@ func _stop_swipe_feedback() -> void:
 
 
 func _toggle_swipe_layer_selection() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not is_instance_valid(project):
 		return
 	Global.transform_content_confirmed.emit()

@@ -61,7 +61,7 @@ func _on_tab_close_pressed(tab: int) -> void:
 
 
 func _on_active_tab_rearranged(idx_to: int) -> void:
-	var temp := Global.projects[Global.current_project_index]
+	var temp: Project = Global.projects[Global.current_project_index]
 	Global.projects.erase(temp)
 	Global.projects.insert(idx_to, temp)
 

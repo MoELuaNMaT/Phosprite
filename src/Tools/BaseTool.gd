@@ -1053,7 +1053,7 @@ func draw_move(pos: Vector2i) -> void:
 func draw_end(_pos: Vector2i) -> void:
 	is_moving = false
 	_draw_cache = []
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.can_undo = true
 
 
@@ -1084,7 +1084,7 @@ func manage_undo_redo_palettes() -> void:
 				if not palette_in_focus.colors.has(i):
 					index = i
 					break
-			var undo_redo := Global.current_project.undo_redo
+			var undo_redo := (Global.current_project as Project).undo_redo
 			undo_redo.add_do_method(palette_in_focus.add_color.bind(tool_slot.color, 0))
 			undo_redo.add_undo_method(palette_in_focus.remove_color.bind(index))
 			undo_redo.add_do_method(func(): Global.palette_panel_updated.emit())
@@ -1101,7 +1101,7 @@ func get_cell_position(pos: Vector2i) -> Vector2i:
 	var tile_pos := Vector2i.ZERO
 	if Global.current_project.get_current_cel() is not CelTileMap:
 		return tile_pos
-	var cel := Global.current_project.get_current_cel() as CelTileMap
+	var cel := (Global.current_project as Project).get_current_cel() as CelTileMap
 	tile_pos = cel.get_cell_position(pos)
 	return tile_pos
 
@@ -1155,7 +1155,7 @@ func draw_preview() -> void:
 
 
 func snap_position(pos: Vector2) -> Vector2:
-	var snapping_distance := Global.snapping_distance / Global.camera.zoom.x
+	var snapping_distance := Global.snapping_distance / (Global.camera as CanvasCamera).zoom.x
 	if Global.snap_to_rectangular_grid_boundary:
 		pos = Tools.snap_to_rectangular_grid_boundary(
 			pos, Global.grids[0].grid_size, Global.grids[0].grid_offset, snapping_distance
@@ -1203,7 +1203,7 @@ func snap_position(pos: Vector2) -> Vector2:
 ## An optional [param callable] can be passed, which gets called for each type of symmetry.
 func mirror_array(array: Array[Vector2i], callable := func(_array): pass) -> Array[Vector2i]:
 	var new_array: Array[Vector2i] = []
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if Tools.horizontal_mirror and Tools.vertical_mirror:
 		var hv_array: Array[Vector2i] = []
 		for point in array:
@@ -1389,7 +1389,7 @@ func _get_draw_image() -> ImageExtended:
 
 func _get_selected_draw_cels(include_all_layers := true) -> Array[BaseCel]:
 	var cels: Array[BaseCel]
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	for cel_index in project.selected_cels:
 		if not include_all_layers:
 			var layer := project.layers[cel_index[1]]
@@ -1412,7 +1412,7 @@ func _get_selected_draw_images() -> Array[ImageExtended]:
 				image.copy_from_custom(temp_image)
 				images.append(image)
 		return images
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	for cel_index in project.selected_cels:
 		var cel: BaseCel = project.frames[cel_index[0]].cels[cel_index[1]]
 		if not cel is PixelCel:

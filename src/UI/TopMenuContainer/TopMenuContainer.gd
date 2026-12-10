@@ -846,7 +846,7 @@ func _sync_compact_view_menu(compact: PopupMenu) -> void:
 
 
 func _on_project_about_to_switch() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.selection_changed.is_connected(_on_project_selection_changed):
 		project.selection_changed.disconnect(_on_project_selection_changed)
 	if project.auto_outline_changed.is_connected(_sync_effects_auto_outline_item):
@@ -854,7 +854,7 @@ func _on_project_about_to_switch() -> void:
 
 
 func _on_project_switched() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not project.selection_changed.is_connected(_on_project_selection_changed):
 		project.selection_changed.connect(_on_project_selection_changed)
 	if not project.auto_outline_changed.is_connected(_sync_effects_auto_outline_item):
@@ -868,7 +868,7 @@ func _on_project_switched() -> void:
 
 
 func _on_project_selection_changed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var has_selection := project.has_selection
 	var can_reselect := has_selection or project.prev_selection_map.is_invisible()
 	select_menu.set_item_disabled(Global.SelectMenu.CLEAR, not has_selection)
@@ -1147,7 +1147,7 @@ func _setup_layouts_submenu(item: String) -> void:
 
 func populate_layouts_submenu() -> void:
 	layouts_submenu.clear()  # Does not do anything if it's called for the first time
-	for layout in Global.layouts:
+	for layout: DockableLayout in Global.layouts:
 		var layout_name := layout.resource_path.get_basename().get_file()
 		layouts_submenu.add_radio_check_item(layout_name)
 	layouts_submenu.add_separator()
@@ -1548,7 +1548,7 @@ func _selection_modify_submenu_id_pressed(id: int) -> void:
 
 
 func _color_mode_submenu_id_pressed(id: ColorModes) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var old_color_mode := project.color_mode
 	var redo_data := {}
 	var undo_data := {}
@@ -1651,7 +1651,7 @@ func set_layout(id: int) -> void:
 	if id >= Global.layouts.size():
 		id = 0
 	selected_layout = id
-	var layout := Global.layouts[id]
+	var layout: DockableLayout = Global.layouts[id]
 	main_ui.layout = layout
 	var layout_name := layout.resource_path.get_basename().get_file()
 	layouts_submenu.set_item_text(layouts_submenu.item_count - 2, tr("Delete %s") % layout_name)
@@ -1699,7 +1699,9 @@ func _on_add_layout_confirmation_confirmed() -> void:
 func _on_delete_layout_confirmation_confirmed() -> void:
 	if Global.layouts.size() <= 1:  # Don't delete any layout if we only have one left.
 		return
-	var layout_name := Global.layouts[selected_layout].resource_path.get_basename().get_file()
+	var layout_name := (
+		(Global.layouts[selected_layout] as DockableLayout).resource_path.get_basename().get_file()
+	)
 	delete_layout_file(layout_name + ".tres")
 	Global.layouts.remove_at(selected_layout)
 	populate_layouts_submenu()
@@ -1832,7 +1834,7 @@ func _sync_effects_auto_outline_item() -> void:
 		return
 	var idx := effects_menu.get_item_index(EFFECTS_AUTO_OUTLINE_ID)
 	var settings_idx := effects_menu.get_item_index(EFFECTS_AUTO_OUTLINE_SETTINGS_ID)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var active_layer := project.get_active_pixel_layer() if is_instance_valid(project) else null
 	var has_pixel_layer := is_instance_valid(active_layer)
 	if idx >= 0:
@@ -1845,7 +1847,7 @@ func _sync_effects_auto_outline_item() -> void:
 
 
 func toggle_active_layer_auto_outline() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var layer := project.get_active_pixel_layer() if is_instance_valid(project) else null
 	if not is_instance_valid(project) or not is_instance_valid(layer):
 		_sync_effects_auto_outline_item()

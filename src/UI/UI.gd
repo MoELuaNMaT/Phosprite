@@ -232,7 +232,7 @@ func _apply_context_panel_visibility() -> void:
 func _sync_reference_panel_visibility() -> void:
 	if not is_workspace_live():
 		return
-	var has_references := (
+	var has_references: bool = (
 		Global.current_project != null and not Global.current_project.reference_images.is_empty()
 	)
 	workspace_layout_store.begin_transient_update()
@@ -241,7 +241,7 @@ func _sync_reference_panel_visibility() -> void:
 
 
 func _on_cel_switched() -> void:
-	var cel := Global.current_project.get_current_cel()
+	var cel := (Global.current_project as Project).get_current_cel()
 	if is_workspace_live():
 		workspace_layout_store.begin_transient_update()
 		workspace_migration.set_context_panel_visible(

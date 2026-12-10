@@ -179,7 +179,7 @@ func hide_dynamics() -> void:
 
 
 func _on_mirror_options_id_pressed(id: int) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if id == 0:
 		project.x_symmetry_point = project.size.x - 1
 		project.y_symmetry_point = project.size.y - 1

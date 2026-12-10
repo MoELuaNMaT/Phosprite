@@ -11,7 +11,7 @@ var font := Themes.get_font()
 var has_focus := true
 var mouse_pos := Vector2.ZERO
 var type := Types.HORIZONTAL
-var project := Global.current_project
+var project: Project = Global.current_project
 var text_server := TextServerManager.get_primary_interface()
 
 
@@ -93,7 +93,11 @@ static func compute_handle_position(
 func get_drag_handle_position() -> Vector2:
 	if points.size() < 2 or not is_instance_valid(project):
 		return Vector2.ZERO
-	var zoom_x := Global.camera.zoom.x if is_instance_valid(Global.camera) else 1.0
+	var zoom_x := (
+		(Global.camera as CanvasCamera).zoom.x
+		if is_instance_valid(Global.camera as CanvasCamera)
+		else 1.0
+	)
 	return compute_handle_position(type, points[0], points[1], project.size, zoom_x)
 
 
@@ -299,7 +303,11 @@ func force_input(event: InputEvent) -> void:
 
 func _draw_drag_handle() -> void:
 	var handle_pos := get_drag_handle_position()
-	var zoom_vec := Global.camera.zoom if is_instance_valid(Global.camera) else Vector2.ONE
+	var zoom_vec := (
+		(Global.camera as CanvasCamera).zoom
+		if is_instance_valid(Global.camera as CanvasCamera)
+		else Vector2.ONE
+	)
 	var inv_zoom := 1.0 / maxf(absf(zoom_vec.x), 0.001)
 	var base_r := HANDLE_VISUAL_RADIUS_PX * inv_zoom * (1.25 if has_focus else 1.0)
 	draw_circle(handle_pos, base_r + 2.0 * inv_zoom, Color(0.08, 0.09, 0.12, 0.92))

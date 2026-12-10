@@ -222,7 +222,7 @@ func draw_start(pos: Vector2i) -> void:
 	if not Global.current_project.can_pixel_get_drawn(pos):
 		return
 	if _fill_merged_area and _fill_area == FillArea.AREA:
-		var project := Global.current_project
+		var project: Project = Global.current_project
 		for frame_layer: Array in project.selected_cels:
 			if project.frames[frame_layer[0]].cels[frame_layer[1]] is PixelCel:
 				var frame := project.frames[frame_layer[0]]
@@ -334,7 +334,7 @@ func fill(pos: Vector2i) -> void:
 
 
 func fill_in_color(pos: Vector2i) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if Tools.is_placing_tiles():
 		for cel in _get_selected_draw_cels():
 			if cel is not CelTileMap:
@@ -401,7 +401,7 @@ func fill_in_color(pos: Vector2i) -> void:
 
 
 func fill_in_area(pos: Vector2i) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	_flood_fill(pos)
 	# Handle mirroring
 	for mirror_pos in Tools.get_mirrored_positions(pos, project):
@@ -410,7 +410,7 @@ func fill_in_area(pos: Vector2i) -> void:
 
 
 func fill_in_selection() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var images := _get_selected_draw_images()
 	if _fill_with == FillWith.COLOR or _pattern == null:
 		if project.has_selection:
@@ -467,7 +467,7 @@ func fill_in_selection() -> void:
 func _flood_fill(pos: Vector2i) -> void:
 	# implements the floodfill routine by Shawn Hargreaves
 	# from https://www1.udel.edu/CIS/software/dist/allegro-4.2.1/src/flood.c
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.has_selection:
 		project.selection_map.lock_selection_rect(project, true)
 	if Tools.is_placing_tiles():
@@ -561,7 +561,7 @@ func _set_pixel_pattern(image: ImageExtended, x: int, y: int, pattern_size: Vect
 
 
 func commit_undo() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var tile_editing_mode := TileSetPanel.tile_editing_mode
 	if TileSetPanel.placing_tiles:
 		tile_editing_mode = TileSetPanel.TileEditingMode.STACK
@@ -596,8 +596,8 @@ func _get_undo_data() -> Dictionary:
 		Global.current_project.serialize_cel_undo_data(_get_selected_draw_cels(), data)
 	else:
 		var cels: Array[BaseCel]
-		for frame in Global.current_project.frames:
-			var cel := frame.cels[Global.current_project.current_layer]
+		for frame in (Global.current_project as Project).frames:
+			var cel := frame.cels[(Global.current_project as Project).current_layer]
 			if not cel is PixelCel:
 				continue
 			cels.append(cel)

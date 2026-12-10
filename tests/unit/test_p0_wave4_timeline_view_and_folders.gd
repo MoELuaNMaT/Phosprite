@@ -194,7 +194,7 @@ func test_single_frame_group_bracket_and_collapsed_folder_cards() -> void:
 
 	var strip := STRIP_SCENE.instantiate() as SingleFrameLayerStrip
 	tree.root.add_child(strip)
-	var prev_project := Global.current_project
+	var prev_project: Project = Global.current_project
 	Global.current_project = project
 	strip.set_project(project)
 	await tree.process_frame

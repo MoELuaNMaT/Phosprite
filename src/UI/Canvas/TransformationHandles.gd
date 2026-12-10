@@ -123,7 +123,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if not Tools.selection_tool_has_selection():
 		return
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not project.layers[project.current_layer].can_layer_get_drawn():
 		return
 	if event is InputEventKey:
@@ -161,7 +161,7 @@ func _input(event: InputEvent) -> void:
 func _draw() -> void:
 	if not is_instance_valid(transformed_selection_map):
 		return
-	var zoom_value := Vector2.ONE / Global.camera.zoom * 10
+	var zoom_value := Vector2.ONE / (Global.camera as CanvasCamera).zoom * 10
 	var position_tmp := position
 	var position_top_left := position + get_transform_top_left()
 	var scale_tmp := scale
@@ -252,7 +252,9 @@ func _move_with_arrow_keys(event: InputEvent) -> void:
 		if Input.is_key_pressed(KEY_CTRL):
 			step = Global.grids[0].grid_size
 		var input := Input.get_vector(&"ui_left", &"ui_right", &"ui_up", &"ui_down")
-		var final_input := input.rotated(snappedf(Global.camera.camera_angle, PI / 2))
+		var final_input := input.rotated(
+			snappedf((Global.camera as CanvasCamera).camera_angle, PI / 2)
+		)
 		# These checks are needed to fix a bug where the selection got stuck
 		# to the canvas boundaries when they were 1px away from them
 		if is_zero_approx(absf(final_input.x)):
@@ -261,14 +263,14 @@ func _move_with_arrow_keys(event: InputEvent) -> void:
 			final_input.y = 0
 		var final_direction := (final_input * step).round()
 		if Tools.is_placing_tiles():
-			var tilemap_cel := Global.current_project.get_current_cel() as CelTileMap
+			var tilemap_cel := (Global.current_project as Project).get_current_cel() as CelTileMap
 			var grid_size := tilemap_cel.get_tile_size()
 			final_direction *= Vector2(grid_size)
 		move_transform(final_direction)
 
 
 func _get_hovered_handle(mouse_pos: Vector2) -> TransformHandle:
-	var zoom_value := Vector2.ONE / Global.camera.zoom * 10
+	var zoom_value := Vector2.ONE / (Global.camera as CanvasCamera).zoom * 10
 	for handle in handles:
 		if handle.type == TransformHandle.Type.PIVOT and not is_rotated_or_skewed():
 			continue
@@ -383,7 +385,7 @@ func _on_preview_transform_changed() -> void:
 
 
 func _set_default_cursor() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var cursor := Input.CURSOR_ARROW
 	if Global.cross_cursor:
 		cursor = Input.CURSOR_CROSS
@@ -415,7 +417,7 @@ func get_handle_position(handle: TransformHandle, t := preview_transform) -> Vec
 	var local := Vector2(image_size.x * handle.pos.x, image_size.y * handle.pos.y)
 	var world_pos := t * local
 	if handle.type == TransformHandle.Type.ROTATE or handle.type == TransformHandle.Type.SKEW:
-		var zoom_value := Vector2.ONE / Global.camera.zoom * 10
+		var zoom_value := Vector2.ONE / (Global.camera as CanvasCamera).zoom * 10
 		var handle_distance := RS_HANDLE_DISTANCE * zoom_value
 		# Determine direction of offset from center
 		var rot_and_skew := DrawingAlgos.transform_remove_scale(t)
@@ -444,7 +446,9 @@ func move_transform(pos: Vector2) -> void:
 	if Tools.is_placing_tiles():
 		# NOTE: we don't use offset here because the [param pos] is expected to already have
 		# offsetted coordinates.
-		var grid_size := (Global.current_project.get_current_cel() as CelTileMap).get_tile_size()
+		var grid_size := (
+			((Global.current_project as Project).get_current_cel() as CelTileMap).get_tile_size()
+		)
 		final_pos = Tools.snap_to_rectangular_grid_boundary(pos, grid_size, Vector2.ZERO)
 	preview_transform = preview_transform.translated(final_pos)
 	queue_redraw()
@@ -492,7 +496,7 @@ func resize_transform_handle(
 	t: Transform2D, handle: TransformHandle, delta: Vector2
 ) -> Transform2D:
 	if Tools.is_placing_tiles():
-		var tilemap := Global.current_project.get_current_cel() as CelTileMap
+		var tilemap := (Global.current_project as Project).get_current_cel() as CelTileMap
 		if tilemap.get_tile_shape() != TileSet.TILE_SHAPE_SQUARE:
 			return t
 		drag_start = drag_start.snapped(tilemap.get_tile_size())
@@ -661,7 +665,7 @@ func set_selection(selection_map: SelectionMap, selection_rect: Rect2i) -> void:
 ## Called when a transformation begins to happen.
 func begin_transform(
 	image: Image = null,
-	project := Global.current_project,
+	project: Project = Global.current_project,
 	force_move_content := false,
 	force_move_selection_only := false
 ) -> void:

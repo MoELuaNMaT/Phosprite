@@ -83,7 +83,9 @@ func _notification(what: int) -> void:
 
 
 func _on_about_to_popup() -> void:
-	var layer := Global.current_project.layers[Global.current_project.current_layer]
+	var layer := (Global.current_project as Project).layers[
+		(Global.current_project as Project).current_layer
+	]
 	enabled_button.button_pressed = layer.effects_enabled
 	for effect in layer.effects:
 		if is_instance_valid(effect.shader):
@@ -128,7 +130,9 @@ func _load_shader_file(file_path: String) -> void:
 
 func _on_effect_list_pressed(menu_item_index: int, menu: PopupMenu) -> void:
 	var index: int = menu.get_item_metadata(menu_item_index)
-	var layer := Global.current_project.layers[Global.current_project.current_layer]
+	var layer := (Global.current_project as Project).layers[
+		(Global.current_project as Project).current_layer
+	]
 	var effect := effects[index].duplicate()
 	effect.layer = layer
 	Global.current_project.undo_redo.create_action("Add layer effect")
@@ -213,7 +217,9 @@ func move_effect(layer: BaseLayer, from_index: int, to_index: int) -> void:
 
 
 func _delete_effect(effect: LayerEffect) -> void:
-	var layer := Global.current_project.layers[Global.current_project.current_layer]
+	var layer := (Global.current_project as Project).layers[
+		(Global.current_project as Project).current_layer
+	]
 	var index := layer.effects.find(effect)
 	Global.current_project.undo_redo.create_action("Delete layer effect")
 	Global.current_project.undo_redo.add_do_method(func(): layer.effects.erase(effect))
@@ -238,7 +244,7 @@ func _delete_effect(effect: LayerEffect) -> void:
 
 func _apply_effect(layer: BaseLayer, effect: LayerEffect) -> void:
 	Global.transform_content_confirmed.emit()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var index := layer.effects.find(effect)
 	var redo_data := {}
 	var undo_data := {}
@@ -323,6 +329,8 @@ func _load_parameter_texture(path: String, param: String, effect: LayerEffect) -
 
 
 func _on_enabled_button_toggled(button_pressed: bool) -> void:
-	var layer := Global.current_project.layers[Global.current_project.current_layer]
+	var layer := (Global.current_project as Project).layers[
+		(Global.current_project as Project).current_layer
+	]
 	layer.effects_enabled = button_pressed
 	Global.canvas.queue_redraw()

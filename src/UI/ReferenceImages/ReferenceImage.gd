@@ -4,7 +4,7 @@ extends Sprite2D
 
 signal properties_changed
 
-var project := Global.current_project
+var project: Project = Global.current_project
 var shader := load("res://src/Shaders/ReferenceImageShader.gdshader")
 var filter := false:
 	set(value):

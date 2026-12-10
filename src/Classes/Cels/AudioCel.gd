@@ -10,7 +10,7 @@ func _init(_opacity := 1.0) -> void:
 
 
 func get_image() -> Image:
-	var image := Global.current_project.new_empty_image()
+	var image := (Global.current_project as Project).new_empty_image()
 	return image
 
 

@@ -7,7 +7,7 @@ var _ignore_spinbox_changes: bool = false
 
 @onready var confirm_remove_dialog := $ConfirmRemoveDialog as ConfirmationDialog
 @onready var timer := $Timer as Timer
-@onready var references_container := Global.canvas.reference_image_container as Node2D
+@onready var references_container := (Global.canvas as Canvas).reference_image_container as Node2D
 
 
 func _ready() -> void:
@@ -227,7 +227,7 @@ func _on_reference_image_changed(index: int) -> void:
 			prev_ri.properties_changed.disconnect(_on_reference_image_properties_changed)
 	# Connect the new Reference image (if it is one)
 	if index > -1:
-		var ref_image := Global.current_project.reference_images[index]
+		var ref_image := (Global.current_project as Project).reference_images[index]
 		if not ref_image.properties_changed.is_connected(_on_reference_image_properties_changed):
 			ref_image.properties_changed.connect(_on_reference_image_properties_changed)
 

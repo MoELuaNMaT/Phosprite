@@ -77,7 +77,7 @@ var separator_character := "_"
 var processed_images: Array[ProcessedImage] = []
 ## A dictionary that contains all of the blended frames.
 ## Changes when [method cache_blended_frames] is called.
-var blended_frames: Dictionary[Frame, Image] = {}
+var blended_frames: Dictionary = {}
 var stop_export := false  ## Export coroutine signal
 
 var file_exists_alert := "The following files already exist. Do you wish to overwrite them?\n%s"
@@ -86,6 +86,7 @@ var file_exists_alert := "The following files already exist. Do you wish to over
 var export_progress_fraction := 0.0
 var export_progress := 0.0
 var _animation_exporter_override: AImgIOBaseExporter = null
+var _script_cache: Dictionary = {}
 @onready var gif_export_thread := Thread.new()
 
 
@@ -152,16 +153,16 @@ func remove_custom_file_format(id: int) -> void:
 			return
 
 
-func external_export(project := Global.current_project) -> bool:
+func external_export(project = Global.current_project) -> bool:
 	cache_blended_frames(project)
 	process_data(project)
 	return await export_processed_images(true, Global.export_dialog, project)
 
 
-func process_data(project := Global.current_project) -> void:
+func process_data(project = Global.current_project) -> void:
 	var frames := _calculate_frames(project)
-	var export_profile := project.export_profile
-	if frames.size() * (export_profile.repeat_count + 1) > blended_frames.size():
+	var export_profile = project.export_profile
+	if frames.size() * (int(export_profile.repeat_count) + 1) > blended_frames.size():
 		cache_blended_frames(project)
 	match export_profile.current_tab:
 		ExportTab.IMAGE:
@@ -170,22 +171,22 @@ func process_data(project := Global.current_project) -> void:
 			process_spritesheet(project)
 
 
-func cache_blended_frames(project := Global.current_project) -> void:
+func cache_blended_frames(project = Global.current_project) -> void:
 	blended_frames.clear()
 	var frames := _calculate_frames(project)
 	for frame in frames:
-		var image := project.new_empty_image()
+		var image: Image = project.new_empty_image()
 		_blend_layers(image, frame, Vector2i.ZERO, project)
 		blended_frames[frame] = image
 
 
-func process_spritesheet(project := Global.current_project) -> void:
+func process_spritesheet(project = Global.current_project) -> void:
 	processed_images.clear()
 	# Range of frames determined by tags
 	var frames := _calculate_frames(project)
 	# Add additional repeated animation (Doing it here instead of _calculate_frames() to save
 	# compute power
-	var export_profile := project.export_profile
+	var export_profile = project.export_profile
 	if export_profile.repeat_count > 0:
 		var frames_copy := frames.duplicate()
 		for _r in export_profile.repeat_count:
@@ -194,7 +195,7 @@ func process_spritesheet(project := Global.current_project) -> void:
 	export_profile.number_of_frames = frames.size()
 	# Used when the orientation is based off the animation tags
 	var tag_origins := {0: 0}
-	var frames_without_tag := export_profile.number_of_frames
+	var frames_without_tag := int(export_profile.number_of_frames)
 	var spritesheet_columns := 1
 	var spritesheet_rows := 1
 	# If rows mode selected calculate columns count and vice versa
@@ -226,9 +227,9 @@ func process_spritesheet(project := Global.current_project) -> void:
 			var temp := spritesheet_rows
 			spritesheet_rows = spritesheet_columns
 			spritesheet_columns = temp
-	var width := project.size.x * spritesheet_columns
-	var height := project.size.y * spritesheet_rows
-	var splitter_array: Array[BaseLayer] = []
+	var width: int = project.size.x * spritesheet_columns
+	var height: int = project.size.y * spritesheet_rows
+	var splitter_array: Array = []
 	if export_profile.split_layers:
 		splitter_array = _calculate_layers_to_export(project)
 	var stacked_height := height
@@ -284,10 +285,10 @@ func process_spritesheet(project := Global.current_project) -> void:
 					hh = 1
 					origin.x = project.size.x * vv
 			elif export_profile.orientation == Orientation.TAGS_BY_ROW:
-				var frame_index := project.frames.find(frame)
+				var frame_index := int(project.frames.find(frame))
 				var frame_has_tag := false
 				for i in project.animation_tags.size():
-					var tag := project.animation_tags[i]
+					var tag = project.animation_tags[i]
 					if tag.has_frame(frame_index):
 						origin.x = project.size.x * layer_tag_origins[tag]
 						if frames_without_tag == 0:
@@ -303,10 +304,10 @@ func process_spritesheet(project := Global.current_project) -> void:
 					origin.y = 0
 					layer_tag_origins[0] += 1
 			elif export_profile.orientation == Orientation.TAGS_BY_COLUMN:
-				var frame_index := project.frames.find(frame)
+				var frame_index := int(project.frames.find(frame))
 				var frame_has_tag := false
 				for i in project.animation_tags.size():
-					var tag := project.animation_tags[i]
+					var tag = project.animation_tags[i]
 					if tag.has_frame(frame_index):
 						origin.y = project.size.y * layer_tag_origins[tag]
 						if frames_without_tag == 0:
@@ -327,7 +328,7 @@ func process_spritesheet(project := Global.current_project) -> void:
 				)
 				sheet_is_valid = true
 			elif split_l < splitter_array.size():
-				var layer: BaseLayer = splitter_array[split_l]
+				var layer = splitter_array[split_l]
 				if not only_selected_cels or _is_cel_selected(project, frame, layer.index):
 					sheet_image.blend_rect(
 						layer.display_effects(frame.cels[layer.index]),
@@ -362,29 +363,29 @@ func process_spritesheet(project := Global.current_project) -> void:
 		)
 
 
-func process_animation(project := Global.current_project) -> void:
+func process_animation(project = Global.current_project) -> void:
 	processed_images.clear()
 	var frames := _calculate_frames(project)
 	var only_selected_cels := _export_only_selected_cels(project)
-	var export_profile := project.export_profile
+	var export_profile = project.export_profile
 	for frame in frames:
 		if export_profile.split_layers:
 			for layer in _calculate_layers_to_export(project):
 				if only_selected_cels and not _is_cel_selected(project, frame, layer.index):
 					continue
-				var cel := frame.cels[layer.index]
+				var cel = frame.cels[layer.index]
 				var image := Image.new()
 				image.copy_from(layer.display_effects(cel))
-				var duration := frame.get_duration_in_seconds(project.fps)
+				var duration := float(frame.get_duration_in_seconds(project.fps))
 				processed_images.append(
 					ProcessedImage.new(image, project.frames.find(frame), duration, layer.index)
 				)
 		else:
-			var image := project.new_empty_image()
+			var image: Image = project.new_empty_image()
 			image.copy_from(blended_frames[frame])
 			if export_profile.erase_unselected_area and project.has_selection:
-				var crop := project.new_empty_image()
-				var selection_image := project.selection_map.return_cropped_copy(
+				var crop: Image = project.new_empty_image()
+				var selection_image: Image = project.selection_map.return_cropped_copy(
 					project, project.size
 				)
 				crop.blit_rect_mask(
@@ -398,7 +399,7 @@ func process_animation(project := Global.current_project) -> void:
 				CropMode.SELECTION:
 					if project.has_selection and project.selection_map.get_used_rect().has_area():
 						image = image.get_region(project.selection_map.get_used_rect())
-			var duration := frame.get_duration_in_seconds(project.fps)
+			var duration := float(frame.get_duration_in_seconds(project.fps))
 			processed_images.append(ProcessedImage.new(image, project.frames.find(frame), duration))
 	# Add additional repeated animation (Doing it here instead of _calculate_frames() to save
 	# compute power
@@ -415,19 +416,19 @@ func process_animation(project := Global.current_project) -> void:
 			)
 
 
-func _calculate_frames(project := Global.current_project) -> Array[Frame]:
-	var export_profile := project.export_profile
+func _calculate_frames(project = Global.current_project) -> Array:
+	var export_profile = project.export_profile
 	var tag_index = export_profile.frame_current_tag - ExportFrames.size()
 	if tag_index >= project.animation_tags.size():
 		export_profile.frame_current_tag = ExportFrames.ALL_FRAMES
-	var frames: Array[Frame] = []
+	var frames: Array = []
 	if export_profile.frame_current_tag >= ExportFrames.size():  # Export a specific tag
 		var frame_start: int = project.animation_tags[tag_index].from
 		var frame_end: int = project.animation_tags[tag_index].to
 		frames = project.frames.slice(frame_start - 1, frame_end, 1, true)
 	elif export_profile.frame_current_tag == ExportFrames.SELECTED_FRAMES:
 		for cel in project.selected_cels:
-			var frame := project.frames[cel[0]]
+			var frame = project.frames[cel[0]]
 			if not frames.has(frame):
 				frames.append(frame)
 	else:  # All frames
@@ -445,12 +446,14 @@ func _calculate_frames(project := Global.current_project) -> Array[Frame]:
 	return frames
 
 
-func _calculate_layers_to_export(project := Global.current_project) -> Array[BaseLayer]:
-	var layers_to_export: Array[BaseLayer] = []
-	var export_profile := project.export_profile
+func _calculate_layers_to_export(project = Global.current_project) -> Array:
+	var layers_to_export: Array = []
+	var export_profile = project.export_profile
+	var group_layer_script := _cls("res://src/Classes/Layers/GroupLayer.gd")
+	var audio_layer_script := _cls("res://src/Classes/Layers/AudioLayer.gd")
 	for i in project.layers.size():
-		var layer := project.layers[i]
-		if layer is GroupLayer or layer is AudioLayer:
+		var layer = project.layers[i]
+		if is_instance_of(layer, group_layer_script) or is_instance_of(layer, audio_layer_script):
 			continue
 		var include := false
 		match export_profile.export_layers:
@@ -465,7 +468,7 @@ func _calculate_layers_to_export(project := Global.current_project) -> Array[Bas
 	return layers_to_export
 
 
-func _is_layer_selected(project: Project, layer_index: int) -> bool:
+func _is_layer_selected(project, layer_index: int) -> bool:
 	for selected_cel in project.selected_cels:
 		if selected_cel[1] == layer_index:
 			return true
@@ -474,14 +477,14 @@ func _is_layer_selected(project: Project, layer_index: int) -> bool:
 
 ## True when both "Selected frames" and "Selected layers" are chosen, in which case only the exact
 ## cels the user selected are exported, instead of every selected layer at every selected frame.
-func _export_only_selected_cels(project: Project) -> bool:
+func _export_only_selected_cels(project) -> bool:
 	return (
 		project.export_profile.frame_current_tag == ExportFrames.SELECTED_FRAMES
 		and project.export_profile.export_layers == SELECTED_LAYERS
 	)
 
 
-func _is_cel_selected(project: Project, frame: Frame, layer_index: int) -> bool:
+func _is_cel_selected(project, frame, layer_index: int) -> bool:
 	return [project.frames.find(frame), layer_index] in project.selected_cels
 
 
@@ -499,14 +502,14 @@ static func _write_export_text(path: String, content: String) -> Error:
 
 
 func export_processed_images(
-	ignore_overwrites: bool, export_dialog: ConfirmationDialog, project := Global.current_project
+	ignore_overwrites: bool, export_dialog: ConfirmationDialog, project = Global.current_project
 ) -> bool:
 	if processed_images.is_empty():
 		return false
 	# Stop export if directory path or file name are not valid
-	var export_profile := project.export_profile
+	var export_profile = project.export_profile
 	var dir_exists := DirAccess.dir_exists_absolute(export_profile.directory_path)
-	var is_valid_filename := export_profile.file_name.is_valid_filename()
+	var is_valid_filename := bool(export_profile.file_name.is_valid_filename())
 	if export_profile.directory_path.begins_with("content://"):
 		dir_exists = true
 		is_valid_filename = true
@@ -579,7 +582,7 @@ func export_processed_images(
 			return false
 
 	if export_profile.current_tab == ExportTab.SPRITESHEET:
-		var scale_factor := export_profile.resize / 100.0
+		var scale_factor := float(export_profile.resize) / 100.0
 		for processed_image in processed_images:
 			if processed_image.image == null:
 				return false
@@ -605,12 +608,12 @@ func export_processed_images(
 	_scale_processed_images(export_profile.resize, export_profile.interpolation)
 	if export_profile.export_json and OS.get_name() != "iOS":
 		var json := JSON.stringify(project.serialize())
-		var json_file_name := project.name + ".json"
+		var json_file_name := str(project.name) + ".json"
 		if OS.has_feature("web"):
 			var json_buffer := json.to_utf8_buffer()
 			JavaScriptBridge.download_buffer(json_buffer, json_file_name, "application/json")
 		else:
-			var json_path := export_profile.directory_path.path_join(json_file_name)
+			var json_path := str(export_profile.directory_path).path_join(json_file_name)
 			var err := _write_export_text(json_path, json)
 			if err != OK:
 				Global.popup_error(
@@ -651,7 +654,10 @@ func export_processed_images(
 				return false
 		else:
 			if export_profile.file_format == FileFormat.ASE:
-				var ase_error := AsepriteExporter.save_aseprite_file(project, export_paths[0])
+				var ase_exporter := _cls("res://src/Classes/AnimationExporters/AsepriteExporter.gd")
+				var ase_error := int(
+					ase_exporter.call(&"save_aseprite_file", project, export_paths[0])
+				)
 				if ase_error != OK:
 					Global.popup_error(
 						(
@@ -718,7 +724,8 @@ func export_processed_images(
 		Global.notification_label("File(s) exported")
 	# Store settings for quick export and when the dialog is opened again
 	var file_name_with_ext := (
-		project.export_profile.file_name + file_format_string(project.export_profile.file_format)
+		str(project.export_profile.file_name)
+		+ file_format_string(project.export_profile.file_format)
 	)
 	project.was_exported = not share_export
 	if (
@@ -742,14 +749,14 @@ func export_processed_images(
 
 
 ## Uses FFMPEG to export a video
-func export_video(export_paths: PackedStringArray, project: Project) -> bool:
+func export_video(export_paths: PackedStringArray, project) -> bool:
 	DirAccess.make_dir_absolute(temp_path)
 	var video_duration := 0
 	var input_file_path := temp_path.path_join("input.txt")
 	var input_file := FileAccess.open(input_file_path, FileAccess.WRITE)
-	var export_profile := project.export_profile
+	var export_profile = project.export_profile
 	for i in range(processed_images.size()):
-		var temp_file_name := str(i + 1).pad_zeros(export_profile.number_of_digits) + ".png"
+		var temp_file_name := str(i + 1).pad_zeros(int(export_profile.number_of_digits)) + ".png"
 		var temp_file_path := temp_path.path_join(temp_file_name)
 		processed_images[i].image.save_png(temp_file_path)
 		input_file.store_line("file '" + temp_file_name + "'")
@@ -853,14 +860,14 @@ func _create_animation_exporter(file_format: FileFormat) -> AImgIOBaseExporter:
 	if _animation_exporter_override != null:
 		return _animation_exporter_override
 	if file_format == FileFormat.APNG:
-		return AImgIOAPNGExporter.new()
-	return GIFAnimationExporter.new()
+		return _cls("res://addons/aimg_io/apng_exporter.gd").new()
+	return _cls("res://src/Classes/AnimationExporters/GIFAnimationExporter.gd").new()
 
 
 func export_animated(args: Dictionary) -> bool:
 	if processed_images.is_empty():
 		return false
-	var project: Project = args["project"]
+	var project = args["project"]
 	var exporter: AImgIOBaseExporter = args["exporter"]
 	# This is an ExportDialog (which refers back here).
 	var export_dialog: ConfirmationDialog = args["export_dialog"]
@@ -1030,7 +1037,7 @@ func get_file_format_from_extension(file_extension: String) -> FileFormat:
 
 ## True when exporting to .gif, .apng and video
 ## False when exporting to .png, .jpg and static .webp
-func is_single_file_format(project := Global.current_project) -> bool:
+func is_single_file_format(project = Global.current_project) -> bool:
 	return animated_formats.has(project.export_profile.file_format)
 
 
@@ -1048,18 +1055,18 @@ func is_ffmpeg_installed() -> bool:
 
 
 func _create_export_path(
-	multifile: bool, project: Project, frame := 0, layer := -1, actual_frame_index := 0
+	multifile: bool, project, frame := 0, layer := -1, actual_frame_index := 0
 ) -> String:
-	var export_profile := project.export_profile
-	var path := export_profile.file_name
+	var export_profile = project.export_profile
+	var path := str(export_profile.file_name)
 	if path.contains("{name}"):
-		path = path.replace("{name}", project.name)
+		path = path.replace("{name}", str(project.name))
 	var path_extras := ""
-	var separator_character := export_profile.separator_character
+	var separator_character := str(export_profile.separator_character)
 	# Only append frame number when there are multiple files exported
 	if multifile:
 		if layer > -1:
-			var layer_name := project.layers[layer].name
+			var layer_name := str(project.layers[layer].name)
 			path_extras += "(%s) " % layer_name
 		var counter: String = (
 			str(layer).pad_zeros(export_profile.number_of_digits)
@@ -1106,7 +1113,7 @@ func _create_export_path(
 	)
 
 
-func _get_processed_image_tag_name_and_start_id(project: Project, processed_image_id: int) -> Array:
+func _get_processed_image_tag_name_and_start_id(project, processed_image_id: int) -> Array:
 	var result_animation_tag_and_start_id := []
 	for animation_tag in project.animation_tags:
 		# Check if processed image is in frame tag and assign frame tag and start id if yes
@@ -1118,21 +1125,23 @@ func _get_processed_image_tag_name_and_start_id(project: Project, processed_imag
 
 
 func _blend_layers(
-	image: Image, frame: Frame, origin := Vector2i.ZERO, project := Global.current_project
+	image: Image, frame, origin := Vector2i.ZERO, project = Global.current_project
 ) -> void:
-	var export_profile := project.export_profile
+	var export_profile = project.export_profile
 	if export_profile.export_layers - 2 >= project.layers.size():
 		export_profile.export_layers = VISIBLE_LAYERS
 	if export_profile.export_layers == VISIBLE_LAYERS:
-		var load_result_from_pxo := not project.save_path.is_empty() and not project.has_changed
+		var load_result_from_pxo := (
+			not str(project.save_path).is_empty() and not bool(project.has_changed)
+		)
 		if load_result_from_pxo:
 			# Attempt to read the image data directly from the pxo file, without having to blend
 			# This is mostly useful for when running Pixelorama in headless mode
 			# To handle exporting from a CLI
 			var zip_reader := ZIPReader.new()
-			var err := zip_reader.open(project.save_path)
+			var err := zip_reader.open(str(project.save_path))
 			if err == OK:
-				var frame_index := project.frames.find(frame) + 1
+				var frame_index := int(project.frames.find(frame)) + 1
 				var image_path := "image_data/final_images/%s" % frame_index
 				if zip_reader.file_exists(image_path):
 					# "Include blended" must be toggled on when saving the pxo file
@@ -1156,9 +1165,9 @@ func _blend_layers(
 	elif export_profile.export_layers == SELECTED_LAYERS:
 		DrawingAlgos.blend_layers(image, frame, origin, project, false, true)
 	else:
-		var layer := project.layers[export_profile.export_layers - 2]
+		var layer = project.layers[export_profile.export_layers - 2]
 		var layer_image := Image.new()
-		if layer is GroupLayer:
+		if is_instance_of(layer, _cls("res://src/Classes/Layers/GroupLayer.gd")):
 			layer_image.copy_from(layer.blend_children(frame, Vector2i.ZERO))
 		else:
 			layer_image.copy_from(
@@ -1167,6 +1176,12 @@ func _blend_layers(
 		image.blend_rect(layer_image, Rect2i(Vector2i.ZERO, project.size), origin)
 
 
-func frames_divided_by_spritesheet_lines(project := Global.current_project) -> int:
-	var export_profile := project.export_profile
+func frames_divided_by_spritesheet_lines(project = Global.current_project) -> int:
+	var export_profile = project.export_profile
 	return ceili(export_profile.number_of_frames / float(export_profile.lines_count))
+
+
+func _cls(path: String) -> Script:
+	if not _script_cache.has(path):
+		_script_cache[path] = load(path)
+	return _script_cache[path] as Script

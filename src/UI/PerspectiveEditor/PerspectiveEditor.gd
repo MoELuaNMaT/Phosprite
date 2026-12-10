@@ -17,7 +17,7 @@ func _ready() -> void:
 
 func _on_AddPoint_pressed() -> void:
 	do_pool.clear()  # Reset (clears Redo history of vanishing points)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Add Vanishing Point")
 	project.undo_redo.add_do_method(add_vanishing_point.bind(true))
 	project.undo_redo.add_undo_method(undo_add_vanishing_point)
@@ -47,7 +47,7 @@ func undo_add_vanishing_point() -> void:
 
 
 func delete_point(idx: int) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Delete Vanishing Point")
 	project.undo_redo.add_do_method(do_delete_point.bind(idx))
 	project.undo_redo.add_undo_method(undo_delete_point.bind(idx))

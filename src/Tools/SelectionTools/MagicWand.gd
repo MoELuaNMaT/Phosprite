@@ -5,7 +5,7 @@ var _tolerance := 0.003
 
 func apply_selection(pos: Vector2i) -> void:
 	super.apply_selection(pos)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if pos.x < 0 or pos.y < 0 or pos.x >= project.size.x or pos.y >= project.size.y:
 		return
 	var previous_selection_map := SelectionMap.new()  # Used for intersect

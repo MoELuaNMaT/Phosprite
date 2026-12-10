@@ -245,7 +245,7 @@ func _handle_tool_event(pixel: Vector2i, event: InputEvent) -> void:
 func queue_redraw_all_layers() -> void:
 	project_changed = true
 	_selected_cels_dirty = true
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var current_cel := project.get_current_cel()
 	if current_cel is Cel3D:
 		var layer_3d := project.layers[project.current_layer] as Layer3D
@@ -283,7 +283,7 @@ func get_preview_only_layer() -> int:
 	return _preview_only_layer_index
 
 
-func camera_zoom(project := Global.current_project) -> void:
+func camera_zoom(project: Project = Global.current_project) -> void:
 	await get_tree().process_frame
 	for camera: CanvasCamera in get_tree().get_nodes_in_group("CanvasCameras"):
 		camera.fit_to_frame(project.size)
@@ -291,7 +291,7 @@ func camera_zoom(project := Global.current_project) -> void:
 
 
 func update_texture(
-	layer_i: int, frame_i := -1, project := Global.current_project, undo := false
+	layer_i: int, frame_i := -1, project: Project = Global.current_project, undo := false
 ) -> void:
 	if frame_i == -1:
 		frame_i = project.current_frame
@@ -325,7 +325,7 @@ func update_texture(
 			_uploaded_layer_images[target_ordered] = cel_image
 
 
-func update_selected_cels_textures(project := Global.current_project) -> void:
+func update_selected_cels_textures(project: Project = Global.current_project) -> void:
 	_selected_cels_dirty = true
 	for cel_index in project.selected_cels:
 		var frame_index: int = cel_index[0]
@@ -336,7 +336,7 @@ func update_selected_cels_textures(project := Global.current_project) -> void:
 
 
 func draw_layers(force_recreate := false) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project == null or project.frames.is_empty():
 		return
 	_sync_observed_frame_cels(project)
@@ -514,7 +514,7 @@ func _clear_observed_frame_cels() -> void:
 
 func _on_observed_cel_texture_changed(layer_index: int) -> void:
 	_selected_cels_dirty = true
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project != null and [project.current_frame, layer_index] not in project.selected_cels:
 		if layer_index not in mandatory_update_layers:
 			var updated := mandatory_update_layers.duplicate()
@@ -592,7 +592,7 @@ func refresh_onion() -> void:
 
 func _on_project_about_to_switch() -> void:
 	_clear_observed_frame_cels()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.resized.is_connected(camera_zoom):
 		project.resized.disconnect(camera_zoom)
 	_preview_only_layer_index = -1
@@ -602,7 +602,7 @@ func _on_project_about_to_switch() -> void:
 func _on_project_switched() -> void:
 	_selected_cels_dirty = true
 	_last_layer_state_signature = 0
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not project.resized.is_connected(camera_zoom):
 		project.resized.connect(camera_zoom.bind(project))
 

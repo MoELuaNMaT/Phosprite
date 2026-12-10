@@ -179,7 +179,7 @@ func test_stacked_tool_options_are_built_before_scene_entry() -> void:
 	)
 	var source := FileAccess.get_file_as_string("res://src/Autoload/Tools.gd")
 	var set_pos := source.find("func set_tool(")
-	var prepare_pos := source.find("tool_options.prepare_stacked_option_layout()", set_pos)
+	var prepare_pos := source.find("prepare_stacked_option_layout", set_pos)
 	var attach_pos := source.find("panel.add_child(slot.tool_node)", set_pos)
 	check_true(
 		prepare_pos > set_pos and attach_pos > prepare_pos,

@@ -8,7 +8,9 @@ var params := {}
 
 func _about_to_popup() -> void:
 	Global.transform_content_confirmed.emit()
-	var frame := Global.current_project.frames[Global.current_project.current_frame]
+	var frame := (Global.current_project as Project).frames[
+		(Global.current_project as Project).current_frame
+	]
 	DrawingAlgos.blend_layers(selected_cels, frame, Vector2i.ZERO, Global.current_project, true)
 
 	preview_image.copy_from(selected_cels)
@@ -21,7 +23,7 @@ func set_nodes() -> void:
 	preview = $VBoxContainer/AspectRatioContainer/Preview
 
 
-func commit_action(cel: Image, project := Global.current_project) -> void:
+func commit_action(cel: Image, project: Project = Global.current_project) -> void:
 	if not is_instance_valid(shader):
 		return
 	var gen := ShaderImageEffect.new()

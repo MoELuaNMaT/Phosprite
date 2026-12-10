@@ -172,7 +172,8 @@ static func _validate_snapshot_contents(
 						return false
 	var scene_index := 0
 	var audio_index := 0
-	var compact_audio := Project.uses_compact_audio_entries(layers, reader)
+	var project_script: Script = load("res://src/Classes/Project.gd")
+	var compact_audio := bool(project_script.call(&"uses_compact_audio_entries", layers, reader))
 	for layer: Dictionary in layers:
 		var asset := ""
 		match int(layer.get("type", -1)):

@@ -38,9 +38,9 @@ func _get_drag_data(_position: Vector2) -> Variant:
 func _build_layer_drag_data() -> Array:
 	var layers := _get_layer_indices()
 	for layer_i in layers:  # Add child layers, if we have selected groups
-		var layer := Global.current_project.layers[layer_i]
+		var layer := (Global.current_project as Project).layers[layer_i]
 		for child in layer.get_children(true):
-			var child_index := Global.current_project.layers.find(child)
+			var child_index := (Global.current_project as Project).layers.find(child)
 			if not child_index in layers:  # Do not add the same index multiple times
 				layers.append(child_index)
 	layers.sort()
@@ -68,7 +68,7 @@ func _can_drop_data(pos: Vector2, data) -> bool:
 			layer_container.get_child(layer_button_index - 1)
 		)
 
-	var curr_layer := Global.current_project.layers[layer_index]
+	var curr_layer := (Global.current_project as Project).layers[layer_index]
 	var drop_layers: PackedInt32Array = data[1]
 	# Can't move to the same layer
 	for drop_layer in drop_layers:
@@ -78,7 +78,7 @@ func _can_drop_data(pos: Vector2, data) -> bool:
 
 	var region: Rect2
 	var depth := curr_layer.get_hierarchy_depth()
-	var last_layer := Global.current_project.layers[drop_layers[-1]]
+	var last_layer := (Global.current_project as Project).layers[drop_layers[-1]]
 	if _is_swap_drag(data):
 		if last_layer.is_ancestor_of(curr_layer) or curr_layer.is_ancestor_of(last_layer):
 			Global.animation_timeline.drag_highlight.visible = false
@@ -86,7 +86,7 @@ func _can_drop_data(pos: Vector2, data) -> bool:
 		region = get_global_rect()
 	else:  # Shift layers
 		for drop_layer_index in drop_layers:
-			var drop_layer := Global.current_project.layers[drop_layer_index]
+			var drop_layer := (Global.current_project as Project).layers[drop_layer_index]
 			if drop_layer.is_ancestor_of(curr_layer):
 				Global.animation_timeline.drag_highlight.visible = false
 				return false
@@ -116,7 +116,7 @@ func _can_drop_data(pos: Vector2, data) -> bool:
 func _drop_data(pos: Vector2, data) -> void:
 	if typeof(data) != TYPE_ARRAY or data.size() < 2 or data[0] != "Layer":
 		return
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not is_instance_valid(project):
 		return
 	# A layer move frees the source LayerButton and its touch adapter immediately.

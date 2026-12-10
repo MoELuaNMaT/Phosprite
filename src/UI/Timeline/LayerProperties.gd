@@ -35,7 +35,7 @@ func _on_visibility_changed() -> void:
 	if layer_indices.size() == 0:
 		return
 	Global.dialog_open(visible)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var first_layer := project.layers[layer_indices[0]]
 	if visible:
 		_fill_blend_modes_option_button()
@@ -76,7 +76,7 @@ func _fill_blend_modes_option_button() -> void:
 	blend_modes_button.clear()
 	var selected_layers_are_groups := true
 	for layer_index in layer_indices:
-		var layer := Global.current_project.layers[layer_index]
+		var layer := (Global.current_project as Project).layers[layer_index]
 		if not layer is GroupLayer:
 			selected_layers_are_groups = false
 			break
@@ -114,7 +114,7 @@ func _on_name_line_edit_text_changed(new_text: String) -> void:
 
 	var project: Project = Global.current_project
 	for layer_index in layer_indices:
-		var layer := Global.current_project.layers[layer_index]
+		var layer := (Global.current_project as Project).layers[layer_index]
 
 		project.undo_redo.create_action("Rename Layer", UndoRedo.MergeMode.MERGE_ENDS)
 		project.undo_redo.add_do_property(layer, "name", new_text)
@@ -134,7 +134,7 @@ func _on_opacity_slider_value_changed(value: float) -> void:
 	if Global.layer_opacity_undoable:
 		project.undo_redo.create_action("Change Layer Opacity", UndoRedo.MergeMode.MERGE_ENDS)
 		for layer_index in layer_indices:
-			var layer := Global.current_project.layers[layer_index]
+			var layer := (Global.current_project as Project).layers[layer_index]
 
 			project.undo_redo.add_do_property(layer, "opacity", new_opacity)
 			project.undo_redo.add_undo_property(layer, "opacity", layer.opacity)
@@ -150,7 +150,7 @@ func _on_opacity_slider_value_changed(value: float) -> void:
 		project.undo_redo.commit_action()
 	else:
 		for layer_index in layer_indices:
-			var layer := Global.current_project.layers[layer_index]
+			var layer := (Global.current_project as Project).layers[layer_index]
 			layer.opacity = new_opacity
 			Global.canvas.update_all_layers = true
 			Global.canvas.queue_redraw()
@@ -161,7 +161,7 @@ func _on_blend_mode_option_button_item_selected(index: BaseLayer.BlendModes) -> 
 	if layer_indices.size() == 0:
 		return
 	Global.canvas.update_all_layers = true
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var current_mode := blend_modes_button.get_item_id(index)
 	project.undo_redo.create_action("Set Blend Mode")
 	for layer_index in layer_indices:
@@ -203,7 +203,7 @@ func _on_user_data_text_edit_text_changed() -> void:
 	var project: Project = Global.current_project
 	project.undo_redo.create_action("Change Layer User Data", UndoRedo.MergeMode.MERGE_ENDS)
 	for layer_index in layer_indices:
-		var layer := Global.current_project.layers[layer_index]
+		var layer := (Global.current_project as Project).layers[layer_index]
 		project.undo_redo.add_do_property(layer, "user_data", user_data_text_edit.text)
 		project.undo_redo.add_undo_property(layer, "user_data", layer.user_data)
 		project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
@@ -216,7 +216,7 @@ func _on_ui_color_picker_button_color_changed(color: Color) -> void:
 	var project: Project = Global.current_project
 	project.undo_redo.create_action("Change Layer Color", UndoRedo.MergeMode.MERGE_ENDS)
 	for layer_index in layer_indices:
-		var layer := Global.current_project.layers[layer_index]
+		var layer := (Global.current_project as Project).layers[layer_index]
 		project.undo_redo.add_do_property(layer, "ui_color", color)
 		project.undo_redo.add_undo_property(layer, "ui_color", layer.ui_color)
 		project.undo_redo.add_do_method(_emit_layer_property_signal)
@@ -232,7 +232,7 @@ func _emit_layer_property_signal() -> void:
 
 
 func _on_tileset_option_button_item_selected(index: int) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var new_tileset := project.tilesets[index]
 	project.undo_redo.create_action("Set Tileset")
 	for layer_index in layer_indices:
@@ -270,7 +270,7 @@ func _on_play_at_frame_slider_value_changed(value: float) -> void:
 	if layer_indices.size() == 0:
 		return
 	for layer_index in layer_indices:
-		var layer := Global.current_project.layers[layer_index]
+		var layer := (Global.current_project as Project).layers[layer_index]
 		if layer is AudioLayer:
 			layer.playback_frame = value - 1
 
@@ -285,7 +285,7 @@ func _on_audio_file_dialog_file_selected(path: String) -> void:
 		var file := FileAccess.open(path, FileAccess.READ)
 		audio_stream = AudioStreamWAV.load_from_buffer(file.get_buffer(file.get_length()))
 	for layer_index in layer_indices:
-		var layer := Global.current_project.layers[layer_index]
+		var layer := (Global.current_project as Project).layers[layer_index]
 		if layer is AudioLayer:
 			layer.audio = audio_stream
 
@@ -298,7 +298,7 @@ func _on_place_only_mode_check_button_toggled(toggled_on: bool) -> void:
 
 
 func _on_place_only_confirmation_dialog_confirmed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Set place-only mode")
 	for layer_index in layer_indices:
 		var layer := project.layers[layer_index]
@@ -323,7 +323,7 @@ func _on_place_only_confirmation_dialog_confirmed() -> void:
 
 
 func _on_tile_size_slider_value_changed(value: Vector2) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Change tilemap settings")
 	for layer_index in layer_indices:
 		var layer := project.layers[layer_index]
@@ -349,7 +349,7 @@ func _on_tile_size_slider_value_changed(value: Vector2) -> void:
 
 func _on_tile_shape_option_button_item_selected(index: TileSet.TileShape) -> void:
 	var selected_id := tile_shape_option_button.get_item_id(index)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Change tilemap settings")
 	for layer_index in layer_indices:
 		var layer := project.layers[layer_index]
@@ -373,7 +373,7 @@ func _on_tile_shape_option_button_item_selected(index: TileSet.TileShape) -> voi
 
 
 func _on_tile_layout_option_button_item_selected(index: TileSet.TileLayout) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Change tilemap settings")
 	for layer_index in layer_indices:
 		var layer := project.layers[layer_index]
@@ -398,7 +398,7 @@ func _on_tile_layout_option_button_item_selected(index: TileSet.TileLayout) -> v
 
 func _on_tile_offset_axis_button_item_selected(index: TileSet.TileOffsetAxis) -> void:
 	var selected_id := tile_offset_axis_button.get_item_id(index)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Change tilemap settings")
 	for layer_index in layer_indices:
 		var layer := project.layers[layer_index]
@@ -425,7 +425,7 @@ func _on_tile_offset_axis_button_item_selected(index: TileSet.TileOffsetAxis) ->
 
 func _on_export_tileset_button_pressed() -> void:
 	var layer: LayerTileMap
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	for i in layer_indices:
 		if project.layers[i] is LayerTileMap:
 			layer = project.layers[i]

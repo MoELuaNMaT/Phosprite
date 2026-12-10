@@ -73,7 +73,7 @@ func _refresh_stage4_visuals() -> void:
 
 
 func _sync_ios_new_tag_context() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project == null:
 		return
 	# 单帧长按与多选帧长按均可直接编辑帧时长(Properties)和创建 Tag。
@@ -82,9 +82,9 @@ func _sync_ios_new_tag_context() -> void:
 
 
 func _update_tooltip() -> void:
-	var frame_class := Global.current_project.frames[frame]
+	var frame_class := (Global.current_project as Project).frames[frame]
 	var duration := frame_class.duration
-	var duration_sec := frame_class.get_duration_in_seconds(Global.current_project.fps)
+	var duration_sec := frame_class.get_duration_in_seconds((Global.current_project as Project).fps)
 	var duration_str := str(duration_sec)
 	if "." in duration_str:  # If its a decimal value
 		duration_str = "%.2f" % duration_sec  # Up to 2 decimals
@@ -94,7 +94,7 @@ func _update_tooltip() -> void:
 func _button_pressed() -> void:
 	if Input.is_action_just_released(&"left_mouse") or Input.is_action_just_released(&"ui_accept"):
 		Global.transform_content_confirmed.emit()
-		var prev_curr_frame := Global.current_project.current_frame
+		var prev_curr_frame := (Global.current_project as Project).current_frame
 		if Input.is_action_pressed("shift"):
 			var frame_diff_sign := signi(frame - prev_curr_frame)
 			if frame_diff_sign == 0:
@@ -111,7 +111,7 @@ func _button_pressed() -> void:
 					Global.current_project.selected_cels.append(frame_layer)
 		else:  # If the button is pressed without Shift or Control
 			Global.current_project.selected_cels.clear()
-			var frame_layer := [frame, Global.current_project.current_layer]
+			var frame_layer := [frame, (Global.current_project as Project).current_layer]
 			if !Global.current_project.selected_cels.has(frame_layer):
 				Global.current_project.selected_cels.append(frame_layer)
 
@@ -158,7 +158,7 @@ func _on_PopupMenu_id_pressed(id: int) -> void:
 		MOVE_RIGHT:
 			Global.animation_timeline.move_frames(frame, 1)
 		NEW_TAG:
-			var current_tag_id := Global.current_project.animation_tags.size()
+			var current_tag_id := (Global.current_project as Project).animation_tags.size()
 			tag_properties.show_dialog(Rect2i(), current_tag_id, false, indices)
 		IMPORT_TAG:
 			append_tag_dialog.prepare_and_show(frame)
@@ -245,7 +245,7 @@ func _can_drop_data(pos: Vector2, data) -> bool:
 
 func _drop_data(pos: Vector2, data) -> void:
 	var drop_frames: PackedInt32Array = data[1]
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Change Frame Order")
 	if _drag_uses_modifier_swap(data):  # Swap frames
 		var swap_frame_positions := []

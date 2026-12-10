@@ -101,7 +101,7 @@ func test_return_home_reuses_cards_and_gpu_textures_and_updates_dirty_card_from_
 	# Dirty return within the same second: reuses all card nodes, keeps 5 untouched textures,
 	# and immediately updates the edited card's thumbnail from warm RAM preview on Frame 0.
 	check_true(shell.open_project_path(target_path), "re-opening target project must succeed")
-	var active_project := Global.current_project
+	var active_project: Project = Global.current_project
 	check_true(active_project != null, "current_project must be active")
 	if active_project == null:
 		return

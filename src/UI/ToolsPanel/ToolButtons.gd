@@ -433,7 +433,9 @@ func _restore_pointer_tool_ui() -> void:
 func _is_tool_available_on_current_layer(tool: Tools.Tool) -> bool:
 	if Global.current_project == null or Global.current_project.layers.is_empty():
 		return true
-	var layer := Global.current_project.layers[Global.current_project.current_layer]
+	var layer := (Global.current_project as Project).layers[
+		(Global.current_project as Project).current_layer
+	]
 	return tool.layer_types.is_empty() or layer.get_layer_type() in tool.layer_types
 
 

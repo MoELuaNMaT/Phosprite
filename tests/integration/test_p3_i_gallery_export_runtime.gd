@@ -56,7 +56,7 @@ func test_batch_export_reuses_profile_without_cross_project_cache() -> void:
 	)
 	DirAccess.make_dir_recursive_absolute(OUTPUT_ROOT)
 
-	var profile := ProfileScript.capture(Global.current_project)
+	var profile := ProfileScript.capture(Global.current_project as Project)
 	profile.current_tab = Export.ExportTab.IMAGE
 	profile.file_format = Export.FileFormat.PNG
 	profile.export_directory_path = OUTPUT_ROOT
@@ -67,7 +67,7 @@ func test_batch_export_reuses_profile_without_cross_project_cache() -> void:
 	profile.resize = 100
 
 	var project_count_before := Global.projects.size()
-	var current_before := Global.current_project
+	var current_before: Project = Global.current_project
 	var result := await _coordinator.run_batch(
 		PackedStringArray([FIRST_PATH, SECOND_PATH]), profile
 	)

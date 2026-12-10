@@ -82,7 +82,7 @@ func test_tool_profile_switch_contract_keeps_one_authoritative_options_node() ->
 	)
 	check_has(
 		tools_src,
-		"child == slot.tool_node or child is not BaseTool",
+		"not is_instance_of(child, base_tool_script)",
 		"tool synchronization must preserve only the authoritative slot node",
 	)
 	check_has(

@@ -10,7 +10,6 @@ const SHADERS_DIRECTORY := "user://shaders"
 const FONT_FILE_EXTENSIONS: PackedStringArray = [
 	"ttf", "otf", "woff", "woff2", "pfb", "pfm", "fnt", "font"
 ]
-const GifImporter := preload("uid://bml2q6e8rr82h")
 const ProjectIdentityScript := preload("res://src/ProjectLibrary/ProjectIdentity.gd")
 const ProjectLibraryScript := preload("res://src/ProjectLibrary/ProjectLibrary.gd")
 const ProjectRecoveryStore := preload("res://src/ProjectLibrary/ProjectRecoveryStore.gd")
@@ -43,6 +42,7 @@ var _pending_project_previews: Dictionary = {}
 var _saved_preview_cache: Dictionary = {}
 var _saved_preview_order: Array[String] = []
 var _preview_dialog_tscn: PackedScene
+var _script_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -132,11 +132,15 @@ func handle_loading_file(file: String, force_import_dialog_on_images := false) -
 	elif file_ext == "ora":
 		open_ora_file(file)
 	elif file_ext == "kra":
-		KritaParser.open_kra_file(file)
+		_cls("res://src/Classes/SoftwareParsers/KritaParser.gd").call(&"open_kra_file", file)
 	elif file_ext == "ase" or file_ext == "aseprite":
-		AsepriteParser.open_aseprite_file(file)
+		_cls("res://src/Classes/SoftwareParsers/AsepriteParser.gd").call(
+			&"open_aseprite_file", file
+		)
 	elif file_ext == "psd":
-		PhotoshopParser.open_photoshop_file(file)
+		_cls("res://src/Classes/SoftwareParsers/PhotoshopParser.gd").call(
+			&"open_photoshop_file", file
+		)
 	elif file_ext == "piskel":
 		open_piskel_file(file)
 	elif has_custom_open_callbacks(file_ext):
@@ -145,7 +149,8 @@ func handle_loading_file(file: String, force_import_dialog_on_images := false) -
 		# Attempt to load as APNG.
 		# Note that the APNG importer will *only* succeed for *animated* PNGs.
 		# This is intentional as still images should still act normally.
-		var apng_res := AImgIOAPNGImporter.load_from_file(file)
+		var apng_importer := _cls("res://addons/aimg_io/apng_importer.gd")
+		var apng_res: Array = apng_importer.call(&"load_from_file", file)
 		if apng_res[0] == null:
 			# No error - this is an APNG!
 			if typeof(apng_res[1]) == TYPE_ARRAY:
@@ -167,8 +172,9 @@ func handle_loading_file(file: String, force_import_dialog_on_images := false) -
 
 func add_import_option(import_name: StringName, import_scene: PackedScene) -> int:
 	# Change format name if another one uses the same name
-	var existing_format_names := (
-		ImportPreviewDialog.ImageImportOptions.keys() + custom_import_names.keys()
+	var preview_dlg_cls: Variant = _cls("res://src/UI/Dialogs/ImportPreviewDialog.gd")
+	var existing_format_names: Array = (
+		preview_dlg_cls.ImageImportOptions.keys() + custom_import_names.keys()
 	)
 	for i in range(existing_format_names.size()):
 		var test_name := import_name
@@ -180,7 +186,7 @@ func add_import_option(import_name: StringName, import_scene: PackedScene) -> in
 
 	# Obtain a unique id
 	# Start with the least possible id for custom exporter
-	var id := ImportPreviewDialog.ImageImportOptions.size()
+	var id := int(preview_dlg_cls.ImageImportOptions.size())
 	for i in custom_import_names.size():
 		# Increment ids by 1 till we find one that isn't in use
 		var format_id := id + i + 1
@@ -216,7 +222,7 @@ func handle_loading_image(file: String, image: Image, force_import_dialog := fal
 	):
 		open_image_as_new_tab(file, image)
 		return
-	var preview_dialog := preview_dialog_tscn.instantiate() as ImportPreviewDialog
+	var preview_dialog = preview_dialog_tscn.instantiate()
 	# add custom importers to preview dialog
 	for import_name in custom_import_names.keys():
 		var id = custom_import_names[import_name]
@@ -232,8 +238,15 @@ func handle_loading_image(file: String, image: Image, force_import_dialog := fal
 
 ## For loading the output of AImgIO as a project
 func handle_loading_aimg(path: String, frames: Array) -> void:
-	var project := Project.new([], path.uri_decode().get_file(), frames[0].content.get_size())
-	project.layers.append(PixelLayer.new(project))
+	var project_script := _cls("res://src/Classes/Project.gd")
+	var pixel_layer_script := _cls("res://src/Classes/Layers/PixelLayer.gd")
+	var frame_script := _cls("res://src/Classes/Frame.gd")
+	var image_ext_script := _cls("res://src/Classes/ImageExtended.gd")
+	var pixel_cel_script := _cls("res://src/Classes/Cels/PixelCel.gd")
+	var project = project_script.new(
+		_typed_frames(), path.uri_decode().get_file(), frames[0].content.get_size()
+	)
+	project.layers.append(pixel_layer_script.new(project))
 	Global.projects.append(project)
 
 	# Determine FPS as 1, unless all frames agree.
@@ -250,14 +263,14 @@ func handle_loading_aimg(path: String, frames: Array) -> void:
 	# Convert AImgIO frames to Pixelorama frames
 	for v in frames:
 		var aimg_frame: AImgIOFrame = v
-		var frame := Frame.new()
+		var frame = frame_script.new()
 		if not frames_agree:
 			frame.set_duration_in_seconds(aimg_frame.duration, project.fps)
 		var content := aimg_frame.content
 		content.convert(project.get_image_format())
-		var image_extended := ImageExtended.new()
+		var image_extended = image_ext_script.new()
 		image_extended.copy_from_custom(content)
-		frame.cels.append(PixelCel.new(image_extended, 1))
+		frame.cels.append(pixel_cel_script.new(image_extended, 1))
 		project.frames.append(frame)
 
 	set_new_imported_tab(project, path)
@@ -295,8 +308,10 @@ func handle_loading_video(file: String) -> bool:
 		DirAccess.remove_absolute(Export.temp_path)
 		return false  # We didn't find any images, return
 	# If we found images, create a new project out of them
-	var new_project := Project.new([], file.uri_decode().get_basename().get_file(), project_size)
-	new_project.layers.append(PixelLayer.new(new_project))
+	var new_project = _cls("res://src/Classes/Project.gd").new(
+		_typed_frames(), file.uri_decode().get_basename().get_file(), project_size
+	)
+	new_project.layers.append(_cls("res://src/Classes/Layers/PixelLayer.gd").new(new_project))
 	for temp_image in images_to_import:
 		open_image_as_new_frame(temp_image, 0, new_project, false)
 	Global.projects.append(new_project)
@@ -312,16 +327,14 @@ func handle_loading_video(file: String) -> bool:
 	return true
 
 
-func open_pxo_file(
-	path: String, is_backup := false, replace_empty := true, transient := false
-) -> Project:
-	var empty_project := (
+func open_pxo_file(path: String, is_backup := false, replace_empty := true, transient := false):
+	var empty_project: bool = (
 		is_instance_valid(Global.current_project)
 		and Global.current_project.is_empty()
 		and replace_empty
 		and not transient
 	)
-	var new_project: Project
+	var new_project
 	var zip_reader := ZIPReader.new()
 	var err := zip_reader.open(path)
 	if err == FAILED:
@@ -342,8 +355,11 @@ func open_pxo_file(
 			_reset_reused_empty_project(new_project, path.uri_decode().get_file().get_basename())
 		else:
 			var tabs_before := Global.tabs.get_tab_count() if is_instance_valid(Global.tabs) else 0
-			new_project = Project.new(
-				[], path.uri_decode().get_file().get_basename(), Vector2i(64, 64), transient
+			new_project = _cls("res://src/Classes/Project.gd").new(
+				_typed_frames(),
+				path.uri_decode().get_file().get_basename(),
+				Vector2i(64, 64),
+				transient
 			)
 			if (
 				not transient
@@ -385,7 +401,7 @@ func open_pxo_file(
 				)
 				new_project.brushes.append(image)
 				if not transient and is_instance_valid(Global.brushes_popup):
-					Brushes.add_project_brush(image)
+					_cls("res://src/UI/Buttons/BrushesPopup.gd").call(&"add_project_brush", image)
 				brush_index += 1
 		if (
 			result.has("reference_images")
@@ -397,7 +413,7 @@ func open_pxo_file(
 				var width: int = ref_image_data.get("width", 64)
 				var height: int = ref_image_data.get("height", 64)
 				var format: int = ref_image_data.get("image_format", Image.FORMAT_RGBA8)
-				var reference_image := new_project.reference_images[ref_index]
+				var reference_image = new_project.reference_images[ref_index]
 				var image_data := zip_reader.read_file(
 					"image_data/reference_images/reference_%s" % ref_index
 				)
@@ -418,8 +434,8 @@ func open_pxo_file(
 		if result.has("tilesets"):
 			for i in result.tilesets.size():
 				var tileset_dict: Dictionary = result.tilesets[i]
-				var tileset := new_project.tilesets[i]
-				var tile_size := tileset.tile_size
+				var tileset = new_project.tilesets[i]
+				var tile_size := tileset.tile_size as Vector2i
 				var tile_amount: int = tileset_dict.tile_amount
 				for j in tile_amount:
 					var image_data := zip_reader.read_file("tilesets/%s/%s" % [i, j])
@@ -430,8 +446,9 @@ func open_pxo_file(
 						tileset.add_tile(image, null, 0)
 					else:
 						tileset.tiles[j].image = image
+			var cel_tilemap_script := _cls("res://src/Classes/Cels/CelTileMap.gd")
 			for cel in new_project.get_all_pixel_cels():
-				if cel is CelTileMap:
+				if is_instance_of(cel, cel_tilemap_script):
 					cel.find_times_used_of_tiles()
 		zip_reader.close()
 	if new_project.export_directory_path.is_empty():
@@ -473,7 +490,7 @@ func open_pxo_file(
 	return new_project
 
 
-func open_v0_pxo_file(path: String, empty_project: bool, transient := false) -> Project:
+func open_v0_pxo_file(path: String, empty_project: bool, transient := false):
 	var file := FileAccess.open_compressed(path, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
 	if FileAccess.get_open_error() == ERR_FILE_UNRECOGNIZED:
 		# If the file is not compressed open it raw (pre-v0.7)
@@ -497,13 +514,16 @@ func open_v0_pxo_file(path: String, empty_project: bool, transient := false) -> 
 		file.close()
 		return null
 
-	var new_project: Project
+	var new_project
 	if empty_project:
 		new_project = Global.current_project
 		_reset_reused_empty_project(new_project, path.uri_decode().get_file().get_basename())
 	else:
-		new_project = Project.new(
-			[], path.uri_decode().get_file().get_basename(), Vector2i(64, 64), transient
+		new_project = _cls("res://src/Classes/Project.gd").new(
+			_typed_frames(),
+			path.uri_decode().get_file().get_basename(),
+			Vector2i(64, 64),
+			transient
 		)
 	new_project.deserialize(result, null, file)
 	if result.has("brushes"):
@@ -516,7 +536,7 @@ func open_v0_pxo_file(path: String, empty_project: bool, transient := false) -> 
 			)
 			new_project.brushes.append(image)
 			if not transient and is_instance_valid(Global.brushes_popup):
-				Brushes.add_project_brush(image)
+				_cls("res://src/UI/Buttons/BrushesPopup.gd").call(&"add_project_brush", image)
 
 	if result.has("tile_mask") and result.has("has_mask"):
 		if result.has_mask:
@@ -566,13 +586,13 @@ func save_pxo_file(
 	path: String,
 	autosave: bool,
 	include_blended := false,
-	project := Global.current_project,
+	project = Global.current_project,
 	quiet := false
 ) -> bool:
 	project.initialize_attribution_data()
 	if not ProjectIdentityScript.is_valid_uuid(project.project_uuid):
 		project.project_uuid = ProjectIdentityScript.generate_uuid()
-	var serialized_data := project.serialize()
+	var serialized_data: Dictionary = project.serialize()
 	if not serialized_data:
 		if not quiet and is_instance_valid(Global.error_dialog):
 			Global.popup_error(
@@ -624,10 +644,10 @@ func save_pxo_file(
 	zip_packer.compression_level = ZIPPacker.COMPRESSION_NONE
 	archive.add("mimetype", "application/x-pixelorama".to_utf8_buffer())
 
-	var current_frame := project.frames[project.current_frame]
+	var current_frame = project.frames[project.current_frame]
 	# Generate a preview image of the current frame.
 	# File managers can later use this as a thumbnail for pxo files.
-	var preview := project.new_empty_image()
+	var preview: Image = project.new_empty_image()
 	DrawingAlgos.blend_layers(preview, current_frame, Vector2i.ZERO, project)
 	var new_width := maxi(1, preview.get_width())
 	var new_height := maxi(1, preview.get_height())
@@ -645,10 +665,11 @@ func save_pxo_file(
 	archive.add("preview.png", scaled_preview.save_png_to_buffer())
 	zip_packer.compression_level = default_zip_level
 
+	var pixel_cel_script := _cls("res://src/Classes/Cels/PixelCel.gd")
 	var frame_index := 1
 	for frame in project.frames:
 		if not autosave and include_blended:
-			var blended := project.new_empty_image()
+			var blended: Image = project.new_empty_image()
 			if frame == current_frame:
 				blended = preview
 			else:
@@ -656,8 +677,8 @@ func save_pxo_file(
 			archive.add("image_data/final_images/%s" % frame_index, blended.get_data())
 		var cel_index := 1
 		for cel in frame.cels:
-			if cel is PixelCel:
-				var cel_image := cel.get_image() as ImageExtended
+			if is_instance_of(cel, pixel_cel_script):
+				var cel_image = cel.get_image()
 				if not is_instance_valid(cel_image):
 					archive.check(ERR_INVALID_DATA)
 					break
@@ -679,7 +700,7 @@ func save_pxo_file(
 		archive.add("image_data/brushes/brush_%s" % brush_index, brush.get_data())
 		brush_index += 1
 	for i in project.reference_images.size():
-		var reference_image := project.reference_images[i]
+		var reference_image = project.reference_images[i]
 		archive.add(
 			"image_data/reference_images/reference_%s" % i,
 			reference_image.texture.get_image().get_data()
@@ -687,12 +708,12 @@ func save_pxo_file(
 	if project.tiles.has_mask:
 		archive.add("image_data/tile_map", project.tiles.tile_mask.get_data())
 	for i in project.tilesets.size():
-		var tileset := project.tilesets[i]
+		var tileset = project.tilesets[i]
 		var tileset_path := "tilesets/%s" % i
 		for j in tileset.tiles.size():
-			var tile := tileset.tiles[j]
+			var tile = tileset.tiles[j]
 			archive.add(tileset_path.path_join(str(j)), tile.image.get_data())
-	var layers_3d := project.get_all_3d_layers()
+	var layers_3d: Array = project.get_all_3d_layers()
 	for i in layers_3d.size():
 		var scene := PackedScene.new()
 		archive.check(scene.pack(layers_3d[i].viewport))
@@ -702,9 +723,9 @@ func save_pxo_file(
 		archive.check(ResourceSaver.save(scene, scene_file))
 		archive.add_file("scene/%s" % i, scene_file)
 		DirAccess.remove_absolute(scene_file)
-	var audio_layers := project.get_all_audio_layers(false)
+	var audio_layers: Array = project.get_all_audio_layers(false)
 	for i in audio_layers.size():
-		var layer := audio_layers[i]
+		var layer = audio_layers[i]
 		var audio_path := "audio/%s" % i
 		if layer.audio is AudioStreamMP3:
 			if layer.audio.data.is_empty():
@@ -754,9 +775,9 @@ func save_pxo_file(
 
 
 func finalize_project_save(
-	path: String, project: Project, announce_save := true, clear_dirty := true
+	path: String, project, announce_save := true, clear_dirty := true
 ) -> void:
-	var first_managed_path := project.save_path.is_empty()
+	var first_managed_path := str(project.save_path).is_empty()
 	project.save_path = path
 	_commit_saved_preview(path, project)
 	if clear_dirty and project.has_changed:
@@ -794,12 +815,14 @@ func finalize_project_save(
 
 
 func open_image_as_new_tab(path: String, image: Image) -> void:
-	var project := Project.new([], path.uri_decode().get_file(), image.get_size())
-	var layer := PixelLayer.new(project)
+	var project = _cls("res://src/Classes/Project.gd").new(
+		_typed_frames(), path.uri_decode().get_file(), image.get_size()
+	)
+	var layer = _cls("res://src/Classes/Layers/PixelLayer.gd").new(project)
 	project.layers.append(layer)
 	Global.projects.append(project)
 
-	var frame := Frame.new()
+	var frame = _cls("res://src/Classes/Frame.gd").new()
 	image.convert(project.get_image_format())
 	frame.cels.append(layer.new_cel_from_image(image))
 
@@ -813,13 +836,16 @@ func open_image_as_spritesheet_tab_smart(
 	if sliced_rects.size() == 0:  # Image is empty sprite (manually set data to be consistent)
 		frame_size = image.get_size()
 		sliced_rects.append(Rect2i(Vector2i.ZERO, frame_size))
-	var project := Project.new([], path.uri_decode().get_file(), frame_size)
-	var layer := PixelLayer.new(project)
+	var project = _cls("res://src/Classes/Project.gd").new(
+		_typed_frames(), path.uri_decode().get_file(), frame_size
+	)
+	var layer = _cls("res://src/Classes/Layers/PixelLayer.gd").new(project)
 	project.layers.append(layer)
 	Global.projects.append(project)
+	var frame_script := _cls("res://src/Classes/Frame.gd")
 	for rect in sliced_rects:
 		var offset: Vector2 = (0.5 * (frame_size - rect.size)).floor()
-		var frame := Frame.new()
+		var frame = frame_script.new()
 		var cropped_image := Image.create(
 			frame_size.x, frame_size.y, false, project.get_image_format()
 		)
@@ -837,10 +863,13 @@ func open_image_as_spritesheet_tab(
 	vert = mini(vert, image.get_size().y)
 	var frame_width := image.get_size().x / horiz
 	var frame_height := image.get_size().y / vert
-	var project := Project.new([], path.uri_decode().get_file(), Vector2(frame_width, frame_height))
-	var layer := PixelLayer.new(project)
+	var project = _cls("res://src/Classes/Project.gd").new(
+		_typed_frames(), path.uri_decode().get_file(), Vector2(frame_width, frame_height)
+	)
+	var layer = _cls("res://src/Classes/Layers/PixelLayer.gd").new(project)
 	project.layers.append(layer)
 	Global.projects.append(project)
+	var frame_script := _cls("res://src/Classes/Frame.gd")
 	for yy in range(vert):
 		for xx in range(horiz):
 			var cropped_image := image.get_region(
@@ -849,7 +878,7 @@ func open_image_as_spritesheet_tab(
 			if not detect_empty:
 				if cropped_image.get_used_rect().size == Vector2i.ZERO:
 					continue  # We don't need this Frame
-			var frame := Frame.new()
+			var frame = frame_script.new()
 			project.size = cropped_image.get_size()
 			cropped_image.convert(project.get_image_format())
 			frame.cels.append(layer.new_cel_from_image(cropped_image))
@@ -866,7 +895,7 @@ func open_image_as_spritesheet_layer_smart(
 	frame_size: Vector2i
 ) -> void:
 	# Resize canvas to if "frame_size.x" or "frame_size.y" is too large
-	var project := Global.current_project
+	var project = Global.current_project
 	var project_width := maxi(frame_size.x, project.size.x)
 	var project_height := maxi(frame_size.y, project.size.y)
 	if project.size < Vector2i(project_width, project_height):
@@ -879,8 +908,9 @@ func open_image_as_spritesheet_layer_smart(
 	var new_frames := []
 	var frame_indices := PackedInt32Array([])
 	# Create new layer for spritesheet
-	var layer := PixelLayer.new(project, file_name)
-	var cels: Array[PixelCel] = []
+	var layer = _cls("res://src/Classes/Layers/PixelLayer.gd").new(project, file_name)
+	var cels: Array = []
+	var frame_script := _cls("res://src/Classes/Frame.gd")
 	for f in max_frames_size:
 		if f >= start_frame and f < (start_frame + sliced_rects.size()):
 			# Slice spritesheet
@@ -895,11 +925,11 @@ func open_image_as_spritesheet_layer_smart(
 			cels.append(layer.new_empty_cel())
 		# If amount of cels exceede our project frames, then add new frame
 		if cels.size() > project.frames.size():
-			var new_frame := Frame.new()
+			var new_frame = frame_script.new()
 			for l in range(project.layers.size()):  # Create as many cels as there are layers
 				new_frame.cels.append(project.layers[l].new_empty_cel())
 				if project.layers[l].new_cels_linked:
-					var prev_cel := project.frames[project.current_frame].cels[l]
+					var prev_cel = project.frames[project.current_frame].cels[l]
 					if prev_cel.link_set == null:
 						prev_cel.link_set = {}
 						project.undo_redo.add_do_method(
@@ -946,7 +976,7 @@ func open_image_as_spritesheet_layer(
 	var frame_height := image.get_size().y / vertical
 
 	# Resize canvas to if "frame_width" or "frame_height" is too large
-	var project := Global.current_project
+	var project = Global.current_project
 	var project_width := maxi(frame_width, project.size.x)
 	var project_height := maxi(frame_height, project.size.y)
 	if project.size < Vector2i(project_width, project_height):
@@ -958,9 +988,10 @@ func open_image_as_spritesheet_layer(
 	var new_frames := []
 	var frame_indices := PackedInt32Array([])
 	# Create new layer for spritesheet
-	var layer := PixelLayer.new(project, file_name)
+	var layer = _cls("res://src/Classes/Layers/PixelLayer.gd").new(project, file_name)
 	var cels := []
 	var tile_count := vertical * horizontal
+	var frame_script := _cls("res://src/Classes/Frame.gd")
 	for f in max_frames_size:
 		if f >= start_frame and f < start_frame + tile_count:  # Entered region of spritesheet
 			# Slice spritesheet
@@ -984,11 +1015,11 @@ func open_image_as_spritesheet_layer(
 			cels.append(layer.new_empty_cel())
 		# If amount of cels exceede our project frames, then add new frame
 		if cels.size() > project.frames.size():
-			var new_frame := Frame.new()
+			var new_frame = frame_script.new()
 			for l in range(project.layers.size()):  # Create as many cels as there are layers
 				new_frame.cels.append(project.layers[l].new_empty_cel())
 				if project.layers[l].new_cels_linked:
-					var prev_cel := project.frames[project.current_frame].cels[l]
+					var prev_cel = project.frames[project.current_frame].cels[l]
 					if prev_cel.link_set == null:
 						prev_cel.link_set = {}
 						project.undo_redo.add_do_method(
@@ -1020,29 +1051,30 @@ func open_image_as_spritesheet_layer(
 
 
 func open_image_at_cel(image: Image, layer_index := 0, frame_index := 0) -> void:
-	var project := Global.current_project
+	var project = Global.current_project
 	var project_width := maxi(image.get_width(), project.size.x)
 	var project_height := maxi(image.get_height(), project.size.y)
 	if project.size < Vector2i(project_width, project_height):
 		DrawingAlgos.resize_canvas(project_width, project_height, 0, 0)
 	project.undo_redo.create_action("Replaced Cel")
 
-	var cel := project.frames[frame_index].cels[layer_index]
-	if not cel is PixelCel:
+	var cel = project.frames[frame_index].cels[layer_index]
+	if not is_instance_of(cel, _cls("res://src/Classes/Cels/PixelCel.gd")):
 		return
 	image.convert(project.get_image_format())
-	var cel_image := (cel as PixelCel).get_image()
+	var cel_image = cel.get_image()
 	var undo_data := {}
-	if cel is CelTileMap:
-		undo_data[cel] = (cel as CelTileMap).serialize_undo_data()
+	var cel_tilemap_script := _cls("res://src/Classes/Cels/CelTileMap.gd")
+	if is_instance_of(cel, cel_tilemap_script):
+		undo_data[cel] = cel.serialize_undo_data()
 	cel_image.add_data_to_dictionary(undo_data)
 	cel_image.fill(0)
 	cel_image.blit_rect(image, Rect2i(Vector2i.ZERO, image.get_size()), Vector2i.ZERO)
 	cel_image.convert_rgb_to_indexed()
 	var redo_data := {}
-	if cel is CelTileMap:
-		(cel as CelTileMap).update_tilemap()
-		redo_data[cel] = (cel as CelTileMap).serialize_undo_data()
+	if is_instance_of(cel, cel_tilemap_script):
+		cel.update_tilemap()
+		redo_data[cel] = cel.serialize_undo_data()
 	cel_image.add_data_to_dictionary(redo_data)
 	project.deserialize_cel_undo_data(redo_data, undo_data)
 	project.undo_redo.add_do_property(project, "selected_cels", [])
@@ -1060,17 +1092,18 @@ func open_image_at_cel(image: Image, layer_index := 0, frame_index := 0) -> void
 
 
 func open_image_as_new_frame(
-	image: Image, layer_index := 0, project := Global.current_project, undo := true
+	image: Image, layer_index := 0, project = Global.current_project, undo := true
 ) -> void:
 	var project_width := maxi(image.get_width(), project.size.x)
 	var project_height := maxi(image.get_height(), project.size.y)
 	if project.size < Vector2i(project_width, project_height):
 		DrawingAlgos.resize_canvas(project_width, project_height, 0, 0)
 
-	var frame := Frame.new()
+	var frame = _cls("res://src/Classes/Frame.gd").new()
+	var pixel_layer_script := _cls("res://src/Classes/Layers/PixelLayer.gd")
 	for i in project.layers.size():
-		var layer := project.layers[i]
-		if i == layer_index and layer is PixelLayer:
+		var layer = project.layers[i]
+		if i == layer_index and is_instance_of(layer, pixel_layer_script):
 			image.convert(project.get_image_format())
 			var cel_image := Image.create(
 				project_width, project_height, false, project.get_image_format()
@@ -1096,12 +1129,12 @@ func open_image_as_new_frame(
 
 
 func open_image_as_new_layer(image: Image, file_name: String, frame_index := 0) -> void:
-	var project := Global.current_project
+	var project = Global.current_project
 	var project_width := maxi(image.get_width(), project.size.x)
 	var project_height := maxi(image.get_height(), project.size.y)
 	if project.size < Vector2i(project_width, project_height):
 		DrawingAlgos.resize_canvas(project_width, project_height, 0, 0)
-	var layer := PixelLayer.new(project, file_name)
+	var layer = _cls("res://src/Classes/Layers/PixelLayer.gd").new(project, file_name)
 	var cels := []
 
 	Global.current_project.undo_redo.create_action("Add Layer")
@@ -1132,8 +1165,8 @@ func open_image_as_new_layer(image: Image, file_name: String, frame_index := 0) 
 
 
 func import_reference_image_from_image(image: Image) -> void:
-	var project := Global.current_project
-	var ri := ReferenceImage.new()
+	var project = Global.current_project
+	var ri = _cls("res://src/UI/ReferenceImages/ReferenceImage.gd").new()
 	ri.project = project
 	ri.create_from_image(image)
 	Global.canvas.reference_image_container.add_child(ri)
@@ -1147,7 +1180,7 @@ func open_image_as_tileset(
 	vert: int,
 	tile_shape: TileSet.TileShape,
 	tile_offset_axis: TileSet.TileOffsetAxis,
-	project := Global.current_project,
+	project = Global.current_project,
 	detect_empty := true
 ) -> void:
 	image.convert(project.get_image_format())
@@ -1156,7 +1189,7 @@ func open_image_as_tileset(
 	var frame_width := image.get_size().x / horiz
 	var frame_height := image.get_size().y / vert
 	var tile_size := Vector2i(frame_width, frame_height)
-	var tileset := TileSetCustom.new(
+	var tileset = _cls("res://src/Classes/TileSetCustom.gd").new(
 		tile_size, path.uri_decode().get_basename().get_file(), tile_shape
 	)
 	tileset.tile_offset_axis = tile_offset_axis
@@ -1180,13 +1213,13 @@ func open_image_as_tileset_smart(
 	tile_size: Vector2i,
 	tile_shape: TileSet.TileShape,
 	tile_offset_axis: TileSet.TileOffsetAxis,
-	project := Global.current_project
+	project = Global.current_project
 ) -> void:
 	image.convert(project.get_image_format())
 	if sliced_rects.size() == 0:  # Image is empty sprite (manually set data to be consistent)
 		tile_size = image.get_size()
 		sliced_rects.append(Rect2i(Vector2i.ZERO, tile_size))
-	var tileset := TileSetCustom.new(
+	var tileset = _cls("res://src/Classes/TileSetCustom.gd").new(
 		tile_size, path.uri_decode().get_basename().get_file(), tile_shape
 	)
 	tileset.tile_offset_axis = tile_offset_axis
@@ -1201,8 +1234,8 @@ func open_image_as_tileset_smart(
 	project.tilesets.append(tileset)
 
 
-func set_new_imported_tab(project: Project, path: String) -> void:
-	var prev_project_empty := Global.current_project.is_empty()
+func set_new_imported_tab(project, path: String) -> void:
+	var prev_project_empty := bool(Global.current_project.is_empty())
 	var prev_project_pos := Global.current_project_index
 
 	var file_name := path.uri_decode().get_file()
@@ -1238,8 +1271,10 @@ func open_3d_scene_file(path: String) -> void:
 	var gltf_scene_root_node := gltf_document_load.generate_scene(gltf_state_load)
 	if not is_instance_valid(gltf_scene_root_node):
 		return
-	var project := Global.current_project
-	var new_layer := Layer3D.new(project, path.get_basename().get_file())
+	var project = Global.current_project
+	var new_layer = _cls("res://src/Classes/Layers/Layer3D.gd").new(
+		project, path.get_basename().get_file()
+	)
 	new_layer.add_new_node(gltf_scene_root_node)
 	Global.animation_timeline.add_layer(new_layer, project)
 
@@ -1252,12 +1287,13 @@ func open_audio_file(path: String) -> void:
 		audio_stream = AudioStreamWAV.load_from_file(path)
 	if not is_instance_valid(audio_stream):
 		return
-	var project := Global.current_project
+	var project = Global.current_project
+	var audio_layer_script := _cls("res://src/Classes/Layers/AudioLayer.gd")
 	for layer in project.layers:
-		if layer is AudioLayer and not is_instance_valid(layer.audio):
+		if is_instance_of(layer, audio_layer_script) and not is_instance_valid(layer.audio):
 			layer.audio = audio_stream
 			return
-	var new_layer := AudioLayer.new(project, path.uri_decode().get_basename().get_file())
+	var new_layer = audio_layer_script.new(project, path.uri_decode().get_basename().get_file())
 	new_layer.audio = audio_stream
 	Global.animation_timeline.add_layer(new_layer, project)
 
@@ -1271,7 +1307,7 @@ func open_font_file(path: String) -> FontFile:
 	return font_file
 
 
-func _reset_reused_empty_project(project: Project, next_name: String) -> void:
+func _reset_reused_empty_project(project, next_name: String) -> void:
 	project.frames = []
 	project.layers = []
 	project.animation_tags.clear()
@@ -1284,7 +1320,7 @@ func _reset_reused_empty_project(project: Project, next_name: String) -> void:
 	project.name = next_name
 
 
-func _discard_uncommitted_project(project: Project, created_tab_index: int) -> void:
+func _discard_uncommitted_project(project, created_tab_index: int) -> void:
 	if (
 		created_tab_index >= 0
 		and is_instance_valid(Global.tabs)
@@ -1301,30 +1337,34 @@ func open_gif_file(path: String) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
 		return false
-	var importer := GifImporter.new(file)
+	var gif_importer_cls: Variant = _cls("res://addons/gdgifexporter/importer.gd")
+	var importer = gif_importer_cls.new(file)
 	var result = importer.import()
 	file.close()
-	if result != GifImporter.Error.OK:
+	if result != gif_importer_cls.Error.OK:
 		printerr("An error has occurred while importing: %d" % [result])
 		return false
-	var imported_frames := importer.frames
+	var imported_frames: Array = importer.frames
 	if imported_frames.size() == 0:
 		printerr("An error has occurred while importing the gif")
 		return false
-	var new_project := Project.new([], path.uri_decode().get_file().get_basename())
+	var new_project = _cls("res://src/Classes/Project.gd").new(
+		_typed_frames(), path.uri_decode().get_file().get_basename()
+	)
 	var size := Vector2i(importer.get_logical_screen_width(), importer.get_logical_screen_height())
 	new_project.size = size
 	new_project.fps = 1.0
-	var layer := PixelLayer.new(new_project)
+	var layer = _cls("res://src/Classes/Layers/PixelLayer.gd").new(new_project)
 	new_project.layers.append(layer)
+	var frame_script := _cls("res://src/Classes/Frame.gd")
 	for gif_frame in imported_frames:
-		var frame_image := gif_frame.image
+		var frame_image: Image = gif_frame.image
 		frame_image.crop(new_project.size.x, new_project.size.y)
-		var cel := layer.new_cel_from_image(frame_image)
-		var delay := gif_frame.delay
+		var cel = layer.new_cel_from_image(frame_image)
+		var delay := float(gif_frame.delay)
 		if delay <= 0.0:
 			delay = 0.1
-		var frame := Frame.new([cel], delay)
+		var frame = frame_script.new(_typed_cels([cel]), delay)
 		new_project.frames.append(frame)
 	new_project.save_path = path.get_basename() + ".pxo"
 	new_project.file_name = new_project.name
@@ -1352,16 +1392,23 @@ func open_ora_file(path: String) -> bool:
 		zip_reader.close()
 		return false
 	var tabs_before := Global.tabs.get_tab_count() if is_instance_valid(Global.tabs) else 0
-	var new_project := Project.new([Frame.new()], path.uri_decode().get_file().get_basename())
+	var frame_script := _cls("res://src/Classes/Frame.gd")
+	var new_project = _cls("res://src/Classes/Project.gd").new(
+		_typed_frames([frame_script.new()]), path.uri_decode().get_file().get_basename()
+	)
 	var created_tab_index := (
 		Global.tabs.get_tab_count() - 1
 		if is_instance_valid(Global.tabs) and Global.tabs.get_tab_count() > tabs_before
 		else -1
 	)
 	new_project.clear_attribution_data()
-	var selected_layer: BaseLayer
+	var selected_layer
 	var stacks_found := 0
-	var current_stack: Array[GroupLayer] = []
+	var current_stack: Array = []
+	var group_layer_script := _cls("res://src/Classes/Layers/GroupLayer.gd")
+	var pixel_layer_script := _cls("res://src/Classes/Layers/PixelLayer.gd")
+	var base_layer_cls: Variant = _cls("res://src/Classes/Layers/BaseLayer.gd")
+	var pixel_cel_script := _cls("res://src/Classes/Cels/PixelCel.gd")
 	while parser.read() != ERR_FILE_EOF:
 		if parser.get_node_type() == XMLParser.NODE_ELEMENT:
 			var node_name := parser.get_node_name()
@@ -1376,17 +1423,17 @@ func open_ora_file(path: String) -> bool:
 				for prev_layer in new_project.layers:
 					prev_layer.index += 1
 				var layer_name := parser.get_named_attribute_value_safe("name")
-				var layer: BaseLayer
+				var layer
 				if node_name == "stack":
 					stacks_found += 1
 					if stacks_found == 1:
 						continue
-					layer = GroupLayer.new(new_project, layer_name)
+					layer = group_layer_script.new(new_project, layer_name)
 					if current_stack.size() > 0:
 						layer.parent = current_stack[-1]
 					current_stack.append(layer)
 				else:
-					layer = PixelLayer.new(new_project, layer_name)
+					layer = pixel_layer_script.new(new_project, layer_name)
 					if current_stack.size() > 0:
 						layer.parent = current_stack[-1]
 				new_project.layers.insert(0, layer)
@@ -1401,39 +1448,39 @@ func open_ora_file(path: String) -> bool:
 				var blend_mode := parser.get_named_attribute_value_safe("composite-op")
 				match blend_mode:
 					"svg:multiply":
-						layer.blend_mode = BaseLayer.BlendModes.MULTIPLY
+						layer.blend_mode = base_layer_cls.BlendModes.MULTIPLY
 					"svg:screen":
-						layer.blend_mode = BaseLayer.BlendModes.SCREEN
+						layer.blend_mode = base_layer_cls.BlendModes.SCREEN
 					"svg:overlay":
-						layer.blend_mode = BaseLayer.BlendModes.OVERLAY
+						layer.blend_mode = base_layer_cls.BlendModes.OVERLAY
 					"svg:darken":
-						layer.blend_mode = BaseLayer.BlendModes.DARKEN
+						layer.blend_mode = base_layer_cls.BlendModes.DARKEN
 					"svg:lighten":
-						layer.blend_mode = BaseLayer.BlendModes.LIGHTEN
+						layer.blend_mode = base_layer_cls.BlendModes.LIGHTEN
 					"svg:color-dodge":
-						layer.blend_mode = BaseLayer.BlendModes.COLOR_DODGE
+						layer.blend_mode = base_layer_cls.BlendModes.COLOR_DODGE
 					"svg:hard-light":
-						layer.blend_mode = BaseLayer.BlendModes.HARD_LIGHT
+						layer.blend_mode = base_layer_cls.BlendModes.HARD_LIGHT
 					"svg:soft-light":
-						layer.blend_mode = BaseLayer.BlendModes.SOFT_LIGHT
+						layer.blend_mode = base_layer_cls.BlendModes.SOFT_LIGHT
 					"svg:difference":
-						layer.blend_mode = BaseLayer.BlendModes.DIFFERENCE
+						layer.blend_mode = base_layer_cls.BlendModes.DIFFERENCE
 					"svg:color":
-						layer.blend_mode = BaseLayer.BlendModes.COLOR
+						layer.blend_mode = base_layer_cls.BlendModes.COLOR
 					"svg:luminosity":
-						layer.blend_mode = BaseLayer.BlendModes.LUMINOSITY
+						layer.blend_mode = base_layer_cls.BlendModes.LUMINOSITY
 					"svg:hue":
-						layer.blend_mode = BaseLayer.BlendModes.HUE
+						layer.blend_mode = base_layer_cls.BlendModes.HUE
 					"svg:saturation":
-						layer.blend_mode = BaseLayer.BlendModes.SATURATION
+						layer.blend_mode = base_layer_cls.BlendModes.SATURATION
 					"svg:dst-out":
-						layer.blend_mode = BaseLayer.BlendModes.ERASE
+						layer.blend_mode = base_layer_cls.BlendModes.ERASE
 					_:
 						if "divide" in blend_mode:  # For example, krita:divide
-							layer.blend_mode = BaseLayer.BlendModes.DIVIDE
+							layer.blend_mode = base_layer_cls.BlendModes.DIVIDE
 				# Create cel
-				var cel := layer.new_empty_cel()
-				if cel is PixelCel:
+				var cel = layer.new_empty_cel()
+				if is_instance_of(cel, pixel_cel_script):
 					var image_path := parser.get_named_attribute_value_safe("src")
 					var image_data := zip_reader.read_file(image_path)
 					var image := Image.new()
@@ -1468,7 +1515,9 @@ func open_piskel_file(path: String) -> void:
 		return
 	var piskel: Dictionary = file_json.piskel
 	var project_name: String = piskel.get("name", path.uri_decode().get_file().get_basename())
-	var new_project := Project.new([], project_name)
+	var new_project = _cls("res://src/Classes/Project.gd").new(_typed_frames(), project_name)
+	var pixel_layer_script := _cls("res://src/Classes/Layers/PixelLayer.gd")
+	var frame_script := _cls("res://src/Classes/Frame.gd")
 	new_project.clear_attribution_data()
 	new_project.size = Vector2i(piskel.width, piskel.height)
 	new_project.fps = piskel.fps
@@ -1478,12 +1527,12 @@ func open_piskel_file(path: String) -> void:
 	for i in piskel.layers.size():
 		var piskel_layer_str = piskel.layers[i]
 		var piskel_layer: Dictionary = JSON.parse_string(piskel_layer_str)
-		var layer := PixelLayer.new(new_project, piskel_layer.name)
+		var layer = pixel_layer_script.new(new_project, piskel_layer.name)
 		layer.opacity = piskel_layer.opacity
 		layer.index = i
 		if piskel_layer.frameCount > n_of_frames:
 			for j in range(n_of_frames, piskel_layer.frameCount):
-				var frame := Frame.new()
+				var frame = frame_script.new()
 				new_project.frames.append(frame)
 			n_of_frames = piskel_layer.frameCount
 		var layer_image: Image = null
@@ -1497,9 +1546,9 @@ func open_piskel_file(path: String) -> void:
 				var src_rect := Rect2i(Vector2i.ZERO, chunk_image.get_size())
 				layer_image.blend_rect(chunk_image, src_rect, Vector2i.ZERO)
 		for j in new_project.frames.size():
-			var region := Rect2i(Vector2i(j * new_project.size.x, 0), new_project.size)
+			var region := Rect2i(Vector2i(j * new_project.size.x, 0), Vector2i(new_project.size))
 			var cel_image := layer_image.get_region(region)
-			var cel := layer.new_cel_from_image(cel_image)
+			var cel = layer.new_cel_from_image(cel_image)
 			new_project.frames[j].cels.append(cel)
 		new_project.layers.append(layer)
 	new_project.order_layers()
@@ -1544,7 +1593,7 @@ func _on_Autosave_timeout() -> void:
 	if StoragePolicy.uses_managed_project_storage():
 		return
 	for i in Global.projects.size():
-		var project := Global.projects[i]
+		var project = Global.projects[i]
 		if project == null or project.is_transient:
 			continue
 		var p_name: String = project.file_name
@@ -1653,7 +1702,7 @@ func invalidate_cached_preview(path: String) -> void:
 	_saved_preview_order.erase(norm_path)
 
 
-func _remember_pending_preview(project: Project, preview_image: Image) -> void:
+func _remember_pending_preview(project, preview_image: Image) -> void:
 	if project == null or preview_image == null or preview_image.is_empty():
 		return
 	if _pending_project_previews.size() >= MAX_CACHED_SAVE_PREVIEWS:
@@ -1662,7 +1711,7 @@ func _remember_pending_preview(project: Project, preview_image: Image) -> void:
 	_pending_project_previews[project.get_instance_id()] = preview_image
 
 
-func _commit_saved_preview(path: String, project: Project) -> void:
+func _commit_saved_preview(path: String, project) -> void:
 	var norm_path := _normalized_save_path(path)
 	if norm_path.is_empty():
 		return
@@ -1693,3 +1742,17 @@ func _normalized_save_path(path: String) -> String:
 	if path.is_empty():
 		return ""
 	return ProjectSettings.globalize_path(path).replace("\\", "/").simplify_path()
+
+
+func _cls(path: String) -> Script:
+	if not _script_cache.has(path):
+		_script_cache[path] = load(path)
+	return _script_cache[path] as Script
+
+
+func _typed_frames(items: Array = []) -> Array:
+	return Array(items, TYPE_OBJECT, &"RefCounted", _cls("res://src/Classes/Frame.gd"))
+
+
+func _typed_cels(items: Array = []) -> Array:
+	return Array(items, TYPE_OBJECT, &"RefCounted", _cls("res://src/Classes/Cels/BaseCel.gd"))

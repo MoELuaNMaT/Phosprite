@@ -340,7 +340,7 @@ func selection_map_changed() -> void:
 	has_selection = !selection_map.is_invisible()
 	if has_selection:
 		prev_selection_map.copy_from(selection_map)
-	var transformation_handles := Global.canvas.selection.transformation_handles
+	var transformation_handles := (Global.canvas as Canvas).selection.transformation_handles
 	if has_selection:
 		var used_map := SelectionMap.new()
 		used_map.copy_from(selection_map.get_region(selection_map.get_used_rect()))
@@ -823,7 +823,10 @@ func change_cel(new_frame: int, new_layer := -1) -> void:
 		new_layer = current_layer
 	# A floating paste stays separate when changing layers in the same frame.
 	# Frame changes still confirm it so the preview cannot leak across frames.
-	var pending_paste := is_instance_valid(Global.canvas) and Global.canvas.selection.is_pasting
+	var pending_paste := (
+		is_instance_valid(Global.canvas as Canvas)
+		and (Global.canvas as Canvas).selection.is_pasting
+	)
 	if not pending_paste or new_frame != current_frame:
 		Global.transform_content_confirmed.emit(self)
 

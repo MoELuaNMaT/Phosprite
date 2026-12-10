@@ -33,7 +33,7 @@ func show_dialog(
 	old_duration = 0
 	duration_slider.value = 0
 	if is_editing:
-		var animation_tag := Global.current_project.animation_tags[tag_id]
+		var animation_tag := (Global.current_project as Project).animation_tags[tag_id]
 		name_line_edit.text = animation_tag.name
 		color_picker_button.color = animation_tag.color
 		for i in range(animation_tag.from - 1, animation_tag.to):
@@ -69,7 +69,7 @@ static func _default_tag_color() -> Color:
 func _on_confirmed() -> void:
 	var tag_name := name_line_edit.text
 	var tag_color := color_picker_button.color
-	var tag_to := clampi(to_spinbox.value, 0, Global.current_project.frames.size())
+	var tag_to := clampi(to_spinbox.value, 0, (Global.current_project as Project).frames.size())
 	var tag_from := clampi(from_spinbox.value, 0, tag_to)
 	if abs(old_duration - duration_slider.value) > 0.01:  # is_equal_approx is buggy
 		# Spread the new duration weighted by their individual duration
@@ -111,7 +111,7 @@ func _on_confirmed() -> void:
 func _on_custom_action(action: StringName) -> void:
 	if action != &"delete_tag":
 		return
-	var new_animation_tags := Global.current_project.animation_tags.duplicate()
+	var new_animation_tags := (Global.current_project as Project).animation_tags.duplicate()
 	new_animation_tags.remove_at(current_tag_id)
 	# Handle Undo/Redo
 	Global.current_project.undo_redo.create_action("Delete Frame Tag")

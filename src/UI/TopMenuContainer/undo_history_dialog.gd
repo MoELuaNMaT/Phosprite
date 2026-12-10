@@ -4,7 +4,7 @@ extends AcceptDialog
 
 
 func _on_visibility_changed() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var version := project.undo_redo.get_version()
 	var history_count := project.undo_redo.get_history_count()
 	if not is_instance_valid(item_list):
@@ -20,7 +20,7 @@ func _on_visibility_changed() -> void:
 
 
 func _on_item_list_item_selected(index: int) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var history_count := project.undo_redo.get_history_count()
 	var history_point := history_count - index + 1
 	while project.undo_redo.get_version() > history_point:

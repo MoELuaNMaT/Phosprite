@@ -129,7 +129,7 @@ func undo_redo_make_palette_local(palette: Palette, undo_redo: UndoRedo) -> void
 
 ## Setup palettes selector with available palettes
 func setup_palettes_selector() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project and ProjectFactoryScript.ensure_default_project_palettes(project):
 		project.has_changed = true
 	# Clear selector
@@ -321,7 +321,7 @@ func sort_pressed(id: Palettes.SortOptions) -> void:
 	# Make duplicates if required
 	var action_name := "Sort Palette"
 	var palette_to_sort := Palettes.current_palette
-	var undo_redo := Global.current_project.undo_redo
+	var undo_redo := (Global.current_project as Project).undo_redo
 	var undo_redo_action_created := false
 	if new_palette:
 		palette_to_sort = palette_to_sort.duplicate()
@@ -412,7 +412,7 @@ func _on_PaletteGrid_swatch_double_clicked(_mb: int, index: int, click_position:
 
 func _on_PaletteGrid_swatch_dropped(s_index: int, t_index: int) -> void:
 	var action_name: String = "Swatch dropped"
-	var undo_redo := Global.current_project.undo_redo
+	var undo_redo := (Global.current_project as Project).undo_redo
 	var palette_in_focus := Palettes.current_palette
 	var palette_is_local := palette_in_focus.is_project_palette
 	if not palette_is_local:
@@ -526,7 +526,7 @@ func _on_ColorPicker_color_changed(color: Color) -> void:
 
 
 func _on_colorpicker_visibility_changed() -> void:
-	var undo_redo := Global.current_project.undo_redo
+	var undo_redo := (Global.current_project as Project).undo_redo
 	if hidden_color_picker.get_picker().is_visible_in_tree():  # Editing started
 		undo_redo.create_action("Change swatch color")
 		var old_color := Palettes.current_palette_get_color(edited_swatch_index)
@@ -572,7 +572,7 @@ func _on_edit_palette_dialog_deleted(permanent: bool) -> void:
 
 func _project_switched() -> void:
 	setup_palettes_selector()
-	var proj_palette_name := Global.current_project.project_current_palette_name
+	var proj_palette_name := (Global.current_project as Project).project_current_palette_name
 	# Switch to the recent active project palette if it exists
 	if proj_palette_name != "":
 		Palettes.select_palette(proj_palette_name)
@@ -621,7 +621,7 @@ func _on_edit_palette_dialog_exported(path := "") -> void:
 
 
 func commit_undo() -> void:
-	var undo_redo := Global.current_project.undo_redo
+	var undo_redo := (Global.current_project as Project).undo_redo
 	undo_redo.add_undo_method(Global.general_undo)
 	undo_redo.add_do_method(Global.general_redo)
 	undo_redo.commit_action()
@@ -647,7 +647,7 @@ func _current_palette_add_color(color: Color, start_index := 0, select_mouse_but
 		if not palette_in_focus.colors.has(i):
 			index = i
 			break
-	var undo_redo := Global.current_project.undo_redo
+	var undo_redo := (Global.current_project as Project).undo_redo
 	# Palette edits are always project-local. The shared palette file changes only via Sync.
 	undo_redo.create_action("Add palette color")
 	palette_in_focus = undo_redo_get_or_create_local_version(palette_in_focus, undo_redo)
@@ -675,7 +675,7 @@ func _current_palette_add_color(color: Color, start_index := 0, select_mouse_but
 func _current_palette_undo_redo_remove_color(index := 0) -> void:
 	var old_color := Palettes.current_palette_get_color(index)
 	var palette_in_focus = Palettes.current_palette
-	var undo_redo := Global.current_project.undo_redo
+	var undo_redo := (Global.current_project as Project).undo_redo
 	# Palette edits are always project-local. The shared palette file changes only via Sync.
 	undo_redo.create_action("Remove palette color")
 	palette_in_focus = undo_redo_get_or_create_local_version(palette_in_focus, undo_redo)

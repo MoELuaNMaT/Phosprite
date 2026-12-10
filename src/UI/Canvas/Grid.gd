@@ -64,7 +64,7 @@ func _draw_cartesian_grid(grid_index: int, target_rect: Rect2i) -> void:
 	var grid := Global.grids[grid_index]
 	var grid_size := grid.grid_size
 	var grid_offset := grid.grid_offset
-	var cel := Global.current_project.get_current_cel()
+	var cel := (Global.current_project as Project).get_current_cel()
 	if cel is CelTileMap and grid_index == 0:
 		grid_size = (cel as CelTileMap).get_tile_size()
 		grid_offset = (cel as CelTileMap).offset
@@ -106,7 +106,7 @@ func _build_isometric_grid_points(grid_index: int, target_rect: Rect2i) -> Packe
 
 	var cell_size: Vector2 = grid.grid_size
 	var origin_offset: Vector2 = Vector2(grid.grid_offset - target_rect.position).posmodv(cell_size)
-	var cel := Global.current_project.get_current_cel()
+	var cel := (Global.current_project as Project).get_current_cel()
 	if cel is CelTileMap and grid_index == 0:
 		cell_size = (cel as CelTileMap).get_tile_size()
 		origin_offset = (cel as CelTileMap).offset
@@ -186,7 +186,7 @@ func _draw_pixelated_isometric_grid(grid_index: int, target_rect: Rect2i, stacke
 	var origin_offset: Vector2 = Vector2(grid.grid_offset - target_rect.position).posmodv(
 		cell_size + stack_offset
 	)
-	var cel := Global.current_project.get_current_cel()
+	var cel := (Global.current_project as Project).get_current_cel()
 	if cel is CelTileMap and grid_index == 0:
 		cell_size = (cel as CelTileMap).get_tile_size()
 		origin_offset = Vector2((cel as CelTileMap).offset - target_rect.position).posmodv(
@@ -214,7 +214,7 @@ func _draw_hexagonal_grid(grid_index: int, target_rect: Rect2i, pointy_top: bool
 	var grid := Global.grids[grid_index]
 	var grid_size := grid.grid_size
 	var grid_offset := grid.grid_offset
-	var cel := Global.current_project.get_current_cel()
+	var cel := (Global.current_project as Project).get_current_cel()
 	if cel is CelTileMap and grid_index == 0:
 		grid_size = (cel as CelTileMap).get_tile_size()
 		grid_offset = (cel as CelTileMap).offset
@@ -499,12 +499,12 @@ func get_isometric_polyline(
 
 
 func _on_project_about_to_switch() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.resized.is_connected(queue_redraw):
 		project.resized.disconnect(queue_redraw)
 
 
 func _on_project_switched() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not project.resized.is_connected(queue_redraw):
 		project.resized.connect(queue_redraw)

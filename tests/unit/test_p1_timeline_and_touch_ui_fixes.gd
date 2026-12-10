@@ -737,7 +737,7 @@ class TestAnimationTimeline:
 		_reindex_rows()
 
 	func _reindex_rows() -> void:
-		var project := Global.current_project
+		var project: Project = Global.current_project
 		if project == null:
 			return
 		var count := layer_vbox.get_child_count()

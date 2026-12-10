@@ -125,7 +125,7 @@ func _prepare_managed_main() -> void:
 func _cleanup_added_projects() -> void:
 	while Global.projects.size() > _baseline_project_count:
 		var index := Global.projects.size() - 1
-		var project := Global.projects[index]
+		var project: Project = Global.projects[index]
 		if index < Global.tabs.get_tab_count():
 			Global.tabs.remove_tab(index)
 		if not project.project_uuid.is_empty():

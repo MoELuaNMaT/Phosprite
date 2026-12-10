@@ -78,6 +78,7 @@ var mouse_velocity_max := 1000.0
 var alpha_min := 0.1
 var alpha_max := 1.0
 var brush_size_max_increment := 4
+var placing_tiles := false
 
 var tools: Dictionary[String, Tool] = {
 	"RectSelect":
@@ -309,7 +310,6 @@ Press %s to edit the last added basis""",
 	)
 }
 
-var _tool_button_scene := preload("res://src/UI/ToolsPanel/ToolButton.tscn")
 var _slots: Dictionary[MouseButton, Slot] = {}
 var _panels: Dictionary[MouseButton, Control] = {}
 var _curr_layer_type := Global.LayerTypes.PIXEL
@@ -328,6 +328,8 @@ var _last_position := Vector2i(Vector2.INF)
 var _active_last_document_position := Vector2i(Vector2.INF)
 var _runtime_ready := false
 var _editor_tools_initialized := false
+var _tool_button_scene: PackedScene
+var _script_cache: Dictionary = {}
 
 
 class Tool:
@@ -335,13 +337,31 @@ class Tool:
 	var display_name := ""
 	var scene_path: String
 	var scene: PackedScene
-	var icon: Texture2D
-	var cursor_icon: Texture2D
 	var shortcut := ""
 	var extra_hint := ""
 	var extra_shortcuts: PackedStringArray = []
 	var layer_types: PackedInt32Array = []
 	var button_node: BaseButton
+	var icon: Texture2D:
+		get:
+			if _icon == null and not name.is_empty():
+				var icon_path := "res://assets/graphics/tools/%s.png" % name.to_lower()
+				if ResourceLoader.exists(icon_path):
+					_icon = load(icon_path)
+			return _icon
+		set(value):
+			_icon = value
+	var cursor_icon: Texture2D:
+		get:
+			if _cursor_icon == null and not name.is_empty():
+				var cursor_path := "res://assets/graphics/tools/cursors/%s.png" % name.to_lower()
+				if ResourceLoader.exists(cursor_path):
+					_cursor_icon = load(cursor_path)
+			return _cursor_icon
+		set(value):
+			_cursor_icon = value
+	var _icon: Texture2D
+	var _cursor_icon: Texture2D
 
 	func _init(
 		_name: String,
@@ -359,8 +379,6 @@ class Tool:
 		layer_types = _layer_types
 		extra_hint = _extra_hint
 		extra_shortcuts = _extra_shortcuts
-		icon = load("res://assets/graphics/tools/%s.png" % name.to_lower())
-		cursor_icon = load("res://assets/graphics/tools/cursors/%s.png" % name.to_lower())
 
 	func instantiate_scene() -> Node:
 		if not is_instance_valid(scene):
@@ -505,8 +523,8 @@ func finalize_editor_tools_async() -> void:
 	# added by extensions), And to make sure projects loaded at startup have correct visible tools
 	await get_tree().process_frame
 	if Global.current_project != null and not Global.current_project.layers.is_empty():
-		var layer: BaseLayer = Global.current_project.layers[Global.current_project.current_layer]
-		var layer_type := layer.get_layer_type()
+		var layer = Global.current_project.layers[Global.current_project.current_layer]
+		var layer_type := int(layer.get_layer_type())
 		_show_relevant_tools(layer_type)
 	_runtime_ready = true
 	runtime_ready.emit()
@@ -558,6 +576,8 @@ func reset_options() -> void:
 
 
 func add_tool_button(t: Tool, insert_pos := -1) -> void:
+	if _tool_button_scene == null:
+		_tool_button_scene = load("res://src/UI/ToolsPanel/ToolButton.tscn") as PackedScene
 	var tool_button: BaseButton = _tool_button_scene.instantiate()
 	tool_button.name = t.name
 	tool_button.get_node("BackgroundLeft").modulate = Global.left_tool_color
@@ -597,9 +617,8 @@ func set_tool(tool_name: String, button: int) -> void:
 	slot.button = button
 	# Option labels insert/reorder children. Prepare them while the scene is
 	# detached, not inside BaseTool._ready() during live editor startup.
-	var tool_options := node as BaseTool
-	if tool_options != null:
-		tool_options.prepare_stacked_option_layout()
+	if node.has_method(&"prepare_stacked_option_layout"):
+		node.call(&"prepare_stacked_option_layout")
 	panel.add_child(slot.tool_node)
 
 	if _curr_layer_type == Global.LayerTypes.GROUP:
@@ -628,11 +647,12 @@ func synchronize_tool_panel(button: int) -> bool:
 	var panel := _panels[button]
 	if slot == null or panel == null or not is_instance_valid(slot.tool_node):
 		return false
+	var base_tool_script := _cls("res://src/Tools/BaseTool.gd")
 	for child in panel.get_children():
-		if child == slot.tool_node or child is not BaseTool:
+		if child == slot.tool_node or not is_instance_of(child, base_tool_script):
 			continue
-		var stale_tool := child as BaseTool
-		stale_tool.cancel_tool()
+		var stale_tool: Control = child
+		stale_tool.call(&"cancel_tool")
 		panel.remove_child(stale_tool)
 		stale_tool.queue_free()
 	if slot.tool_node.get_parent() != panel:
@@ -746,7 +766,7 @@ func get_assigned_color(button: int) -> Color:
 
 
 func get_mirrored_positions(
-	pos: Vector2i, project := Global.current_project, offset := 0
+	pos: Vector2i, project = Global.current_project, offset := 0
 ) -> Array[Vector2i]:
 	var positions: Array[Vector2i] = []
 	if horizontal_mirror:
@@ -776,16 +796,18 @@ func get_mirrored_positions(
 	return positions
 
 
-func calculate_mirror_horizontal(pos: Vector2i, project: Project, offset := 0) -> Vector2i:
+func calculate_mirror_horizontal(pos: Vector2i, project, offset := 0) -> Vector2i:
 	return Vector2i(project.x_symmetry_point - pos.x + offset, pos.y)
 
 
-func calculate_mirror_vertical(pos: Vector2i, project: Project, offset := 0) -> Vector2i:
+func calculate_mirror_vertical(pos: Vector2i, project, offset := 0) -> Vector2i:
 	return Vector2i(pos.x, project.y_symmetry_point - pos.y + offset)
 
 
-func calculate_mirror_diagonal(pos: Vector2i, project: Project, flipped := false) -> Vector2i:
-	var symmetry_point := project.x_minus_y_symmetry_point if flipped else project.xy_symmetry_point
+func calculate_mirror_diagonal(pos: Vector2i, project, flipped := false) -> Vector2i:
+	var symmetry_point: Vector2 = (
+		project.x_minus_y_symmetry_point if flipped else project.xy_symmetry_point
+	)
 	var symmetry_line := X_MINUS_Y_LINE if flipped else XY_LINE
 	var offset := Vector2(0.5, 0.5)
 	var local_pos := Vector2(pos) + offset - symmetry_point
@@ -796,7 +818,8 @@ func calculate_mirror_diagonal(pos: Vector2i, project: Project, flipped := false
 func is_placing_tiles() -> bool:
 	if Global.current_project.frames.size() == 0 or Global.current_project.layers.size() == 0:
 		return false
-	return Global.current_project.get_current_cel() is CelTileMap and TileSetPanel.placing_tiles
+	var current_cel = Global.current_project.get_current_cel()
+	return current_cel != null and current_cel.get_class_name() == "CelTileMap" and placing_tiles
 
 
 func selection_tool_has_selection() -> bool:
@@ -804,7 +827,7 @@ func selection_tool_has_selection() -> bool:
 		return false
 	for mouse_button in _slots:
 		var slot := _slots[mouse_button]
-		if slot.tool_node is BaseSelectionTool:
+		if _is_base_selection_tool(slot.tool_node):
 			return true
 	return false
 
@@ -936,7 +959,7 @@ func update_tool_cursors() -> void:
 
 
 func is_position_inside_document(position: Vector2i) -> bool:
-	var project := Global.current_project
+	var project = Global.current_project
 	if project == null:
 		return false
 	return Rect2i(Vector2i.ZERO, project.size).has_point(position)
@@ -948,7 +971,7 @@ func tool_allows_outside_document(button: int) -> bool:
 	var slot: Slot = _slots[button]
 	if not is_instance_valid(slot.tool_node):
 		return false
-	if slot.tool_node is BaseSelectionTool:
+	if _is_base_selection_tool(slot.tool_node):
 		return true
 	if StringName(slot.tool_node.name) in OUTSIDE_DOCUMENT_TOOL_NAMES:
 		return true
@@ -1009,11 +1032,11 @@ func handle_draw(position: Vector2i, event: InputEvent) -> void:
 			_active_last_document_position = Vector2i(Vector2.INF)
 	if Input.is_action_pressed(&"change_layer_automatically", true):
 		if event.is_action(&"activate_left_tool"):
-			if _slots[MOUSE_BUTTON_LEFT].tool_node is not BaseSelectionTool:
+			if not _is_base_selection_tool(_slots[MOUSE_BUTTON_LEFT].tool_node):
 				change_layer_automatically(draw_pos)
 				return
 		elif event.is_action(&"activate_right_tool"):
-			if _slots[MOUSE_BUTTON_RIGHT].tool_node is not BaseSelectionTool:
+			if not _is_base_selection_tool(_slots[MOUSE_BUTTON_RIGHT].tool_node):
 				change_layer_automatically(draw_pos)
 				return
 
@@ -1109,7 +1132,7 @@ func handle_draw(position: Vector2i, event: InputEvent) -> void:
 					# or cancellation so re-entering the document resumes the same stroke.
 					pass
 
-	var project := Global.current_project
+	var project = Global.current_project
 	var text := "[%s×%s]" % [project.size.x, project.size.y]
 	text += "    %s, %s" % [position.x, position.y]
 	if not _slots[MOUSE_BUTTON_LEFT].tool_node.cursor_text.is_empty():
@@ -1136,7 +1159,7 @@ func get_alpha_dynamic(strength := 1.0) -> float:
 
 
 func change_layer_automatically(pos: Vector2i) -> void:
-	var project := Global.current_project
+	var project = Global.current_project
 	pos = project.tiles.get_canon_position(pos)
 	if pos.x < 0 or pos.y < 0:
 		return
@@ -1145,9 +1168,9 @@ func change_layer_automatically(pos: Vector2i) -> void:
 	if pos.x > image.get_width() - 1 or pos.y > image.get_height() - 1:
 		return
 
-	var curr_frame := project.frames[project.current_frame]
+	var curr_frame = project.frames[project.current_frame]
 	for layer in project.layers.size():
-		var layer_index := (project.layers.size() - 1) - layer
+		var layer_index := int((project.layers.size() - 1) - layer)
 		if project.layers[layer_index].is_visible_in_hierarchy():
 			image = curr_frame.cels[layer_index].get_image()
 			var color := image.get_pixelv(pos)
@@ -1209,8 +1232,8 @@ func _prepare_stroke_start(position: Vector2i, draw_pos: Vector2i) -> void:
 
 
 func _cel_switched() -> void:
-	var layer: BaseLayer = Global.current_project.layers[Global.current_project.current_layer]
-	var layer_type := layer.get_layer_type()
+	var layer = Global.current_project.layers[Global.current_project.current_layer]
+	var layer_type := int(layer.get_layer_type())
 	# Do not make any changes when its the same type of layer, or an audio layer
 	if layer_type == _curr_layer_type or layer_type in [Global.LayerTypes.AUDIO]:
 		return
@@ -1260,3 +1283,16 @@ func is_active_tool_overlay_point(screen_point: Vector2) -> bool:
 		):
 			return true
 	return false
+
+
+func _cls(path: String) -> Script:
+	if not _script_cache.has(path):
+		_script_cache[path] = load(path)
+	return _script_cache[path] as Script
+
+
+func _is_base_selection_tool(node: Node) -> bool:
+	return (
+		is_instance_valid(node)
+		and is_instance_of(node, _cls("res://src/Tools/BaseSelectionTool.gd"))
+	)

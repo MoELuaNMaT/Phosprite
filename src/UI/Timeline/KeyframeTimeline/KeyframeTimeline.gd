@@ -47,7 +47,7 @@ func _ready() -> void:
 			break
 	await get_tree().process_frame
 	if not is_instance_valid(current_layer):
-		var project := Global.current_project
+		var project: Project = Global.current_project
 		current_layer = project.layers[project.current_layer]
 		await get_tree().process_frame
 	_on_track_scroll_container_resized()
@@ -80,7 +80,7 @@ func _on_cel_switched() -> void:
 	var v_scroll := track_scroll_container.scroll_vertical
 	track_scroll_container.ensure_control_visible(keyframe_timeline_cursor)
 	track_scroll_container.scroll_vertical = v_scroll
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var layer := project.layers[project.current_layer]
 	if layer == current_layer:
 		return
@@ -95,13 +95,13 @@ func _on_effects_added_removed() -> void:
 
 
 func _on_project_about_to_switch() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project.frames_updated.is_connected(_add_ui_frames):
 		project.frames_updated.disconnect(_add_ui_frames)
 
 
 func _on_project_switched() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	_add_ui_frames()
 	if not project.frames_updated.is_connected(_add_ui_frames):
 		project.frames_updated.connect(_add_ui_frames)
@@ -240,7 +240,7 @@ func _create_keyframe_button(
 
 
 func _add_ui_frames() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	for child in track_container.get_children():
 		child.custom_minimum_size.x = frame_ui_size * project.frames.size()
 
@@ -387,7 +387,7 @@ func append_keyframes_to_selection(rect: Rect2) -> void:
 
 
 func _on_keyframe_property_changed(new_value, property_name: String) -> void:
-	var undo_redo := Global.current_project.undo_redo
+	var undo_redo := (Global.current_project as Project).undo_redo
 	undo_redo.create_action("Change keyframe %s" % property_name, UndoRedo.MERGE_ENDS)
 	var last_key_button: KeyframeButton
 	for key_button in get_selected_keyframe_buttons():
@@ -445,7 +445,7 @@ func _update_keyframe_property_ui(dict: Dictionary, keyframe_id: int) -> void:
 
 
 func add_effect_keyframe(anim_obj: AnimatableObject, frame_index: int, param_name: String) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var next_keyframe_id := project.next_keyframe_id
 	selected_keyframes = [next_keyframe_id]
 	var undo_redo := project.undo_redo
@@ -461,7 +461,7 @@ func add_effect_keyframe(anim_obj: AnimatableObject, frame_index: int, param_nam
 
 
 func _on_keyframe_deleted(keyframe_id := -1) -> void:
-	var undo_redo := Global.current_project.undo_redo
+	var undo_redo := (Global.current_project as Project).undo_redo
 	undo_redo.create_action("Delete keyframe")
 	var keyframe_buttons: Array[KeyframeButton]
 	if keyframe_id == -1 or keyframe_id in selected_keyframes:
@@ -492,7 +492,7 @@ func _on_keyframe_deleted(keyframe_id := -1) -> void:
 
 
 func update_keyframe_positions() -> void:
-	var undo_redo := Global.current_project.undo_redo
+	var undo_redo := (Global.current_project as Project).undo_redo
 	undo_redo.create_action("Move keyframe(s)")
 
 	# param_dict → [{from, to, data}]

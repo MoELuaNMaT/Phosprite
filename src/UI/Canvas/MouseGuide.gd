@@ -36,7 +36,7 @@ func _input(event: InputEvent) -> void:
 	visible = true
 	if event is InputEventMouseMotion:
 		var mouse_point := get_local_mouse_position().snapped(Vector2(0.5, 0.5))
-		var project_size := Global.current_project.size
+		var project_size := (Global.current_project as Project).size
 		if Rect2(Vector2.ZERO, project_size).has_point(mouse_point):
 			visible = true
 		else:

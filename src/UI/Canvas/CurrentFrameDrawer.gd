@@ -4,7 +4,7 @@ var _fallback_texture: ImageTexture
 
 
 func _draw() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project == null or project.frames.is_empty():
 		return
 	var frame_idx := clampi(project.current_frame, 0, project.frames.size() - 1)

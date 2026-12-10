@@ -263,7 +263,7 @@ func cancel_tool() -> void:
 
 
 func draw_preview() -> void:
-	var previews := Global.canvas.previews_sprite
+	var previews := (Global.canvas as Canvas).previews_sprite
 	if not _drawing:
 		return
 	var image := Image.create(
@@ -272,7 +272,7 @@ func draw_preview() -> void:
 
 	var box_points := _control_pts.duplicate()
 	box_points.push_front(_origin)
-	var canvas := Global.canvas.previews
+	var canvas := (Global.canvas as Canvas).previews
 
 	canvas.draw_set_transform(Vector2(0.5, 0.5))
 	for i: int in box_points.size():
@@ -284,7 +284,7 @@ func draw_preview() -> void:
 		canvas.draw_line(Vector2.UP * 0.5, Vector2.DOWN * 0.5, Color.WHITE)
 		canvas.draw_line(Vector2.RIGHT * 0.5, Vector2.LEFT * 0.5, Color.WHITE)
 	if box_points.size() in [2, 4]:
-		var current_pixel := Global.canvas.current_pixel.floor()
+		var current_pixel := (Global.canvas as Canvas).current_pixel.floor()
 		current_pixel = box_constraint(_last_pixel, current_pixel, _current_state)
 		var length := int(current_pixel.distance_to(box_points[-1]))
 		var prefix := "Corner" if box_points.size() == 2 else "Height"
@@ -318,7 +318,7 @@ func draw_preview() -> void:
 
 
 func _preview_updater(point_a: Vector2, point_b: Vector2, str_value: String) -> void:
-	var measurements := Global.canvas.measurements
+	var measurements := (Global.canvas as Canvas).measurements
 	var font = measurements.font
 	var line_color := Color.WHITE
 	var offset := (point_a - point_b).rotated(PI / 2).normalized()
@@ -462,7 +462,7 @@ func _draw_shape() -> void:
 		if !box_img:  # Invalid shape
 			_clear()
 		# Fill mode works differently, (we have to consider all 8 surrounding points)
-		var project := Global.current_project
+		var project: Project = Global.current_project
 		var central_point := project.tiles.get_canon_position(_origin)
 		var positions := project.tiles.get_point_in_tiles(central_point)
 		var offset = min(0, a.y, (a + gap).y, b.y, (b + gap).y, (a + b + gap).y) - 1

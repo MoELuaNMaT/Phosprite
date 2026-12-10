@@ -614,7 +614,7 @@ func _run_managed_ui3_smoke() -> void:
 	if not is_instance_valid(ui3.left_tool_options):
 		_fail_managed_ui3_smoke("UI3 tool options did not initialize")
 		return
-	var saved_path := Global.current_project.save_path
+	var saved_path := (Global.current_project as Project).save_path
 	if saved_path.is_empty():
 		_fail_managed_ui3_smoke("new project was not saved")
 		return
@@ -657,13 +657,13 @@ func _input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed(&"layer_visibility"):
 		for selected_cel in Global.current_project.selected_cels:
-			var layer := Global.current_project.layers[selected_cel[1]]
+			var layer := (Global.current_project as Project).layers[selected_cel[1]]
 			layer.visible = not layer.visible
 		Global.canvas.update_all_layers = true
 		Global.canvas.queue_redraw()
 	if event.is_action_pressed(&"layer_lock"):
 		for selected_cel in Global.current_project.selected_cels:
-			var layer := Global.current_project.layers[selected_cel[1]]
+			var layer := (Global.current_project as Project).layers[selected_cel[1]]
 			layer.locked = not layer.locked
 		Global.canvas.update_all_layers = true
 		Global.canvas.queue_redraw()
@@ -709,7 +709,7 @@ func _handle_layout_files() -> void:
 	var dir := DirAccess.open(Global.LAYOUT_DIR)
 	var files := dir.get_files()
 	if files.size() == 0:
-		for layout in Global.default_layouts:
+		for layout: DockableLayout in Global.default_layouts:
 			var file_name := layout.resource_path.get_basename().get_file() + ".tres"
 			var new_layout := layout.clone()
 			new_layout.layout_reset_path = layout.resource_path
@@ -909,7 +909,7 @@ func _handle_cmdline_arguments() -> void:
 				_last_session_last_project = ""
 			OpenSave.handle_loading_file(file_path)
 
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	# True when exporting from the CLI.
 	# Exporting should be done last, this variable helps with that
 	var should_export := false
@@ -1082,7 +1082,7 @@ func request_managed_project_open() -> bool:
 func request_managed_save(project: Project = Global.current_project) -> bool:
 	if not uses_managed_storage():
 		return false
-	var target := project if project != null else Global.current_project
+	var target := project if project != null else (Global.current_project as Project)
 	if target == null or ProjectFactory.is_placeholder_project(target):
 		return false
 	if (
@@ -1298,7 +1298,7 @@ func _on_save_sprite_canceled() -> void:
 
 
 func save_project(path: String, through_dialog := true) -> void:
-	var project_to_save := Global.current_project
+	var project_to_save: Project = Global.current_project
 	if is_quitting_on_save:
 		project_to_save = changed_projects_on_quit[0]
 	var include_blended := false

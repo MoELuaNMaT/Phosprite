@@ -19,7 +19,7 @@ static func clear_active() -> void:
 static func handle_event(_canvas, viewport_position: Vector2, event: InputEvent) -> bool:
 	if event is not InputEventMouseButton and event is not InputEventMouseMotion:
 		return false
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if not is_instance_valid(project) or project.guides.is_empty():
 		_active_guide = null
 		return false

@@ -68,7 +68,7 @@ func _change_cel(new_pos: Vector2) -> void:
 	frame = clampi(frame, 0, Global.current_project.frames.size() - 1)
 	# Change frame
 	Global.current_project.selected_cels.clear()
-	var frame_layer := [frame, Global.current_project.current_layer]
+	var frame_layer := [frame, (Global.current_project as Project).current_layer]
 	if !Global.current_project.selected_cels.has(frame_layer):
 		Global.current_project.selected_cels.append(frame_layer)
 	Global.current_project.change_cel(frame, -1)
@@ -80,7 +80,7 @@ func _change_cel(new_pos: Vector2) -> void:
 func update_position() -> void:
 	if is_dragged:
 		return
-	var frame := Global.current_project.current_frame
+	var frame := (Global.current_project as Project).current_frame
 	var container_pos := keyframe_timeline_frame_display.get_global_rect().position.x
 	var x_offset := keyframe_timeline_frame_display.x_offset
 	pos = frame * KeyframeTimeline.frame_ui_size + container_pos - x_offset

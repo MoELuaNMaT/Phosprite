@@ -149,7 +149,7 @@ func text_to_pixels() -> void:
 		return
 
 	var undo_data := _get_undo_data()
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var cel_image := project.frames[project.current_frame].cels[project.current_layer].get_image()
 	if cel_image == null:
 		return
@@ -225,7 +225,7 @@ func text_to_pixels() -> void:
 
 
 func commit_undo(action: String, undo_data: Dictionary) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	Global.canvas.update_selected_cels_textures(project)
 	var used_tilesets := project.update_tilemaps(undo_data)
 	var redo_data := _get_undo_data()

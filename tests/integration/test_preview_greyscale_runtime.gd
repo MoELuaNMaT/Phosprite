@@ -23,7 +23,7 @@ func test_preview_and_canvas_toggle_greyscale_together() -> void:
 		preview.queue_free()
 		return
 
-	var main_material := Global.canvas.material as ShaderMaterial
+	var main_material := (Global.canvas as Canvas).material as ShaderMaterial
 	var animation_material := image_node.get("animation_material") as ShaderMaterial
 	check_true(main_material != null, "Canvas must have a compositing shader")
 	check_true(animation_material != null, "Animated Preview must have a compositing shader")

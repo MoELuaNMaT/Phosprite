@@ -44,7 +44,7 @@ func initialize_palettes_if_needed() -> void:
 	_load_palettes()
 
 
-func does_palette_exist(palette_name: String, in_project := Global.current_project) -> bool:
+func does_palette_exist(palette_name: String, in_project = Global.current_project) -> bool:
 	var keys = palettes.keys()
 	if in_project:
 		keys.append_array(in_project.palettes.keys())
@@ -55,7 +55,7 @@ func does_palette_exist(palette_name: String, in_project := Global.current_proje
 
 
 func select_palette(palette_name: String) -> void:
-	var project: Project = Global.current_project
+	var project = Global.current_project
 	project.project_current_palette_name = ""
 	current_palette = null
 	if palettes.has(palette_name):
@@ -156,7 +156,7 @@ func undo_redo_add_palette(new_palette: Palette, is_global: bool):
 		# which redraws palette UI
 		new_palette_created.emit()
 	else:
-		var undo_redo := Global.current_project.undo_redo
+		var undo_redo: UndoRedo = Global.current_project.undo_redo
 		# it gets done in add_do_method as well but setting it here makes it immediately available
 		# for other methods in current stack frame
 		new_palette.is_project_palette = true
@@ -166,7 +166,7 @@ func undo_redo_add_palette(new_palette: Palette, is_global: bool):
 			undo_redo.add_undo_method(select_palette.bind(current_palette.name))
 
 
-func get_valid_name(initial_palette_name: String, project := Global.current_project) -> String:
+func get_valid_name(initial_palette_name: String, project = Global.current_project) -> String:
 	var copies := 0
 	# Remove any previous suffixes
 	initial_palette_name = get_name_without_suffix(initial_palette_name)
@@ -262,7 +262,7 @@ func _create_new_palette_from_current_selection(
 	is_global: bool
 ) -> void:
 	var new_palette := Palette.new(palette_name, width, height, comment)
-	var current_project := Global.current_project
+	var current_project = Global.current_project
 	var pixels: Array[Vector2i] = []
 	for x in current_project.size.x:
 		for y in current_project.size.y:
@@ -282,7 +282,7 @@ func _create_new_palette_from_current_sprite(
 	is_global: bool
 ) -> void:
 	var new_palette := Palette.new(palette_name, width, height, comment)
-	var current_project := Global.current_project
+	var current_project = Global.current_project
 	var pixels: Array[Vector2i] = []
 	for x in current_project.size.x:
 		for y in current_project.size.y:
@@ -299,12 +299,12 @@ func _fill_new_palette_with_colors(
 	get_colors_from: int,
 	is_global: bool
 ) -> void:
-	var current_project := Global.current_project
-	var cels: Array[BaseCel] = []
+	var current_project = Global.current_project
+	var cels: Array = []
 	match get_colors_from:
 		GetColorsFrom.CURRENT_CEL:
 			for cel_index in current_project.selected_cels:
-				var cel := current_project.frames[cel_index[0]].cels[cel_index[1]]
+				var cel = current_project.frames[cel_index[0]].cels[cel_index[1]]
 				cels.append(cel)
 		GetColorsFrom.CURRENT_FRAME:
 			for cel in current_project.frames[current_project.current_frame].cels:
@@ -348,7 +348,7 @@ func current_palette_edit(
 		var old_width = current_palette.width
 		var old_height = current_palette.height
 		var old_comment = current_palette.comment
-		var undo_redo := Global.current_project.undo_redo
+		var undo_redo: UndoRedo = Global.current_project.undo_redo
 		undo_redo.create_action("Edit Properties")
 		# track the palette to edit
 		var palette_to_edit := current_palette

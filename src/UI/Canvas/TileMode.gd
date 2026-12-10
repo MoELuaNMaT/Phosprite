@@ -3,7 +3,7 @@ extends Node2D
 var tiles: Tiles
 var draw_center := false
 
-@onready var canvas := Global.canvas
+@onready var canvas := Global.canvas as Canvas
 
 
 func _draw() -> void:
@@ -11,7 +11,7 @@ func _draw() -> void:
 	var tilemode_opacity := Global.tilemode_opacity
 
 	if Global.mirror_view:
-		var position_tmp := Vector2(Global.current_project.size.x, 0)
+		var position_tmp := Vector2((Global.current_project as Project).size.x, 0)
 		var scale_tmp := Vector2(-1, 1)
 		draw_set_transform(position_tmp, 0, scale_tmp)
 

@@ -208,7 +208,7 @@ func draw_start(pos: Vector2i) -> void:
 	_drawer.reset()
 
 	_draw_line = Input.is_action_pressed("draw_create_line")
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var draw_pos := pos
 	if project.get_current_cel() is Cel3D:
 		var layer := project.layers[project.current_layer] as Layer3D

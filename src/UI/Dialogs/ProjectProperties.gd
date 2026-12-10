@@ -38,7 +38,7 @@ func _ready() -> void:
 
 func _on_visibility_changed() -> void:
 	Global.dialog_open(visible)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	size_value_label.text = str(project.size)
 	if project.get_image_format() == Image.FORMAT_RGBA8:
 		color_mode_value_label.text = "RGBA8"
@@ -109,10 +109,10 @@ func apply_search_filters() -> void:
 
 
 func _create_tileset_tree_item(i: int, root_item: TreeItem) -> void:
-	var tileset := Global.current_project.tilesets[i]
+	var tileset := (Global.current_project as Project).tilesets[i]
 	var tree_item := tilesets_list.create_item(root_item)
 	var item_text := tileset.get_text_info(i)
-	var using_layers := tileset.find_using_layers(Global.current_project)
+	var using_layers := tileset.find_using_layers(Global.current_project as Project)
 	for tile: TileSetCustom.Tile in tileset.tiles:
 		var preview: Image = tile.image
 		if not preview.get_used_rect().size == Vector2i.ZERO:
@@ -159,7 +159,7 @@ func _on_tilesets_list_item_edited() -> void:
 		var tileset_index: int = item.get_metadata(0)
 		var tileset: TileSetCustom = Global.current_project.tilesets.get(tileset_index)
 		if tileset:
-			var project := Global.current_project
+			var project: Project = Global.current_project
 			var old_name := tileset.name
 			var new_name = item.get_text(0).strip_edges()
 			if new_name.is_empty():
@@ -174,7 +174,7 @@ func _on_tilesets_list_item_edited() -> void:
 
 			# Update the entry in the list
 			var item_text := tileset.get_text_info(tileset_index)
-			var using_layers := tileset.find_using_layers(Global.current_project)
+			var using_layers := tileset.find_using_layers(Global.current_project as Project)
 			for j in using_layers.size():
 				if j == 0:
 					item_text += "\n┖╴ Used by: "
@@ -201,7 +201,7 @@ func _on_user_data_text_edit_text_changed() -> void:
 
 func _on_tilesets_list_button_clicked(item: TreeItem, column: int, id: int, _mbi: int) -> void:
 	var tileset_index: int = item.get_metadata(column)
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var tileset: TileSetCustom
 	if tileset_index < project.tilesets.size():
 		tileset = project.tilesets[tileset_index]

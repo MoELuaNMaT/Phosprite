@@ -61,8 +61,8 @@ func hide_perspective_line() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
-		var mouse_point := Global.canvas.current_pixel
-		var project_size := Global.current_project.size
+		var mouse_point := (Global.canvas as Canvas).current_pixel
+		var project_size := (Global.current_project as Project).size
 
 		if track_mouse:
 			if !Global.can_draw or _vanishing_point.perspective_editor.tracker_disabled:
@@ -87,11 +87,11 @@ func _input(event: InputEvent) -> void:
 
 
 func try_rotate_scale() -> void:
-	var mouse_point := Global.canvas.current_pixel
-	var project_size := Global.current_project.size
+	var mouse_point := (Global.canvas as Canvas).current_pixel
+	var project_size := (Global.current_project as Project).size
 	var test_line := (points[1] - points[0]).rotated(deg_to_rad(90)).normalized()
-	var from_a := mouse_point - test_line * CIRCLE_RAD * 2 / Global.camera.zoom.x
-	var from_b := mouse_point + test_line * CIRCLE_RAD * 2 / Global.camera.zoom.x
+	var from_a := mouse_point - test_line * CIRCLE_RAD * 2 / (Global.camera as CanvasCamera).zoom.x
+	var from_b := mouse_point + test_line * CIRCLE_RAD * 2 / (Global.camera as CanvasCamera).zoom.x
 	if Input.is_action_just_pressed("left_mouse") and Global.can_draw:
 		if (
 			Geometry2D.segment_intersects_segment(from_a, from_b, points[0], points[1])
@@ -127,7 +127,7 @@ func try_rotate_scale() -> void:
 
 func _draw() -> void:
 	width = LINE_WIDTH / Global.camera.zoom.x
-	var mouse_point := Global.canvas.current_pixel
+	var mouse_point := (Global.canvas as Canvas).current_pixel
 	var arc_points := PackedVector2Array()
 	draw_circle(points[0], CIRCLE_RAD / Global.camera.zoom.x, default_color)  # Starting circle
 	if !track_mouse and mouse_point.distance_to(points[0]) < CIRCLE_RAD * 2 / Global.camera.zoom.x:

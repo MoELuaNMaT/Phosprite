@@ -154,7 +154,7 @@ func _reset_tool() -> void:
 func draw_preview() -> void:
 	if not _drawing:
 		return
-	var canvas := Global.canvas.previews_sprite
+	var canvas := (Global.canvas as Canvas).previews_sprite
 	var points := Geometry2D.bresenham_line(_start, _dest)
 	var final_points := get_coords_to_draw(points, false)
 	var image := Image.create(

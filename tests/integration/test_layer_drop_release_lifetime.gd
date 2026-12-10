@@ -5,7 +5,7 @@ extends "res://tests/test_base.gd"
 
 
 func test_two_layer_bottom_to_top_reorder_survives_touch_release() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var timeline := Global.animation_timeline as AnimationTimeline
 	check_true(project != null, "integration runner must have an active project")
 	check_true(timeline != null, "integration runner must have a real Animation Timeline")
@@ -80,7 +80,7 @@ func test_two_layer_bottom_to_top_reorder_survives_touch_release() -> void:
 
 
 func test_two_layer_swap_keeps_layer_rows_and_cel_rows() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var timeline := Global.animation_timeline as AnimationTimeline
 	check_eq(project.layers.size(), 1, "swap fixture needs the initial single layer")
 	if project.layers.size() != 1:

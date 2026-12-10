@@ -36,7 +36,9 @@ func test_e5_touch_ownership_remains_separated_between_e1_e2_and_e3_e4() -> void
 
 func test_e5_tag_resize_keeps_the_stale_target_safety_guard() -> void:
 	var src := FileAccess.get_file_as_string(TAG_UI_SOURCE)
-	var lookup_pos := src.find("var tag_id := Global.current_project.animation_tags.find(tag)")
+	var lookup_pos := src.find(
+		"var tag_id := (Global.current_project as Project).animation_tags.find(tag)"
+	)
 	var guard_pos := src.find("if tag_id < 0 or tag_id >= new_animation_tags.size():", lookup_pos)
 	var write_pos := src.find("new_animation_tags[tag_id].from = value", guard_pos)
 	check_true(lookup_pos >= 0, "Tag resize must resolve the live Tag identity")

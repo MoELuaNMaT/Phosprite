@@ -433,7 +433,7 @@ func _sync_layer_settings() -> void:
 	if not is_instance_valid(layer_settings_panel):
 		return
 	var project := _bound_project
-	var has_layer := (
+	var has_layer: bool = (
 		project != null
 		and project == Global.current_project
 		and project.current_layer >= 0

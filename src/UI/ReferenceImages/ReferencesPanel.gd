@@ -87,7 +87,7 @@ func _on_move_image_right_pressed() -> void:
 ## This method allows you to reoreder reference image with undo redo support
 ## Please use this and not the method with the same name in project.gd
 func reorder_reference_image(from: int, to: int, update_reference_index := true) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	project.undo_redo.create_action("Reorder Reference Image")
 	project.undo_redo.add_do_method(project.reorder_reference_image.bind(from, to))
 	project.undo_redo.add_do_method(_on_references_changed)
@@ -170,7 +170,7 @@ func _on_reference_image_changed(index: int) -> void:
 
 
 func project_changed() -> void:
-	var project_reference_index := Global.current_project.reference_index
+	var project_reference_index := (Global.current_project as Project).reference_index
 	_on_references_changed()
 	_update_ui()
 	Global.current_project.set_reference_image_index(project_reference_index)

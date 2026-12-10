@@ -26,7 +26,7 @@ func _about_to_popup() -> void:
 	super._about_to_popup()
 
 
-func commit_action(cel: Image, project := Global.current_project) -> void:
+func commit_action(cel: Image, project: Project = Global.current_project) -> void:
 	var offset_x := animate_panel.get_animated_value(commit_idx, Animate.OFFSET_X)
 	var offset_y := animate_panel.get_animated_value(commit_idx, Animate.OFFSET_Y)
 	var scale_amount := animate_panel.get_animated_value(commit_idx, Animate.ZOOM) / 100.0
@@ -65,7 +65,7 @@ func _on_WrapCheckBox_toggled(button_pressed: bool) -> void:
 
 
 func recalculate_preview(params: Dictionary) -> void:
-	var frame := Global.current_project.frames[_preview_idx]
+	var frame := (Global.current_project as Project).frames[_preview_idx]
 	commit_idx = _preview_idx
 	match affect:
 		SELECTED_CELS:
@@ -87,7 +87,7 @@ func blend_layers(
 	only_selected_cels := false,
 	only_selected_layers := false,
 ) -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	var frame_index := project.frames.find(frame)
 	var previous_ordered_layers: Array[int] = project.ordered_layers
 	project.order_layers(frame_index)

@@ -415,7 +415,7 @@ func _on_effects_pressed() -> void:
 
 
 func _update_frame_mark() -> void:
-	var project := Global.current_project
+	var project: Project = Global.current_project
 	if project == null:
 		frame_mark.text = "-/-"
 		return
