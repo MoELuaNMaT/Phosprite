@@ -6,6 +6,8 @@ enum TileEditingMode { MANUAL, AUTO, STACK }
 const TRANSPARENT_CHECKER := preload("res://src/UI/Nodes/TransparentChecker.tscn")
 const MIN_BUTTON_SIZE := 36
 const MAX_BUTTON_SIZE := 144
+const TOUCH_LONG_PRESS_SECONDS := 0.45
+const TOUCH_LONG_PRESS_SLOP_PX := 12.0
 ## A matrix with every possible flip/transpose combination,
 ## sorted by what comes next when you rotate.
 ## Taken from Godot's rotation matrix found in:
@@ -57,12 +59,21 @@ var button_size := 36:
 			button.size = Vector2(button_size, button_size)
 var show_empty_tile := true
 var tile_index_menu_popped := 0
+var multi_select_mode := false
+var _last_interacted_tile_index := 0
 var _tileset_updated_this_frame := false
+var _long_press_touch_id := -1
+var _long_press_tile_index := -1
+var _long_press_origin := Vector2.ZERO
+var _long_press_generation := 0
+var _suppress_toggle_tile_index := -1
 
 @onready var place_tiles: Button = %PlaceTiles
 @onready var transform_buttons_container: HFlowContainer = %TransformButtonsContainer
 @onready var tile_button_container: HFlowContainer = %TileButtonContainer
 @onready var mode_buttons_container: HFlowContainer = %ModeButtonsContainer
+@onready var multi_select_button := get_node_or_null(^"%MultiSelectButton") as Button
+@onready var tile_actions_button := get_node_or_null(^"%TileActionsButton") as Button
 @onready var option_button: Button = %OptionButton
 @onready var options: Popup = $Options
 @onready var tile_size_slider: ValueSlider = %TileSizeSlider
@@ -81,6 +92,7 @@ func _ready() -> void:
 	tile_size_slider.min_value = MIN_BUTTON_SIZE
 	tile_size_slider.max_value = MAX_BUTTON_SIZE
 	tile_size_slider.value = button_size
+	_update_tile_actions_button_state()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -136,14 +148,20 @@ func _on_cel_switched() -> void:
 
 func _update_tileset() -> void:
 	_tileset_updated_this_frame = false
+	_cancel_long_press()
 	_clear_tile_buttons()
 	if not is_instance_valid(current_tileset):
+		_update_tile_actions_button_state()
 		return
+	var filtered_selected: Array[int] = []
 	for tile_index in selected_tiles:
-		if tile_index >= current_tileset.tiles.size():
-			selected_tiles.erase(tile_index)
+		if tile_index >= 0 and tile_index < current_tileset.tiles.size() and not filtered_selected.has(tile_index):
+			filtered_selected.append(tile_index)
+	selected_tiles = filtered_selected
 	if selected_tiles.is_empty():
 		selected_tile_index = 0
+	if _last_interacted_tile_index < 0 or _last_interacted_tile_index >= current_tileset.tiles.size():
+		_last_interacted_tile_index = selected_tiles[0] if not selected_tiles.is_empty() else 0
 	for i in current_tileset.tiles.size():
 		var tile := current_tileset.tiles[i]
 		var texture := ImageTexture.create_from_image(tile.image)
@@ -151,6 +169,7 @@ func _update_tileset() -> void:
 		if i in selected_tiles:
 			button.set_pressed_no_signal(true)
 		tile_button_container.add_child(button)
+	_update_tile_actions_button_state()
 
 
 static func _modify_texture_resource(
@@ -251,6 +270,14 @@ static func _call_update_brushes() -> void:
 
 
 func _on_tile_button_toggled(_toggled_on: bool, index: int) -> void:
+	if _suppress_toggle_tile_index == index:
+		_suppress_toggle_tile_index = -1
+		if index >= 0 and index < tile_button_container.get_child_count():
+			var suppressed_button := tile_button_container.get_child(index) as BaseButton
+			if is_instance_valid(suppressed_button):
+				suppressed_button.set_pressed_no_signal(selected_tiles.has(index))
+		return
+
 	if Input.is_action_pressed("shift"):
 		selected_tiles.sort()
 		var diff_sign := signi(index - selected_tiles[-1])
@@ -260,32 +287,163 @@ func _on_tile_button_toggled(_toggled_on: bool, index: int) -> void:
 			if not selected_tiles.has(i):
 				selected_tiles.append(i)
 				tile_button_container.get_child(i).set_pressed_no_signal(true)
-	elif Input.is_action_pressed("ctrl"):
+		_call_update_brushes()
+	elif Input.is_action_pressed("ctrl") or multi_select_mode:
 		if selected_tiles.has(index):
 			if selected_tiles.size() > 1:
 				selected_tiles.erase(index)
+				if index >= 0 and index < tile_button_container.get_child_count():
+					(tile_button_container.get_child(index) as BaseButton).set_pressed_no_signal(false)
+			elif index >= 0 and index < tile_button_container.get_child_count():
+				# 至少保留一个选中图块，避免画刷与操作焦点悬空
+				(tile_button_container.get_child(index) as BaseButton).set_pressed_no_signal(true)
 		else:
 			selected_tiles.append(index)
+			if index >= 0 and index < tile_button_container.get_child_count():
+				(tile_button_container.get_child(index) as BaseButton).set_pressed_no_signal(true)
+		_call_update_brushes()
 	else:
 		selected_tile_index = index
-		for i in tile_button_container.get_child_count():
-			var child_button := tile_button_container.get_child(i) as BaseButton
-			child_button.set_pressed_no_signal(i == index)
+		_sync_tile_button_pressed_states()
+	_last_interacted_tile_index = index
 	place_tiles.button_pressed = true
+	_update_tile_actions_button_state()
 
 
 func _on_tile_button_gui_input(event: InputEvent, index: int) -> void:
-	if event.is_action(&"right_mouse"):
-		tile_button_popup_menu.popup_on_parent(Rect2(get_global_mouse_position(), Vector2.ONE))
-		tile_index_menu_popped = index
-		tile_button_popup_menu.set_item_disabled(1, tile_index_menu_popped == 0)
-		tile_button_popup_menu.set_item_disabled(
-			2, not current_tileset.tiles[index].can_be_removed()
+	if event.is_action_pressed(&"right_mouse"):
+		open_tile_popup_menu(index, get_global_mouse_position())
+		return
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.canceled:
+			if touch.index == _long_press_touch_id:
+				_cancel_long_press()
+			return
+		if touch.pressed:
+			_start_long_press(touch.index, index, touch.position)
+		elif touch.index == _long_press_touch_id:
+			_cancel_long_press()
+	elif event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		if (
+			drag.index == _long_press_touch_id
+			and _long_press_origin.distance_to(drag.position) > TOUCH_LONG_PRESS_SLOP_PX
+		):
+			_cancel_long_press()
+
+
+func open_tile_popup_menu(index: int, popup_pos: Vector2) -> bool:
+	if not is_instance_valid(current_tileset):
+		return false
+	if index < 0 or index >= current_tileset.tiles.size():
+		return false
+	tile_index_menu_popped = index
+	tile_button_popup_menu.set_item_disabled(1, tile_index_menu_popped == 0)
+	tile_button_popup_menu.set_item_disabled(2, not current_tileset.tiles[index].can_be_removed())
+	tile_button_popup_menu.popup_on_parent(Rect2(popup_pos, Vector2.ONE))
+	return true
+
+
+func _resolve_action_tile_index() -> int:
+	if not is_instance_valid(current_tileset) or current_tileset.tiles.is_empty():
+		return -1
+	if (
+		_last_interacted_tile_index >= 0
+		and _last_interacted_tile_index < current_tileset.tiles.size()
+		and selected_tiles.has(_last_interacted_tile_index)
+	):
+		return _last_interacted_tile_index
+	if not selected_tiles.is_empty():
+		var candidate := selected_tiles[0]
+		if candidate >= 0 and candidate < current_tileset.tiles.size():
+			return candidate
+	return 0
+
+
+func _on_tile_actions_button_pressed() -> void:
+	var target_index := _resolve_action_tile_index()
+	if target_index < 0:
+		return
+	var popup_pos := global_position
+	if is_instance_valid(tile_actions_button):
+		var rect := tile_actions_button.get_global_rect()
+		popup_pos = Vector2(rect.position.x, rect.end.y)
+	open_tile_popup_menu(target_index, popup_pos)
+
+
+func _on_multi_select_button_toggled(toggled_on: bool) -> void:
+	set_multi_select_mode(toggled_on)
+
+
+func set_multi_select_mode(enabled: bool) -> void:
+	multi_select_mode = enabled
+	if is_instance_valid(multi_select_button):
+		multi_select_button.set_pressed_no_signal(enabled)
+	if not enabled and selected_tiles.size() > 1:
+		var focus_index := _resolve_action_tile_index()
+		if focus_index < 0:
+			focus_index = 0
+		selected_tile_index = focus_index
+		_last_interacted_tile_index = focus_index
+		_sync_tile_button_pressed_states()
+	_update_tile_actions_button_state()
+
+
+func _sync_tile_button_pressed_states() -> void:
+	for i in tile_button_container.get_child_count():
+		var child_button := tile_button_container.get_child(i) as BaseButton
+		if is_instance_valid(child_button):
+			child_button.set_pressed_no_signal(selected_tiles.has(i))
+
+
+func _update_tile_actions_button_state() -> void:
+	if is_instance_valid(tile_actions_button):
+		tile_actions_button.disabled = (
+			not is_instance_valid(current_tileset) or current_tileset.tiles.is_empty()
 		)
+
+
+func _start_long_press(touch_id: int, index: int, origin: Vector2) -> void:
+	_cancel_long_press()
+	_long_press_touch_id = touch_id
+	_long_press_tile_index = index
+	_long_press_origin = origin
+	_long_press_generation += 1
+	var generation := _long_press_generation
+	if is_inside_tree():
+		var timer := get_tree().create_timer(TOUCH_LONG_PRESS_SECONDS)
+		timer.timeout.connect(_on_tile_long_press_timeout.bind(generation, index))
+
+
+func _cancel_long_press() -> void:
+	_long_press_generation += 1
+	_long_press_touch_id = -1
+	_long_press_tile_index = -1
+	_long_press_origin = Vector2.ZERO
+
+
+func _on_tile_long_press_timeout(generation: int, index: int) -> void:
+	if (
+		generation != _long_press_generation
+		or _long_press_touch_id == -1
+		or _long_press_tile_index != index
+		or not is_inside_tree()
+	):
+		return
+	var popup_pos := _long_press_origin
+	if index >= 0 and index < tile_button_container.get_child_count():
+		var btn := tile_button_container.get_child(index) as Control
+		if is_instance_valid(btn):
+			popup_pos = btn.get_global_rect().get_center()
+	_cancel_long_press()
+	_suppress_toggle_tile_index = index
+	open_tile_popup_menu(index, popup_pos)
 
 
 func _clear_tile_buttons() -> void:
 	for child in tile_button_container.get_children():
+		tile_button_container.remove_child(child)
 		child.queue_free()
 
 

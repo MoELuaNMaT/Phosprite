@@ -96,6 +96,7 @@ class Recorder:
 	var mouse_sprite := preload("res://assets/graphics/cursor.png")
 	var _last_mouse_position := Vector2i.MAX
 	var _start_size := Vector2i.ZERO
+	var _init_error: Error = OK
 
 	func _init(_project: Project, _recorder_panel: RecorderPanel) -> void:
 		project = _project
@@ -105,9 +106,8 @@ class Recorder:
 		var folder := str(
 			project.name, time_dict.hour, "_", time_dict.minute, "_", time_dict.second
 		)
-		var dir := DirAccess.open(recorder_panel.chosen_dir)
 		save_directory = recorder_panel.chosen_dir.path_join(folder)
-		dir.make_dir_recursive(save_directory)
+		_init_error = DirAccess.make_dir_recursive_absolute(save_directory)
 		project.removed.connect(recorder_panel.finalize_recording.bind(project))
 		cursor_image = mouse_sprite.get_image()
 		update_settings()
@@ -117,7 +117,16 @@ class Recorder:
 	func _notification(what: int) -> void:
 		if what == NOTIFICATION_PREDELETE:
 			# Needed so that the project won't be forever remained in memory because of bind().
-			project.removed.disconnect(recorder_panel.finalize_recording)
+			if is_instance_valid(project) and is_instance_valid(recorder_panel) and project.removed.is_connected(recorder_panel.finalize_recording):
+				project.removed.disconnect(recorder_panel.finalize_recording)
+
+	func stop() -> void:
+		if is_instance_valid(project) and project.undo_redo.version_changed.is_connected(capture_frame):
+			project.undo_redo.version_changed.disconnect(capture_frame)
+		if is_instance_valid(recorder_panel) and is_instance_valid(recorder_panel.capture_timer):
+			if recorder_panel.capture_timer.timeout.is_connected(capture_frame):
+				recorder_panel.capture_timer.timeout.disconnect(capture_frame)
+			recorder_panel.capture_timer.stop()
 
 	func update_settings():
 		if project.undo_redo.version_changed.is_connected(capture_frame):
@@ -214,6 +223,9 @@ class Recorder:
 				var frame := project.frames[project.current_frame]
 				image = project.new_empty_image()
 				DrawingAlgos.blend_layers(image, frame, Vector2i.ZERO, project)
+		if image == null or image.is_empty():
+			recorder_panel.finalize_recording(project)
+			return
 		if image.get_size() != _start_size:  # Resize image if it is different than intended
 			image.resize(_start_size.x, _start_size.y, Image.INTERPOLATE_NEAREST)
 		if recorder_panel.scaling_enabled:
@@ -223,7 +235,29 @@ class Recorder:
 			var new_height := image.get_height() * resize
 			image.resize(new_width, new_height, Image.INTERPOLATE_NEAREST)
 		var save_file := str(project.name, "_", frames_captured, ".png")
-		image.save_png(save_directory.path_join(save_file))
+		if _init_error != OK:
+			var dir_err_msg := (
+				tr("Failed to create recording folder. Error code %s (%s)")
+				% [_init_error, error_string(_init_error)]
+			)
+			if is_instance_valid(Global.error_dialog):
+				Global.popup_error(dir_err_msg)
+			else:
+				push_warning(dir_err_msg)
+			recorder_panel.finalize_recording(project)
+			return
+		var save_err := image.save_png(save_directory.path_join(save_file))
+		if save_err != OK:
+			var save_err_msg := (
+				tr("Failed to save recorded frame. Error code %s (%s)")
+				% [save_err, error_string(save_err)]
+			)
+			if is_instance_valid(Global.error_dialog):
+				Global.popup_error(save_err_msg)
+			else:
+				push_warning(save_err_msg)
+			recorder_panel.finalize_recording(project)
+			return
 		frames_captured += 1
 		recorder_panel.captured_label.text = str("Saved: ", frames_captured)
 
@@ -262,11 +296,19 @@ func initialize_recording() -> void:
 
 
 func finalize_recording(project: Project = Global.current_project) -> void:
-	if recorded_projects.has(project) and Export.is_ffmpeg_installed() and should_export_gif:
-		export_gif(project)
+	if recorded_projects.has(project):
+		var recorder := recorded_projects[project]
+		if recorder != null:
+			recorder.stop()
+		if Export.is_ffmpeg_installed() and should_export_gif:
+			export_gif(project)
 		recorded_projects.erase(project)
 	if project == Global.current_project:
 		captured_label.visible = false
+		if is_instance_valid(start_button):
+			start_button.set_pressed_no_signal(false)
+			if start_button.get_child_count() > 0:
+				Global.change_button_texturerect(start_button.get_child(0), "start.png")
 		if is_inside_tree():
 			var group_nodes := get_tree().get_nodes_in_group("hidden during recording")
 			if group_nodes:

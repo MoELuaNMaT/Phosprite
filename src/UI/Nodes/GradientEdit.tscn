@@ -4,6 +4,7 @@
 [ext_resource type="Texture2D" uid="uid://cis71foi5jt31" path="res://assets/graphics/misc/settings.svg" id="2_2dyyb"]
 [ext_resource type="Script" uid="uid://tfdhqto6j5j0" path="res://src/UI/Nodes/Sliders/ValueSlider.gd" id="2_y6708"]
 [ext_resource type="Texture2D" uid="uid://cvc120a27s57m" path="res://assets/graphics/misc/save.svg" id="4_b5s6b"]
+[ext_resource type="Texture2D" path="res://assets/graphics/misc/close.png" id="5_close"]
 
 [node name="GradientEdit" type="VBoxContainer" unique_id=308571157]
 anchors_preset = 15
@@ -80,6 +81,16 @@ popup/item_1/id = 1
 popup/item_2/text = "Divide into equal parts"
 popup/item_2/id = 2
 
+[node name="DeletePointButton" type="Button" parent="InterpolationContainer" unique_id=1982046123]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(28, 28)
+layout_mode = 2
+tooltip_text = "Remove selected color stop"
+focus_mode = 0
+mouse_default_cursor_shape = 2
+icon = ExtResource("5_close")
+icon_alignment = 1
+
 [node name="SaveToPresetsButton" type="Button" parent="InterpolationContainer" unique_id=395800274]
 layout_mode = 2
 tooltip_text = "Save to presets"
@@ -105,6 +116,7 @@ offset_bottom = 154.0
 [node name="PresetsContainer" type="VBoxContainer" parent="InterpolationContainer/PresetListButton/PopupPanel/ScrollContainer" unique_id=2115640326]
 unique_name_in_owner = true
 layout_mode = 2
+size_flags_horizontal = 3
 
 [node name="TextureRect" type="TextureRect" parent="." unique_id=943831304]
 custom_minimum_size = Vector2(0, 30)
@@ -162,6 +174,7 @@ text = "Add point at the end"
 [connection signal="value_changed" from="InterpolationContainer/OffsetValueSlider" to="." method="_on_offset_value_slider_value_changed"]
 [connection signal="item_selected" from="InterpolationContainer/InterpolationOptionButton" to="." method="_on_InterpolationOptionButton_item_selected"]
 [connection signal="item_selected" from="InterpolationContainer/ColorSpaceOptionButton" to="." method="_on_color_space_option_button_item_selected"]
+[connection signal="pressed" from="InterpolationContainer/DeletePointButton" to="." method="_on_delete_point_button_pressed"]
 [connection signal="pressed" from="InterpolationContainer/SaveToPresetsButton" to="." method="_on_save_to_presets_button_pressed"]
 [connection signal="pressed" from="InterpolationContainer/PresetListButton" to="." method="_on_preset_list_button_pressed"]
 [connection signal="color_changed" from="Popup/ColorPicker" to="." method="_on_ColorPicker_color_changed"]

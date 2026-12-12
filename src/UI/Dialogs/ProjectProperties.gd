@@ -59,10 +59,7 @@ func _on_visibility_changed() -> void:
 	real_name_value_label.text = project.author_real_name
 	contact_value_label.text = project.author_contact
 	company_studio_value_label.text = project.author_company
-	tilesets_list.clear()
-	var root_item := tilesets_list.create_item()
-	for i in Global.current_project.tilesets.size():
-		_create_tileset_tree_item(i, root_item)
+	_rebuild_tilesets_list()
 
 
 func _on_list_item_selected(index: int) -> void:
@@ -111,6 +108,33 @@ func apply_search_filters() -> void:
 		tilesets_list.scroll_to_item(results[0])
 
 
+func _rebuild_tilesets_list() -> void:
+	if not is_instance_valid(tilesets_list) or Global.current_project == null:
+		return
+	tilesets_list.clear()
+	var root_item := tilesets_list.create_item()
+	for i in Global.current_project.tilesets.size():
+		_create_tileset_tree_item(i, root_item)
+	apply_search_filters()
+
+
+func _refresh_tilesets_list_if_visible() -> void:
+	if is_instance_valid(self) and visible and Global.current_project != null:
+		_rebuild_tilesets_list()
+
+
+func _resolve_tileset_from_item(item: TreeItem, column := 0) -> TileSetCustom:
+	if item == null or Global.current_project == null:
+		return null
+	var meta: Variant = item.get_metadata(column)
+	if not (meta is TileSetCustom):
+		return null
+	var tileset := meta as TileSetCustom
+	if not Global.current_project.tilesets.has(tileset):
+		return null
+	return tileset
+
+
 func _create_tileset_tree_item(i: int, root_item: TreeItem) -> void:
 	var tileset := (Global.current_project as Project).tilesets[i]
 	var tree_item := tilesets_list.create_item(root_item)
@@ -137,7 +161,7 @@ func _create_tileset_tree_item(i: int, root_item: TreeItem) -> void:
 		if j != using_layers.size() - 1:
 			item_text += ", "
 	tree_item.set_text(0, item_text)
-	tree_item.set_metadata(0, i)
+	tree_item.set_metadata(0, tileset)
 	tree_item.add_button(0, SAVE_TEXTURE, -1, false, "Export")
 	tree_item.add_button(0, DUPLICATE_TEXTURE, -1, false, "Duplicate")
 	tree_item.add_button(0, REMOVE_TEXTURE, -1, using_layers.size() > 0, "Delete")
@@ -145,46 +169,47 @@ func _create_tileset_tree_item(i: int, root_item: TreeItem) -> void:
 
 func _on_tilesets_list_item_activated() -> void:
 	var item := tilesets_list.get_selected()
-	if item:
-		# Setting it to editable here shows line edit only on double click
-		item.set_editable(0, true)
-		var tileset_index: int = item.get_metadata(0)
-		var tileset: TileSetCustom = Global.current_project.tilesets.get(tileset_index)
-		if tileset:
-			# track old name for undo
-			item.set_text(0, tileset.name)
-		tilesets_list.edit_selected()
+	var tileset := _resolve_tileset_from_item(item)
+	if tileset == null:
+		return
+	# Setting it to editable here shows line edit only on double click
+	item.set_editable(0, true)
+	# track old name for undo
+	item.set_text(0, tileset.name)
+	tilesets_list.edit_selected()
 
 
 func _on_tilesets_list_item_edited() -> void:
 	var item := tilesets_list.get_edited()
-	if item:
-		var tileset_index: int = item.get_metadata(0)
-		var tileset: TileSetCustom = Global.current_project.tilesets.get(tileset_index)
-		if tileset:
-			var project: Project = Global.current_project
-			var old_name := tileset.name
-			var new_name = item.get_text(0).strip_edges()
-			if new_name.is_empty():
-				new_name = old_name
-			item.set_editable(0, false)
-			project.undo_redo.create_action("Rename tileset")
-			project.undo_redo.add_do_property(tileset, "name", new_name)
-			project.undo_redo.add_undo_property(tileset, "name", old_name)
-			project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
-			project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
-			project.undo_redo.commit_action()
+	var tileset := _resolve_tileset_from_item(item)
+	if tileset == null:
+		return
+	var project: Project = Global.current_project
+	var tileset_index := project.tilesets.find(tileset)
+	var old_name := tileset.name
+	var new_name = item.get_text(0).strip_edges()
+	if new_name.is_empty():
+		new_name = old_name
+	item.set_editable(0, false)
+	project.undo_redo.create_action("Rename tileset")
+	project.undo_redo.add_do_property(tileset, "name", new_name)
+	project.undo_redo.add_do_method(_refresh_tilesets_list_if_visible)
+	project.undo_redo.add_undo_property(tileset, "name", old_name)
+	project.undo_redo.add_undo_method(_refresh_tilesets_list_if_visible)
+	project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
+	project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
+	project.undo_redo.commit_action()
 
-			# Update the entry in the list
-			var item_text := tileset.get_text_info(tileset_index)
-			var using_layers := tileset.find_using_layers(Global.current_project as Project)
-			for j in using_layers.size():
-				if j == 0:
-					item_text += "\n┖╴ Used by: "
-				item_text += using_layers[j].name
-				if j != using_layers.size() - 1:
-					item_text += ", "
-			item.set_text(0, item_text)
+	# Update the entry in the list
+	var item_text := tileset.get_text_info(tileset_index)
+	var using_layers := tileset.find_using_layers(Global.current_project as Project)
+	for j in using_layers.size():
+		if j == 0:
+			item_text += "\n┖╴ Used by: "
+		item_text += using_layers[j].name
+		if j != using_layers.size() - 1:
+			item_text += ", "
+	item.set_text(0, item_text)
 
 
 func _on_name_line_edit_text_changed(new_text: String) -> void:
@@ -215,13 +240,10 @@ func _on_user_data_text_edit_text_changed() -> void:
 
 
 func _on_tilesets_list_button_clicked(item: TreeItem, column: int, id: int, _mbi: int) -> void:
-	var tileset_index: int = item.get_metadata(column)
 	var project: Project = Global.current_project
-	var tileset: TileSetCustom
-	if tileset_index < project.tilesets.size():
-		tileset = project.tilesets[tileset_index]
-	else:
-		tileset = project.tilesets[-1]
+	var tileset := _resolve_tileset_from_item(item, column)
+	if tileset == null or project == null:
+		return
 	_selected_tileset = tileset
 	if id == 0:  # Export
 		export_tileset_confirmation_dialog.selected_tileset = _selected_tileset
@@ -235,18 +257,25 @@ func _on_tilesets_list_button_clicked(item: TreeItem, column: int, id: int, _mbi
 			new_tileset.add_tile(new_image, null)
 		project.undo_redo.create_action("Duplicate tileset")
 		project.undo_redo.add_do_method(func(): project.tilesets.append(new_tileset))
+		project.undo_redo.add_do_method(_refresh_tilesets_list_if_visible)
 		project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
 		project.undo_redo.add_undo_method(func(): project.tilesets.erase(new_tileset))
+		project.undo_redo.add_undo_method(_refresh_tilesets_list_if_visible)
 		project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
 		project.undo_redo.commit_action()
-		_create_tileset_tree_item(item.get_parent().get_child_count(), item.get_parent())
 	elif id == 2:  # Delete
 		if tileset.find_using_layers(project).size() > 0:
 			return
+		var delete_index := project.tilesets.find(tileset)
 		project.undo_redo.create_action("Delete tileset")
 		project.undo_redo.add_do_method(func(): project.tilesets.erase(tileset))
+		project.undo_redo.add_do_method(_refresh_tilesets_list_if_visible)
 		project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
-		project.undo_redo.add_undo_method(func(): project.tilesets.insert(tileset_index, tileset))
+		project.undo_redo.add_undo_method(
+			func():
+				if not project.tilesets.has(tileset):
+					project.tilesets.insert(clampi(delete_index, 0, project.tilesets.size()), tileset)
+		)
+		project.undo_redo.add_undo_method(_refresh_tilesets_list_if_visible)
 		project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
 		project.undo_redo.commit_action()
-		item.free()

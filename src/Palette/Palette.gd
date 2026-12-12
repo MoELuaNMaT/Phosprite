@@ -253,6 +253,12 @@ func remove_color(index: int) -> void:
 ## Inserts a color to the specified index
 ## If index is already occupied move the original color to right
 func insert_color(index: int, new_color: Color) -> void:
+	var cols := maxi(1, width)
+	if index >= colors_max:
+		@warning_ignore("integer_division")
+		var needed_height := (index / cols) + 1
+		height = maxi(height, needed_height)
+		colors_max = width * height
 	var c := PaletteColor.new(new_color, index)
 	# If insert happens on non empty swatch recursively move the original color
 	# and every other color to its right one swatch to right
@@ -275,6 +281,8 @@ func _move_right(index: int) -> void:
 		_move_right(index + 1)
 
 	colors[index + 1] = colors[index]
+	if colors[index + 1] != null:
+		colors[index + 1].index = index + 1
 
 
 ## Swaps two colors
@@ -307,9 +315,17 @@ func swap_colors(from_index: int, to_index: int) -> void:
 ## Copies color
 func copy_colors(from_index: int, to_index: int) -> void:
 	# Only allow copy of existing colors
-	if colors[from_index] != null:
-		colors[to_index] = colors[from_index].duplicate()
-		colors[to_index].index = to_index
+	var from_color: PaletteColor = colors.get(from_index)
+	if from_color == null:
+		return
+	var cols := maxi(1, width)
+	if to_index >= colors_max:
+		@warning_ignore("integer_division")
+		var needed_height := (to_index / cols) + 1
+		height = maxi(height, needed_height)
+		colors_max = width * height
+	colors[to_index] = from_color.duplicate()
+	colors[to_index].index = to_index
 	data_changed.emit()
 
 

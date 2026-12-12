@@ -10,6 +10,8 @@ var _start := Vector2i.ZERO
 var _offset := Vector2i.ZERO
 var _dest := Vector2i.ZERO
 var _fill_inside := false
+var _draw_from_center := false
+var _draw_from_center_checkbox: CheckBox
 var _drawing := false
 var _displace_origin := false
 var _touch_hold_generation := 0
@@ -35,6 +37,21 @@ func _init() -> void:
 	update_indicator()
 
 
+func _ready() -> void:
+	super()
+	_draw_from_center_checkbox = CheckBox.new()
+	_draw_from_center_checkbox.name = &"DrawFromCenterCheckbox"
+	_draw_from_center_checkbox.text = tr("Draw from center")
+	_draw_from_center_checkbox.tooltip_text = tr("Draw shape symmetrically from the starting point")
+	_draw_from_center_checkbox.focus_mode = Control.FOCUS_NONE
+	_draw_from_center_checkbox.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_draw_from_center_checkbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_draw_from_center_checkbox.button_pressed = _draw_from_center
+	_draw_from_center_checkbox.toggled.connect(_on_draw_from_center_toggled)
+	add_child(_draw_from_center_checkbox)
+	_stack_checkbox(_draw_from_center_checkbox)
+
+
 func update_indicator() -> void:
 	var indicator := BitMap.new()
 	var rect := _get_result_rect(_start, _dest)
@@ -55,20 +72,30 @@ func _on_FillCheckbox_toggled(button_pressed: bool) -> void:
 	save_config()
 
 
+func _on_draw_from_center_toggled(button_pressed: bool) -> void:
+	_draw_from_center = button_pressed
+	update_config()
+	save_config()
+
+
 func get_config() -> Dictionary:
 	var config := super()
 	config["fill_inside"] = _fill_inside
+	config["draw_from_center"] = _draw_from_center
 	return config
 
 
 func set_config(config: Dictionary) -> void:
 	super(config)
 	_fill_inside = config.get("fill_inside", _fill_inside)
+	_draw_from_center = bool(config.get("draw_from_center", _draw_from_center))
 
 
 func update_config() -> void:
 	super()
 	$FillCheckbox.button_pressed = _fill_inside
+	if is_instance_valid(_draw_from_center_checkbox):
+		_draw_from_center_checkbox.set_pressed_no_signal(_draw_from_center)
 
 
 func _get_shape_points(_pos: Vector2i, _size: Vector2i) -> Array[Vector2i]:
@@ -282,7 +309,7 @@ func _get_result_rect(origin: Vector2i, dest: Vector2i) -> Rect2i:
 	var perfect_shape := Input.is_action_pressed(&"shape_perfect") or _touch_perfect_locked
 
 	# Center the rect on the mouse
-	if Input.is_action_pressed(&"shape_center"):
+	if _draw_from_center or Input.is_action_pressed(&"shape_center"):
 		var new_size := dest - origin
 		# Make rect 1:1 while centering it on the mouse
 		if perfect_shape:

@@ -8,6 +8,8 @@ var _drawing := false
 var _displace_origin := false
 var _angle_snap_enabled := false
 var _angle_snap_checkbox: CheckBox
+var _draw_from_center := false
+var _draw_from_center_checkbox: CheckBox
 
 
 func get_ui3_quick_controls_spec() -> Array[Dictionary]:
@@ -35,6 +37,17 @@ func _ready() -> void:
 	_angle_snap_checkbox.toggled.connect(_on_angle_snap_toggled)
 	add_child(_angle_snap_checkbox)
 	_stack_checkbox(_angle_snap_checkbox)
+	_draw_from_center_checkbox = CheckBox.new()
+	_draw_from_center_checkbox.name = &"DrawFromCenterCheckbox"
+	_draw_from_center_checkbox.text = tr("Draw from center")
+	_draw_from_center_checkbox.tooltip_text = tr("Draw line symmetrically from the starting point")
+	_draw_from_center_checkbox.focus_mode = Control.FOCUS_NONE
+	_draw_from_center_checkbox.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_draw_from_center_checkbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_draw_from_center_checkbox.button_pressed = _draw_from_center
+	_draw_from_center_checkbox.toggled.connect(_on_draw_from_center_toggled)
+	add_child(_draw_from_center_checkbox)
+	_stack_checkbox(_draw_from_center_checkbox)
 
 
 func update_indicator() -> void:
@@ -48,22 +61,32 @@ func update_indicator() -> void:
 func get_config() -> Dictionary:
 	var config := super.get_config()
 	config["angle_snap"] = _angle_snap_enabled
+	config["draw_from_center"] = _draw_from_center
 	return config
 
 
 func set_config(config: Dictionary) -> void:
 	super.set_config(config)
 	_angle_snap_enabled = bool(config.get("angle_snap", _angle_snap_enabled))
+	_draw_from_center = bool(config.get("draw_from_center", _draw_from_center))
 
 
 func update_config() -> void:
 	super.update_config()
 	if is_instance_valid(_angle_snap_checkbox):
 		_angle_snap_checkbox.set_pressed_no_signal(_angle_snap_enabled)
+	if is_instance_valid(_draw_from_center_checkbox):
+		_draw_from_center_checkbox.set_pressed_no_signal(_draw_from_center)
 
 
 func _on_angle_snap_toggled(toggled_on: bool) -> void:
 	_angle_snap_enabled = toggled_on
+	update_config()
+	save_config()
+
+
+func _on_draw_from_center_toggled(toggled_on: bool) -> void:
+	_draw_from_center = toggled_on
 	update_config()
 	save_config()
 
@@ -111,7 +134,7 @@ func draw_move(pos: Vector2i) -> void:
 		var d := _line_angle_constraint(_original_pos, pos)
 		_dest = d.position
 
-		if Input.is_action_pressed("shape_center"):
+		if _draw_from_center or Input.is_action_pressed("shape_center"):
 			_start = _original_pos - (_dest - _original_pos)
 		else:
 			_start = _original_pos

@@ -107,6 +107,7 @@ var _pending_initial_default_layout := false
 var _ui_profile_3: WorkspaceUIProfile3
 var _ui_profile_4: WorkspaceUIProfile4
 var _persistent_timeline_bar: PanelContainer
+var _force_exclude_recorder_for_test := false
 
 
 func setup(
@@ -155,6 +156,13 @@ func is_panel_managed_by_profile(module_id: StringName) -> bool:
 	return false
 
 
+## 判断面板是否由当前运行平台排除（例如 iPad 托管模式暂不开放桌面式录制器）。
+func is_panel_excluded_on_platform(module_id: StringName) -> bool:
+	if module_id == Builtins.RECORDER_ID:
+		return _force_exclude_recorder_for_test or STORAGE_POLICY.uses_managed_project_storage()
+	return false
+
+
 func get_user_configurable_panel_ids() -> Array[StringName]:
 	var ids: Array[StringName] = []
 	for module_id in get_panel_ids():
@@ -163,7 +171,7 @@ func get_user_configurable_panel_ids() -> Array[StringName]:
 			in [Builtins.TILES_ID, Builtins.OBJECT_TREE_3D_ID, Builtins.REFERENCE_IMAGES_ID]
 		):
 			continue
-		if is_panel_managed_by_profile(module_id):
+		if is_panel_managed_by_profile(module_id) or is_panel_excluded_on_platform(module_id):
 			continue
 		ids.append(module_id)
 	return ids
@@ -240,6 +248,7 @@ func sync_workspace_content_visibility() -> void:
 		return
 	_sync_content_visibility_from_placements()
 	_apply_active_ui_profile_workspace()
+	_enforce_platform_excluded_panels()
 	if _active_ui_profile == 3 and is_instance_valid(_ui_profile_3):
 		_ui_profile_3.activate()
 	elif _active_ui_profile == 4 and is_instance_valid(_ui_profile_4):
@@ -251,7 +260,7 @@ func sync_workspace_content_visibility() -> void:
 func is_panel_visible(module_id: StringName) -> bool:
 	if not live:
 		return false
-	if is_panel_managed_by_profile(module_id):
+	if is_panel_managed_by_profile(module_id) or is_panel_excluded_on_platform(module_id):
 		return false
 	var placement := surface.get_module_placement(module_id)
 	# A collapsed panel still occupies screen space through its header.
@@ -262,6 +271,11 @@ func is_panel_visible(module_id: StringName) -> bool:
 func set_panel_visible(module_id: StringName, visible: bool) -> bool:
 	if not live or not manager.has_definition(module_id):
 		return false
+	if is_panel_excluded_on_platform(module_id):
+		if visible:
+			return false
+		_enforce_platform_excluded_panels()
+		return true
 	# A reference panel has no collapsed state: it is either open or parked.
 	if module_id == Builtins.REFERENCE_IMAGES_ID:
 		if (
@@ -301,6 +315,11 @@ func set_context_panel_visible(module_id: StringName, visible: bool) -> bool:
 func _apply_context_panel_visible(module_id: StringName, visible: bool) -> bool:
 	if not live or not manager.has_definition(module_id):
 		return false
+	if is_panel_excluded_on_platform(module_id):
+		if visible:
+			return false
+		_enforce_platform_excluded_panels()
+		return true
 	if is_panel_managed_by_profile(module_id) and module_id == Builtins.RIGHT_TOOL_OPTIONS_ID:
 		return true
 	var placement := surface.get_module_placement(module_id)
@@ -479,6 +498,7 @@ func _migrate_live_editor() -> bool:
 	if not _apply_active_ui_profile_workspace():
 		_rollback_live_migration()
 		return false
+	_enforce_platform_excluded_panels()
 	_update_main_canvas_rect()
 	_sync_persistent_timeline_bar()
 	layout_store.autosave_enabled = _previous_autosave_enabled
@@ -563,14 +583,32 @@ func _apply_active_ui_profile_workspace() -> bool:
 			]:
 				if not surface.park_module(module_id):
 					return false
-			return true
+			return _enforce_platform_excluded_panels()
 		if is_instance_valid(_ui_profile_3):
-			return _ui_profile_3.enforce_workspace()
+			if not _ui_profile_3.enforce_workspace():
+				return false
+			return _enforce_platform_excluded_panels()
 		for module_id in [
 			Builtins.TOOLS_ID,
 			Builtins.PALETTE_ID,
 			Builtins.RIGHT_TOOL_OPTIONS_ID,
 		]:
+			if not surface.park_module(module_id):
+				return false
+	return _enforce_platform_excluded_panels()
+
+
+func _enforce_platform_excluded_panels() -> bool:
+	if not live or surface == null:
+		return true
+	for module_id in get_panel_ids():
+		if not is_panel_excluded_on_platform(module_id):
+			continue
+		_context_restore.erase(module_id)
+		if (
+			surface.get_module_placement(module_id) != WorkspaceSurface.Placement.NONE
+			or not surface.is_module_parked(module_id)
+		):
 			if not surface.park_module(module_id):
 				return false
 	return true

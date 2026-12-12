@@ -246,6 +246,27 @@ texture = ExtResource("8_yoaya")
 expand_mode = 1
 stretch_mode = 3
 
+[node name="MultiSelectButton" type="Button" parent="VBoxContainer/MarginContainer/VBoxContainer/Buttons" unique_id=1442019381 groups=["UIButtons"]]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(28, 24)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Multi-select tiles"
+focus_mode = 0
+mouse_default_cursor_shape = 2
+toggle_mode = true
+text = "Multi"
+
+[node name="TileActionsButton" type="Button" parent="VBoxContainer/MarginContainer/VBoxContainer/Buttons" unique_id=1942019382 groups=["UIButtons"]]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(24, 24)
+layout_mode = 2
+size_flags_vertical = 4
+tooltip_text = "Tile actions"
+focus_mode = 0
+mouse_default_cursor_shape = 2
+text = "⋯"
+
 [node name="OptionButton" type="Button" parent="VBoxContainer/MarginContainer/VBoxContainer/Buttons" unique_id=2011776412 groups=["UIButtons"]]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(24, 24)
@@ -419,6 +440,8 @@ scroll_fit_content_height = true
 [connection signal="toggled" from="VBoxContainer/MarginContainer/VBoxContainer/Buttons/ModeButtonsContainer/Manual" to="." method="_on_manual_toggled"]
 [connection signal="toggled" from="VBoxContainer/MarginContainer/VBoxContainer/Buttons/ModeButtonsContainer/Auto" to="." method="_on_auto_toggled"]
 [connection signal="toggled" from="VBoxContainer/MarginContainer/VBoxContainer/Buttons/ModeButtonsContainer/Stack" to="." method="_on_stack_toggled"]
+[connection signal="toggled" from="VBoxContainer/MarginContainer/VBoxContainer/Buttons/MultiSelectButton" to="." method="_on_multi_select_button_toggled"]
+[connection signal="pressed" from="VBoxContainer/MarginContainer/VBoxContainer/Buttons/TileActionsButton" to="." method="_on_tile_actions_button_pressed"]
 [connection signal="pressed" from="VBoxContainer/MarginContainer/VBoxContainer/Buttons/OptionButton" to="." method="_on_option_button_pressed"]
 [connection signal="toggled" from="Options/MarginContainer/ScrollContainer/GridContainer/AutotilingCheckButton" to="." method="_on_autotiling_check_button_toggled"]
 [connection signal="value_changed" from="Options/MarginContainer/ScrollContainer/GridContainer/TileSizeSlider" to="." method="_on_tile_size_slider_value_changed"]

@@ -293,7 +293,11 @@ func _reconcile_layout_with_active_profile(persist_if_profile_enforced: bool) ->
 			enforced_profile = true
 		if migration.has_method(&"sync_workspace_content_visibility"):
 			migration.sync_workspace_content_visibility()
-			enforced_profile = enforced_profile or profile_id in [3, 4]
+			enforced_profile = (
+				enforced_profile
+				or profile_id in [3, 4]
+				or migration.is_panel_excluded_on_platform(Builtins.RECORDER_ID)
+			)
 	_sync_content_visibility()
 	if persist_if_profile_enforced and enforced_profile and store != null:
 		store.save_current_layout()

@@ -12,13 +12,16 @@ var continuous_change := true
 var active_cursor: GradientCursor:  ## Showing a color picker popup to change a cursor's color
 	set(value):
 		active_cursor = value
-		if is_instance_valid(active_cursor):
+		_update_delete_point_button_state()
+		if is_instance_valid(active_cursor) and is_inside_tree():
 			await get_tree().process_frame
-			offset_value_slider.set_value_no_signal_update_display(
-				active_cursor.get_cursor_offset()
-			)
-		for i in texture_rect.get_children():
-			i.queue_redraw()
+			if is_instance_valid(active_cursor) and is_instance_valid(offset_value_slider):
+				offset_value_slider.set_value_no_signal_update_display(
+					active_cursor.get_cursor_offset()
+				)
+		if is_instance_valid(texture_rect):
+			for i in texture_rect.get_children():
+				i.queue_redraw()
 var texture := GradientTexture2D.new()
 var gradient := Gradient.new()
 var presets: Array[Preset] = []
@@ -28,6 +31,7 @@ var presets: Array[Preset] = []
 @onready var interpolation_option_button: OptionButton = %InterpolationOptionButton
 @onready var color_space_option_button: OptionButton = %ColorSpaceOptionButton
 @onready var tools_menu_button: MenuButton = %ToolsMenuButton
+@onready var delete_point_button := get_node_or_null(^"%DeletePointButton") as Button
 @onready var preset_list_button: Button = %PresetListButton
 @onready var presets_container: VBoxContainer = %PresetsContainer
 @onready var texture_rect := $TextureRect as TextureRect
@@ -94,15 +98,7 @@ class GradientCursor:
 				ev.button_index == MOUSE_BUTTON_RIGHT
 				and grand_parent.get_sorted_cursors().size() > 2
 			):
-				var node_index := get_index()
-				parent.remove_child(self)
-				queue_free()
-				if grand_parent.active_cursor == self:
-					if node_index > 0:
-						node_index -= 1
-					grand_parent.active_cursor = parent.get_child(node_index)
-				grand_parent.continuous_change = false
-				grand_parent.update_from_value()
+				grand_parent.remove_cursor(self)
 		elif (
 			ev is InputEventMouseMotion
 			and (ev.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
@@ -156,6 +152,7 @@ func _ready() -> void:
 	interpolation_option_button.select(gradient.interpolation_mode)
 	color_space_option_button.select(gradient.interpolation_color_space)
 	tools_menu_button.get_popup().index_pressed.connect(_on_tools_menu_button_index_pressed)
+	_update_delete_point_button_state()
 
 
 func _create_cursors() -> void:
@@ -166,6 +163,7 @@ func _create_cursors() -> void:
 	for i in gradient.get_point_count():
 		var p: float = gradient.get_offset(i)
 		add_cursor(p * x_offset, gradient.get_color(i))
+	_update_delete_point_button_state()
 
 
 func _gui_input(ev: InputEvent) -> void:
@@ -201,6 +199,41 @@ func add_cursor(x: float, color: Color) -> void:
 	active_cursor = cursor
 	cursor.position.x = x
 	cursor.color = color
+	_update_delete_point_button_state()
+
+
+func remove_cursor(cursor: GradientCursor) -> bool:
+	if not is_instance_valid(cursor) or not is_instance_valid(texture_rect):
+		return false
+	var cursors := get_sorted_cursors()
+	if cursors.size() <= 2 or not cursors.has(cursor):
+		return false
+	var sorted_index := cursors.find(cursor)
+	var was_active := active_cursor == cursor
+	texture_rect.remove_child(cursor)
+	cursor.queue_free()
+	var remaining := get_sorted_cursors()
+	if was_active:
+		if remaining.is_empty():
+			active_cursor = null
+		else:
+			var next_index := clampi(sorted_index - 1, 0, remaining.size() - 1)
+			active_cursor = remaining[next_index]
+	continuous_change = false
+	update_from_value()
+	_update_delete_point_button_state()
+	return true
+
+
+func _on_delete_point_button_pressed() -> void:
+	remove_cursor(active_cursor)
+
+
+func _update_delete_point_button_state() -> void:
+	if not is_instance_valid(delete_point_button) or not is_instance_valid(texture_rect):
+		return
+	var cursor_count := get_sorted_cursors().size()
+	delete_point_button.disabled = cursor_count <= 2 or not is_instance_valid(active_cursor)
 
 
 func select_color(cursor: GradientCursor, pos: Vector2) -> void:
@@ -348,7 +381,10 @@ func _initialize_presets() -> void:
 	for file_name in DirAccess.get_files_at(GRADIENT_DIR):
 		var full_file_name := GRADIENT_DIR.path_join(file_name)
 		var file := FileAccess.open(full_file_name, FileAccess.READ)
+		if file == null:
+			continue
 		var json := file.get_as_text()
+		file.close()
 		var dict = JSON.parse_string(json)
 		if typeof(dict) == TYPE_DICTIONARY:
 			var preset_gradient := deserialize_gradient(dict)
@@ -359,11 +395,20 @@ func _initialize_presets() -> void:
 
 func _on_save_to_presets_button_pressed() -> void:
 	if not DirAccess.dir_exists_absolute(GRADIENT_DIR):
-		DirAccess.make_dir_absolute(GRADIENT_DIR)
+		DirAccess.make_dir_recursive_absolute(GRADIENT_DIR)
 	var json := JSON.stringify(serialize_gradient(gradient))
-	var file_name := GRADIENT_DIR.path_join(str(floori(Time.get_unix_time_from_system())))
+	var base_stamp := str(floori(Time.get_unix_time_from_system()))
+	var file_name := GRADIENT_DIR.path_join(base_stamp)
+	var suffix := 1
+	while FileAccess.file_exists(file_name):
+		file_name = GRADIENT_DIR.path_join("%s_%d" % [base_stamp, suffix])
+		suffix += 1
 	var file := FileAccess.open(file_name, FileAccess.WRITE)
+	if file == null:
+		Global.popup_error(tr("Could not save gradient preset."))
+		return
 	file.store_string(json)
+	file.close()
 
 
 func _on_preset_list_button_pressed() -> void:
@@ -380,27 +425,64 @@ func _create_preset_button(preset: Preset) -> void:
 	grad_texture.gradient = preset.gradient
 	var gradient_button := Button.new()
 	gradient_button.icon = grad_texture
-	gradient_button.gui_input.connect(_on_preset_button_gui_input.bind(preset))
-	presets_container.add_child(gradient_button)
+	gradient_button.pressed.connect(_select_preset.bind(preset))
+	if preset.file_name.is_empty():
+		gradient_button.gui_input.connect(_on_preset_button_gui_input.bind(preset, gradient_button))
+		presets_container.add_child(gradient_button)
+		return
+
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gradient_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gradient_button.gui_input.connect(_on_preset_button_gui_input.bind(preset, row))
+	row.add_child(gradient_button)
+
+	var delete_button := Button.new()
+	delete_button.name = &"DeletePresetButton"
+	delete_button.custom_minimum_size = Vector2(32, 32)
+	delete_button.text = "×"
+	delete_button.tooltip_text = tr("Delete preset")
+	delete_button.focus_mode = Control.FOCUS_NONE
+	delete_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	delete_button.pressed.connect(remove_preset.bind(preset, row))
+	row.add_child(delete_button)
+	presets_container.add_child(row)
 
 
-func _on_preset_button_gui_input(event: InputEvent, preset: Preset) -> void:
+func _select_preset(preset: Preset) -> void:
+	if preset == null or preset.gradient == null:
+		return
+	set_gradient(preset.gradient.duplicate())
+	var popup_panel := preset_list_button.get_child(0) as PopupPanel
+	popup_panel.hide()
+
+
+func remove_preset(preset: Preset, row: Control = null) -> bool:
+	if preset == null or preset.file_name.is_empty():
+		return false
+	var preset_index := presets.find(preset)
+	var remove_err := DirAccess.remove_absolute(preset.file_name)
+	if remove_err != OK and FileAccess.file_exists(preset.file_name):
+		Global.popup_error(tr("Could not delete gradient preset."))
+		return false
+	var target_node: Node = row
+	if not is_instance_valid(target_node) and preset_index >= 0 and preset_index < presets_container.get_child_count():
+		target_node = presets_container.get_child(preset_index)
+	presets.erase(preset)
+	if is_instance_valid(target_node):
+		if target_node.get_parent() == presets_container:
+			presets_container.remove_child(target_node)
+		target_node.queue_free()
+	return true
+
+
+func _on_preset_button_gui_input(event: InputEvent, preset: Preset, row: Control = null) -> void:
 	if event is not InputEventMouseButton:
 		return
 	if event.pressed:
 		return
-	if event.button_index == MOUSE_BUTTON_LEFT:  # Select preset
-		set_gradient(preset.gradient.duplicate())
-		var popup_panel := preset_list_button.get_child(0) as PopupPanel
-		popup_panel.hide()
-	elif event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE:
-		# Remove preset
-		if preset.file_name.is_empty():
-			return
-		DirAccess.remove_absolute(preset.file_name)
-		presets.erase(preset)
-		var button := presets_container.get_child(presets.find(preset)) as Button
-		button.queue_free()
+	if event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE:
+		remove_preset(preset, row)
 
 
 func _on_DivideConfirmationDialog_confirmed() -> void:

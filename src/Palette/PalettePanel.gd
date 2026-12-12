@@ -11,6 +11,8 @@ const ShareService := preload("res://src/PlatformServices/ShareService.gd")
 const LEGACY_PAL_TEX := &"phosprite_legacy_pal_tex"
 const LEGACY_PAL_MOD := &"phosprite_legacy_pal_mod"
 
+enum SwatchDropMode { SWAP, INSERT, COPY }
+
 var palettes_name_id := {}
 var palettes_id_name := {}
 
@@ -38,6 +40,8 @@ var edit_palette_dialog: ConfirmationDialog:
 			_apply_ios_edit_palette_policy(edit_palette_dialog)
 		return edit_palette_dialog
 var auto_add_colors_button: Button
+var swatch_drag_mode_button: MenuButton
+var swatch_drop_mode: SwatchDropMode = SwatchDropMode.SWAP
 var _force_ios_palette_mode := false
 
 @onready var palette_select := $"%PaletteSelect" as OptionButton
@@ -80,6 +84,7 @@ func _ready() -> void:
 	)
 	sort_button_popup.set_item_checked(0, Palettes.auto_add_colors)
 	_install_auto_add_colors_button()
+	_install_swatch_drag_mode_button()
 
 	Palettes.palette_selected.connect(select_palette)
 	Palettes.new_palette_created.connect(_new_palette_created)
@@ -411,54 +416,68 @@ func _on_PaletteGrid_swatch_double_clicked(_mb: int, index: int, click_position:
 
 
 func _on_PaletteGrid_swatch_dropped(s_index: int, t_index: int) -> void:
-	var action_name: String = "Swatch dropped"
+	var effective_mode := swatch_drop_mode
+	if Input.is_key_pressed(KEY_SHIFT):
+		effective_mode = SwatchDropMode.INSERT
+	elif Input.is_key_pressed(KEY_CTRL):
+		effective_mode = SwatchDropMode.COPY
+	apply_swatch_drop(s_index, t_index, effective_mode)
+
+
+func apply_swatch_drop(
+	s_index: int, t_index: int, mode: SwatchDropMode = SwatchDropMode.SWAP
+) -> bool:
+	if (
+		not is_instance_valid(Palettes.current_palette)
+		or Global.current_project == null
+		or s_index < 0
+		or t_index < 0
+		or s_index == t_index
+	):
+		return false
+	if Palettes.current_palette.get_color(s_index) == null:
+		return false
+	var action_name := "Swatch dropped"
 	var undo_redo := (Global.current_project as Project).undo_redo
 	var palette_in_focus := Palettes.current_palette
-	var palette_is_local := palette_in_focus.is_project_palette
-	if not palette_is_local:
+	if not palette_in_focus.is_project_palette:
 		palette_in_focus = palette_in_focus.duplicate()
 		palette_in_focus.source_palette_name = Palettes.current_palette.name
 		undo_redo.create_action(action_name)
 		Palettes.undo_redo_add_palette(palette_in_focus, false)
-		palette_is_local = true
 	else:
 		# It is a project palette, create action for it.
 		undo_redo.create_action(action_name)
-	if Input.is_key_pressed(KEY_SHIFT):
-		if palette_is_local:
-			undo_redo.add_do_method(Palettes.current_palette_insert_color.bind(s_index, t_index))
-			undo_redo.add_undo_method(
-				palette_in_focus.set_color_data.bind(palette_in_focus.get_color_data())
-			)
-			undo_redo.add_undo_property(palette_in_focus, "width", palette_in_focus.width)
-			undo_redo.add_undo_property(palette_in_focus, "height", palette_in_focus.height)
-			undo_redo.add_undo_property(palette_in_focus, "colors_max", palette_in_focus.colors_max)
-		else:
-			Palettes.current_palette_insert_color.bind(s_index, t_index)
-	elif Input.is_key_pressed(KEY_CTRL):
-		var old_color = palette_in_focus.get_color(t_index)
-		if palette_is_local:
-			undo_redo.add_do_method(Palettes.current_palette_copy_colors.bind(s_index, t_index))
-			undo_redo.add_undo_method(palette_in_focus.set_color.bind(t_index, old_color))
-		else:
-			Palettes.current_palette_copy_colors(s_index, t_index)
-	else:
-		var old_h := palette_in_focus.height
-		var old_max := palette_in_focus.colors_max
-		if palette_is_local:
-			undo_redo.add_do_method(Palettes.current_palette_swap_colors.bind(s_index, t_index))
-			undo_redo.add_undo_method(Palettes.current_palette_swap_colors.bind(t_index, s_index))
-			if maxi(s_index, t_index) >= old_max:
+	var old_h := palette_in_focus.height
+	var old_max := palette_in_focus.colors_max
+	if mode == SwatchDropMode.INSERT:
+		var old_colors := palette_in_focus.get_color_data()
+		var old_width := palette_in_focus.width
+		undo_redo.add_do_method(Palettes.current_palette_insert_color.bind(s_index, t_index))
+		undo_redo.add_undo_method(palette_in_focus.set_color_data.bind(old_colors))
+		undo_redo.add_undo_property(palette_in_focus, "width", old_width)
+		undo_redo.add_undo_property(palette_in_focus, "height", old_h)
+		undo_redo.add_undo_property(palette_in_focus, "colors_max", old_max)
+	elif mode == SwatchDropMode.COPY:
+		var old_color: Variant = palette_in_focus.get_color(t_index)
+		undo_redo.add_do_method(Palettes.current_palette_copy_colors.bind(s_index, t_index))
+		if old_color == null:
+			undo_redo.add_undo_method(palette_in_focus.remove_color.bind(t_index))
+			if t_index >= old_max:
 				undo_redo.add_undo_property(palette_in_focus, "height", old_h)
 				undo_redo.add_undo_property(palette_in_focus, "colors_max", old_max)
 		else:
-			Palettes.current_palette_swap_colors(s_index, t_index)
-	if palette_is_local:
-		undo_redo.add_do_method(redraw_current_palette)
-		undo_redo.add_undo_method(redraw_current_palette)
-		commit_undo()
+			undo_redo.add_undo_method(palette_in_focus.set_color.bind(t_index, old_color))
 	else:
-		redraw_current_palette()
+		undo_redo.add_do_method(Palettes.current_palette_swap_colors.bind(s_index, t_index))
+		undo_redo.add_undo_method(Palettes.current_palette_swap_colors.bind(t_index, s_index))
+		if maxi(s_index, t_index) >= old_max:
+			undo_redo.add_undo_property(palette_in_focus, "height", old_h)
+			undo_redo.add_undo_property(palette_in_focus, "colors_max", old_max)
+	undo_redo.add_do_method(redraw_current_palette)
+	undo_redo.add_undo_method(redraw_current_palette)
+	commit_undo()
+	return true
 
 
 func _on_PaletteGrid_swatch_pressed(mouse_button: int, index: int) -> void:
@@ -706,6 +725,60 @@ func _install_auto_add_colors_button() -> void:
 	_update_auto_add_colors_visual()
 
 
+func _install_swatch_drag_mode_button() -> void:
+	var button_container := get_node_or_null(^"PaletteVBoxContainer/PaletteButtons")
+	if not is_instance_valid(button_container) or is_instance_valid(swatch_drag_mode_button):
+		return
+	swatch_drag_mode_button = MenuButton.new()
+	swatch_drag_mode_button.name = &"SwatchDragMode"
+	swatch_drag_mode_button.flat = false
+	swatch_drag_mode_button.focus_mode = Control.FOCUS_NONE
+	swatch_drag_mode_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	swatch_drag_mode_button.custom_minimum_size = Vector2(52.0, 24.0)
+	swatch_drag_mode_button.tooltip_text = tr("Swatch drag action (Swap, Insert, or Copy)")
+	var popup := swatch_drag_mode_button.get_popup()
+	popup.add_radio_check_item(tr("Swap"), SwatchDropMode.SWAP)
+	popup.add_radio_check_item(tr("Insert"), SwatchDropMode.INSERT)
+	popup.add_radio_check_item(tr("Copy"), SwatchDropMode.COPY)
+	popup.id_pressed.connect(_on_swatch_drag_mode_id_pressed)
+	button_container.add_child(swatch_drag_mode_button)
+	set_swatch_drop_mode(swatch_drop_mode)
+
+
+func _on_swatch_drag_mode_id_pressed(id: int) -> void:
+	set_swatch_drop_mode(id as SwatchDropMode)
+
+
+func set_swatch_drop_mode(mode: SwatchDropMode) -> void:
+	swatch_drop_mode = mode
+	if not is_instance_valid(swatch_drag_mode_button):
+		return
+	match swatch_drop_mode:
+		SwatchDropMode.INSERT:
+			swatch_drag_mode_button.text = tr("Insert")
+		SwatchDropMode.COPY:
+			swatch_drag_mode_button.text = tr("Copy")
+		_:
+			swatch_drag_mode_button.text = tr("Swap")
+	var popup := swatch_drag_mode_button.get_popup()
+	for i in popup.item_count:
+		popup.set_item_checked(i, popup.get_item_id(i) == int(swatch_drop_mode))
+	_update_swatch_drag_mode_visual()
+
+
+func _update_swatch_drag_mode_visual() -> void:
+	if not is_instance_valid(swatch_drag_mode_button):
+		return
+	var active := swatch_drop_mode != SwatchDropMode.SWAP
+	var mode := Stage4.active_mode()
+	if mode != Tokens.LEGACY and active:
+		swatch_drag_mode_button.modulate = Tokens.color(mode, &"accent_primary").lightened(0.18)
+	elif active:
+		swatch_drag_mode_button.modulate = Color(0.75, 0.92, 1.0, 1.0)
+	else:
+		swatch_drag_mode_button.modulate = Color.WHITE
+
+
 func _set_auto_add_colors(enabled: bool) -> void:
 	Palettes.auto_add_colors = enabled
 	if is_instance_valid(sort_button_popup) and sort_button_popup.item_count > 0:
@@ -737,6 +810,9 @@ func _refresh_stage4_palette_chrome() -> void:
 	if is_instance_valid(auto_add_colors_button):
 		Stage4.style_button(auto_add_colors_button, mode)
 		_update_auto_add_colors_visual()
+	if is_instance_valid(swatch_drag_mode_button):
+		Stage4.style_button(swatch_drag_mode_button, mode)
+		_update_swatch_drag_mode_visual()
 	var edit_pal_btn := get_node_or_null(^"PaletteVBoxContainer/PaletteButtons/EditPalette")
 	var add_pal_btn := get_node_or_null(^"PaletteVBoxContainer/PaletteButtons/AddPalette")
 	var btn_map := {

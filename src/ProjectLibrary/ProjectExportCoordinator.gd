@@ -18,6 +18,8 @@ var _preview_temporary := false
 var _collecting_batch_dir := ""
 var _collected_archive_entries: Array[Dictionary] = []
 var _collected_archive_names: Dictionary = {}
+var _force_share_export_platform_for_test := false
+var _share_outcome_runner: Callable
 
 
 func configure(dialog: ConfirmationDialog) -> void:
@@ -56,7 +58,9 @@ func run_batch(paths: PackedStringArray, profile: ExportProfile) -> Dictionary:
 	var exported := PackedStringArray()
 	var failed := PackedStringArray()
 	var completed := 0
-	var share_batch := ShareService.is_share_export_platform()
+	var canceled := false
+	var share_status := ""
+	var share_batch := _is_share_export_platform()
 	_begin_batch_collection(share_batch)
 
 	for path in paths:
@@ -84,15 +88,25 @@ func run_batch(paths: PackedStringArray, profile: ExportProfile) -> Dictionary:
 		batch_progress.emit(completed, paths.size(), path)
 
 	if share_batch and not exported.is_empty():
-		var shared_ok := await _finalize_share_batch_zip()
-		if not shared_ok:
-			for path in exported:
-				failed.append(path)
+		var share_outcome := await _finalize_share_batch_zip()
+		share_status = str(share_outcome.get("status", ""))
+		if not bool(share_outcome.get("ok", false)):
+			if share_status == "canceled":
+				canceled = true
+			else:
+				for path in exported:
+					failed.append(path)
 			exported = PackedStringArray()
 
 	_end_batch_collection()
 	_restore_editor_export_ui()
-	return {"exported": exported, "failed": failed, "unprocessed": paths.slice(completed)}
+	return {
+		"exported": exported,
+		"failed": failed,
+		"unprocessed": paths.slice(completed),
+		"canceled": canceled,
+		"share_status": share_status,
+	}
 
 
 func _on_gallery_profile_confirmed(profile: ExportProfile) -> void:
@@ -107,8 +121,12 @@ func _on_gallery_profile_confirmed(profile: ExportProfile) -> void:
 	var result := await run_batch(_paths, profile)
 	var exported: PackedStringArray = result.get("exported", PackedStringArray())
 	var failed: PackedStringArray = result.get("failed", PackedStringArray())
+	var canceled := bool(result.get("canceled", false))
 	if failed.is_empty():
-		Global.notification_label(tr("%d projects exported") % exported.size())
+		if canceled:
+			Global.notification_label(tr("Export canceled"))
+		else:
+			Global.notification_label(tr("%d projects exported") % exported.size())
 	else:
 		var message := tr("%d project(s) exported; %d failed.") % [exported.size(), failed.size()]
 		var unprocessed: PackedStringArray = result["unprocessed"]
@@ -152,7 +170,7 @@ func _export_one(project: Project) -> bool:
 	Export.cache_blended_frames(project)
 	Export.process_data(project)
 
-	var share_export := ShareService.is_share_export_platform()
+	var share_export := _is_share_export_platform()
 	var collecting := not _collecting_batch_dir.is_empty()
 	if share_export:
 		if not _supports_single_share_artifact(project):
@@ -197,7 +215,8 @@ func _export_one(project: Project) -> bool:
 		return false
 	if collecting:
 		return _collect_batch_artifact(artifacts[0])
-	return await ShareService.share_file_and_wait(artifacts[0], tr("Phosprite Export"))
+	var single_outcome := await _await_share_outcome(artifacts[0], tr("Phosprite Export"))
+	return bool(single_outcome.get("ok", false))
 
 
 static func unique_archive_name(desired_name: String, used: Dictionary) -> String:
@@ -270,19 +289,32 @@ func _collect_batch_artifact(source_path: String) -> bool:
 	return true
 
 
-func _finalize_share_batch_zip() -> bool:
+func _finalize_share_batch_zip() -> Dictionary:
 	if _collected_archive_entries.is_empty():
-		return false
+		return {"ok": false, "status": "failed", "message": "No batch artifacts collected."}
 	var staging_err := ShareService.reset_staging_directory()
 	if staging_err != OK:
-		return false
+		return {"ok": false, "status": "failed", "message": "Could not reset Share staging directory."}
 	var zip_name := "Phosprite_Export_%d.zip" % int(Time.get_unix_time_from_system())
 	var zip_path := ShareService.STAGING_DIRECTORY.path_join(zip_name)
 	if pack_files_to_zip(_collected_archive_entries, zip_path) != OK:
-		return false
+		return {"ok": false, "status": "failed", "message": "Could not pack batch export ZIP."}
 	if not _is_non_empty_file(zip_path):
-		return false
-	return await ShareService.share_file_and_wait(zip_path, tr("Phosprite Export"))
+		return {"ok": false, "status": "failed", "message": "Batch export ZIP is empty."}
+	return await _await_share_outcome(zip_path, tr("Phosprite Export"))
+
+
+func _is_share_export_platform() -> bool:
+	return _force_share_export_platform_for_test or ShareService.is_share_export_platform()
+
+
+func _await_share_outcome(path: String, title: String) -> Dictionary:
+	if _share_outcome_runner.is_valid():
+		var injected: Variant = await _share_outcome_runner.call(path, title)
+		if injected is Dictionary:
+			return injected as Dictionary
+		return {"ok": bool(injected), "status": "completed" if bool(injected) else "failed", "message": ""}
+	return await ShareService.share_file_with_outcome_and_wait(path, title)
 
 
 func _supports_single_share_artifact(project: Project) -> bool:

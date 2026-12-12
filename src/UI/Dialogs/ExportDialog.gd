@@ -48,6 +48,9 @@ var _is_exporting := false
 var _options_scroll: ScrollContainer
 var _batch_hint_label: Label
 var _ios_format_hint_label: Label
+var last_export_outcome := {"ok": false, "status": "", "message": ""}
+var _force_share_export_platform_for_test := false
+var _share_outcome_runner: Callable
 
 @onready var tabs: TabBar = $VBoxContainer/TabBar
 @onready var previews: GridContainer = $"%Previews"
@@ -801,9 +804,10 @@ func _run_export_and_emit(project: Project) -> void:
 func export() -> bool:
 	if _is_exporting:
 		return false
+	last_export_outcome = {"ok": false, "status": "", "message": ""}
 	var project := _target_project()
 	project.export_overwrite = false
-	var share_export := SHARE_SERVICE.is_share_export_platform()
+	var share_export := _force_share_export_platform_for_test or SHARE_SERVICE.is_share_export_platform()
 	if share_export:
 		if not _supports_single_share_artifact(project):
 			(
@@ -829,33 +833,40 @@ func export() -> bool:
 			return false
 		project.export_directory_path = SHARE_SERVICE.STAGING_DIRECTORY
 
-	_is_exporting = true
-	get_ok_button().disabled = true
-	get_cancel_button().disabled = true
+	_set_export_busy(true)
 	var exported_ok := await Export.export_processed_images(false, self, project)
 	# Custom extension exporters may run on Export's worker thread; join if started.
 	while Export.gif_export_thread.is_alive():
 		await get_tree().process_frame
 	if Export.gif_export_thread.is_started():
 		Export.gif_export_thread.wait_to_finish()
-	_is_exporting = false
-	get_ok_button().disabled = false
-	get_cancel_button().disabled = false
 	if not exported_ok:
+		_set_export_busy(false)
 		return false
 	if not share_export:
+		_set_export_busy(false)
+		last_export_outcome = {"ok": true, "status": "completed", "message": ""}
 		hide()
 		return true
 
 	var extension := Export.file_format_string(project.file_format, true)
 	var artifacts := SHARE_SERVICE.find_staged_files(extension)
 	if artifacts.size() != 1 or not _is_non_empty_file(artifacts[0]):
+		_set_export_busy(false)
 		Global.popup_error(
 			tr("Share Export expected one finished file, but found %d.") % artifacts.size()
 		)
 		return false
-	if not SHARE_SERVICE.share_file(artifacts[0], tr("Phosprite Export")):
-		Global.popup_error(tr("The iOS Share Sheet is unavailable in this build."))
+	var share_outcome := await _await_share_outcome(artifacts[0], tr("Phosprite Export"))
+	_set_export_busy(false)
+	last_export_outcome = share_outcome
+	var share_status := str(share_outcome.get("status", ""))
+	if not bool(share_outcome.get("ok", false)):
+		if share_status != "canceled":
+			var err_msg := str(share_outcome.get("message", ""))
+			if err_msg.is_empty():
+				err_msg = tr("The iOS Share Sheet is unavailable in this build.")
+			Global.popup_error(err_msg)
 		return false
 
 	# On iOS Export is a share action, not a persistent destination. Do not let
@@ -865,6 +876,23 @@ func export() -> bool:
 		Global.top_menu_container.call("_update_file_menu_buttons", project)
 	hide()
 	return true
+
+
+func _set_export_busy(busy_state: bool) -> void:
+	_is_exporting = busy_state
+	if is_instance_valid(get_ok_button()):
+		get_ok_button().disabled = busy_state
+	if is_instance_valid(get_cancel_button()):
+		get_cancel_button().disabled = busy_state
+
+
+func _await_share_outcome(path: String, title: String) -> Dictionary:
+	if _share_outcome_runner.is_valid():
+		var injected: Variant = await _share_outcome_runner.call(path, title)
+		if injected is Dictionary:
+			return injected as Dictionary
+		return {"ok": bool(injected), "status": "completed" if bool(injected) else "failed", "message": ""}
+	return await SHARE_SERVICE.share_file_with_outcome_and_wait(path, title)
 
 
 func _supports_single_share_artifact(project: Project) -> bool:
