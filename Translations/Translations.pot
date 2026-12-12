@@ -5143,3 +5143,6 @@ msgstr ""
 
 msgid "JSON unavailable for single-file sharing"
 msgstr ""
+
+msgid "Project renamed, but internal export name sync failed."
+msgstr ""

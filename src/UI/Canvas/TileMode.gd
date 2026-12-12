@@ -7,6 +7,8 @@ var draw_center := false
 
 
 func _draw() -> void:
+	if not is_instance_valid(canvas) or not is_instance_valid(canvas.currently_visible_frame):
+		return
 	var positions := get_tile_positions()
 	var tilemode_opacity := Global.tilemode_opacity
 

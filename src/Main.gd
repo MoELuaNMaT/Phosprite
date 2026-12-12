@@ -259,8 +259,7 @@ func _ready() -> void:
 			Global.control = self
 			Global.error_dialog = get_node_or_null(^"Dialogs/ErrorDialog") as AcceptDialog
 		else:
-			Global.bind_ui_nodes(self)
-			Global.bootstrap_first_project()
+			_attach_initial_editor_bundle_safely()
 
 	get_tree().set_auto_accept_quit(false)
 	if (
@@ -404,6 +403,32 @@ func _reparent_bundle_nodes_to_main(bundle: Node) -> void:
 		bundle.remove_child(extensions)
 		add_child(extensions)
 		extensions.owner = self
+
+
+func _attach_initial_editor_bundle_safely() -> void:
+	if not _editor_nodes_attached:
+		var packed := load(DEFERRED_EDITOR_BUNDLE_PATH) as PackedScene
+		if packed != null:
+			var bundle := packed.instantiate()
+			var menu_and_ui := bundle.get_node_or_null(^"MenuAndUI") as Control
+			var editor_dialogs := bundle.get_node_or_null(^"EditorDialogs")
+			Global.bind_detached_editor_nodes(self, menu_and_ui, editor_dialogs)
+			Global.bootstrap_first_project()
+			if Global.current_project != null and Global.current_project.layers.is_empty():
+				Global.current_project.layers.append(PixelLayer.new(Global.current_project))
+				Global.current_project.frames.append(Global.current_project.new_empty_frame())
+			if menu_and_ui != null:
+				Tools.prepare_editor_tools_sync(menu_and_ui)
+			Palettes.initialize_palettes_if_needed()
+			_reparent_bundle_nodes_to_main(bundle)
+			bundle.free()
+			_editor_nodes_attached = true
+			_refresh_editor_node_refs()
+			_connect_editor_dialog_signals()
+	Global.bind_ui_nodes(self)
+	if Global.projects.is_empty():
+		Global.bootstrap_first_project()
+	Tools.finalize_editor_tools_async()
 
 
 func ensure_editor_nodes_attached(bundle_packed: PackedScene = null) -> void:

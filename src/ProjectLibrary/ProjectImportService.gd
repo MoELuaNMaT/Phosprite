@@ -8,6 +8,7 @@ const StoragePolicy := preload("res://src/PlatformServices/StoragePolicy.gd")
 const ProjectFactoryScript := preload("res://src/ProjectLibrary/ProjectFactory.gd")
 const ProjectLibraryScript := preload("res://src/ProjectLibrary/ProjectLibrary.gd")
 const ProjectIdentityScript := preload("res://src/ProjectLibrary/ProjectIdentity.gd")
+const TrashStoreScript := preload("res://src/ProjectLibrary/ProjectTrashStore.gd")
 const CanvasSizeResolverScript := preload("res://src/ProjectLibrary/CanvasSizeResolver.gd")
 
 const DOCUMENT_EXTENSIONS: PackedStringArray = [
@@ -430,11 +431,14 @@ func _managed_uuid_set() -> Dictionary:
 	for entry: ProjectLibraryEntry in ProjectLibraryScript.new(projects_directory).scan(false):
 		if not entry.uuid.is_empty():
 			reserved[entry.uuid] = true
+	var trash_reserved := TrashStoreScript.new(projects_directory).list_reserved_uuids()
+	for uuid in trash_reserved:
+		reserved[uuid] = true
 	return reserved
 
 
 func _avoid_managed_uuid_collision(project: Project, reserved: Dictionary) -> void:
-	if not reserved.has(project.project_uuid):
+	if ProjectIdentityScript.is_valid_uuid(project.project_uuid) and not reserved.has(project.project_uuid):
 		return
 	for _attempt in 16:
 		var candidate := ProjectIdentityScript.generate_uuid()

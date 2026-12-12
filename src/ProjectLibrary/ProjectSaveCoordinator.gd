@@ -75,8 +75,26 @@ func mark_project_dirty(project: Project, now_msec := -1) -> void:
 	state["last_dirty_msec"] = timestamp
 
 
+func has_active_transform_preview(project: Project) -> bool:
+	if project == null or project != Global.current_project:
+		return false
+	if not is_instance_valid(Global.canvas) or not is_instance_valid(Global.canvas.selection):
+		return false
+	var handles: TransformationHandles = Global.canvas.selection.transformation_handles
+	return is_instance_valid(handles) and handles.is_transforming()
+
+
+func commit_pending_transform_if_needed(project: Project) -> bool:
+	if not has_active_transform_preview(project):
+		return false
+	Global.canvas.selection.transform_content_confirm(project)
+	return true
+
+
 func is_save_due(project: Project, now_msec := -1) -> bool:
 	if not managed_storage_enabled or not _can_auto_persist(project) or not project.has_changed:
+		return false
+	if has_active_transform_preview(project):
 		return false
 	var state := _state_for(project)
 	if bool(state["saving"]):
@@ -109,6 +127,11 @@ func flush_project(
 	if target_path_override.is_empty() and not _can_auto_persist(project):
 		_reset_dirty_window(project)
 		return true
+	if has_active_transform_preview(project):
+		if reason == "autosave":
+			# 选区移动/浮动变换预览期间底图存在临时镂空，延后普通自动保存直到确认变换。
+			return false
+		commit_pending_transform_if_needed(project)
 	if not project.has_changed:
 		_reset_dirty_window(project)
 		return true
@@ -189,7 +212,7 @@ func reset_error_reported(project: Project) -> void:
 	state["retry_not_before_msec"] = -1
 
 
-## 显式丢弃内存中的未保存改动标记，保留磁盘上已有正式工程文件不被破坏。
+## 显式丢弃内存中的未保存改动标记，清理本次待恢复副本，保留磁盘正式工程与历史上一版本。
 func discard_unsaved_changes(project: Project) -> void:
 	if project == null:
 		return
@@ -198,6 +221,7 @@ func discard_unsaved_changes(project: Project) -> void:
 	reset_error_reported(project)
 	if ProjectIdentityScript.is_valid_uuid(project.project_uuid):
 		RecoveryStore.remove_staging(project.project_uuid)
+		RecoveryStore.discard(project.project_uuid, false)
 
 
 func forget_project(project: Project, discard_recovery := false) -> void:
@@ -216,6 +240,8 @@ func flush_all(reason := "forced") -> bool:
 	for project: Project in Global.projects:
 		if not _can_auto_persist(project):
 			continue
+		if reason != "autosave":
+			commit_pending_transform_if_needed(project)
 		if project.has_changed and not flush_project(project, reason):
 			success = false
 	return success

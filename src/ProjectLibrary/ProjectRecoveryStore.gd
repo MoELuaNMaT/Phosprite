@@ -8,6 +8,7 @@ const RECOVERY_DIRECTORY := "user://backups/projects"
 const PROJECT_EXTENSION := ".pxo"
 const STAGING_SUFFIX := ".staging"
 const PREVIOUS_SUFFIX := ".previous"
+const MANIFEST_FILE_NAME := "manifest.json"
 
 const _ZIP_EOCD_SIGNATURE := 0x06054b50
 const _ZIP_CD_SIGNATURE := 0x02014b50
@@ -357,7 +358,11 @@ static func commit_to_project(
 		var copy_error := DirAccess.copy_absolute(project_path, old_version)
 		if copy_error != OK:
 			return copy_error
-	return DirAccess.rename_absolute(recovery, project_path)
+		record_path_uuid(project_path, project_uuid)
+	var commit_err := DirAccess.rename_absolute(recovery, project_path)
+	if commit_err == OK:
+		record_path_uuid(project_path, project_uuid)
+	return commit_err
 
 
 static func restore_to_project(project_uuid: String, project_path: String) -> Error:
@@ -385,3 +390,268 @@ static func remove_staging(project_uuid: String) -> void:
 	var staged := staging_path(project_uuid)
 	if not staged.is_empty() and FileAccess.file_exists(staged):
 		DirAccess.remove_absolute(staged)
+
+
+static func manifest_path() -> String:
+	return RECOVERY_DIRECTORY.path_join(MANIFEST_FILE_NAME)
+
+
+static func has_previous_version(project_uuid: String) -> bool:
+	var prev := previous_path(project_uuid)
+	return not prev.is_empty() and FileAccess.file_exists(prev)
+
+
+static func record_path_uuid(project_path: String, project_uuid: String) -> Error:
+	var key := _normalize_project_path(project_path)
+	if key.is_empty() or not ProjectIdentityScript.is_valid_uuid(project_uuid):
+		return ERR_INVALID_PARAMETER
+	var dir_err := ensure_directory()
+	if dir_err != OK:
+		return dir_err
+	var manifest := _read_manifest()
+	var existing: Variant = manifest.get(key)
+	if existing is Dictionary and str(existing.get("uuid", "")) == project_uuid:
+		return OK
+	manifest[key] = {
+		"uuid": project_uuid,
+		"updated_at": int(Time.get_unix_time_from_system()),
+	}
+	return _write_manifest(manifest)
+
+
+static func move_path_record(old_path: String, new_path: String, project_uuid := "") -> void:
+	var old_key := _normalize_project_path(old_path)
+	var new_key := _normalize_project_path(new_path)
+	if old_key.is_empty() and new_key.is_empty():
+		return
+	var manifest := _read_manifest()
+	var resolved_uuid := project_uuid
+	if not ProjectIdentityScript.is_valid_uuid(resolved_uuid) and manifest.get(old_key) is Dictionary:
+		resolved_uuid = str((manifest[old_key] as Dictionary).get("uuid", ""))
+	var changed := false
+	if not old_key.is_empty() and old_key != new_key and manifest.has(old_key):
+		manifest.erase(old_key)
+		changed = true
+	if not new_key.is_empty() and ProjectIdentityScript.is_valid_uuid(resolved_uuid):
+		manifest[new_key] = {
+			"uuid": resolved_uuid,
+			"updated_at": int(Time.get_unix_time_from_system()),
+		}
+		changed = true
+	if changed:
+		_write_manifest(manifest)
+
+
+static func forget_path_record(project_path: String, expected_uuid := "") -> void:
+	var key := _normalize_project_path(project_path)
+	if key.is_empty():
+		return
+	var manifest := _read_manifest()
+	if not manifest.has(key):
+		return
+	var entry: Variant = manifest.get(key)
+	if (
+		not expected_uuid.is_empty()
+		and entry is Dictionary
+		and str(entry.get("uuid", "")) != expected_uuid
+	):
+		return
+	manifest.erase(key)
+	_write_manifest(manifest)
+
+
+static func lookup_uuid_for_path(project_path: String) -> String:
+	var key := _normalize_project_path(project_path)
+	if key.is_empty():
+		return ""
+	var manifest := _read_manifest()
+	var entry: Variant = manifest.get(key)
+	if entry is Dictionary:
+		var uuid := str((entry as Dictionary).get("uuid", ""))
+		if ProjectIdentityScript.is_valid_uuid(uuid):
+			return uuid
+	return ""
+
+
+static func find_recoverable_snapshot_for_path(
+	project_path: String, known_uuid := ""
+) -> Dictionary:
+	var uuid := (
+		known_uuid
+		if ProjectIdentityScript.is_valid_uuid(known_uuid)
+		else lookup_uuid_for_path(project_path)
+	)
+	if not ProjectIdentityScript.is_valid_uuid(uuid):
+		return {}
+	var rec_path := recovery_path(uuid)
+	if not rec_path.is_empty() and FileAccess.file_exists(rec_path) and validate_snapshot(rec_path, uuid):
+		return {"uuid": uuid, "source_path": rec_path, "kind": "recovery"}
+	var prev_path := previous_path(uuid)
+	if (
+		not prev_path.is_empty()
+		and FileAccess.file_exists(prev_path)
+		and validate_snapshot(prev_path, uuid)
+	):
+		return {"uuid": uuid, "source_path": prev_path, "kind": "previous"}
+	return {}
+
+
+static func recover_snapshot_to_new_project(
+	snapshot_path: String,
+	expected_uuid: String,
+	target_directory: String,
+	preferred_base_name: String,
+	reserved_uuids: Dictionary = {}
+) -> Dictionary:
+	if (
+		snapshot_path.is_empty()
+		or target_directory.is_empty()
+		or not validate_snapshot(snapshot_path, expected_uuid)
+	):
+		return {"ok": false, "error": ERR_FILE_CORRUPT, "path": "", "name": "", "uuid": ""}
+	var dir_err := DirAccess.make_dir_recursive_absolute(target_directory)
+	if dir_err != OK:
+		return {"ok": false, "error": dir_err, "path": "", "name": "", "uuid": ""}
+
+	var new_uuid := ""
+	for _attempt in 32:
+		var candidate := ProjectIdentityScript.generate_uuid()
+		if (
+			not candidate.is_empty()
+			and candidate != expected_uuid
+			and not reserved_uuids.has(candidate)
+		):
+			new_uuid = candidate
+			break
+	if new_uuid.is_empty():
+		return {"ok": false, "error": ERR_CANT_CREATE, "path": "", "name": "", "uuid": ""}
+
+	var target_path := _next_recovered_project_path(target_directory, preferred_base_name)
+	var target_name := target_path.get_file().get_basename()
+	var temp_path := target_path + ".recover_tmp"
+	if FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(temp_path)
+
+	var reader := ZIPReader.new()
+	if reader.open(snapshot_path) != OK or not reader.file_exists("data.json"):
+		return {"ok": false, "error": ERR_FILE_CORRUPT, "path": "", "name": "", "uuid": ""}
+	var parser := JSON.new()
+	if parser.parse(reader.read_file("data.json").get_string_from_utf8()) != OK or not parser.data is Dictionary:
+		reader.close()
+		return {"ok": false, "error": ERR_FILE_CORRUPT, "path": "", "name": "", "uuid": ""}
+	var data := parser.data as Dictionary
+	data["project_uuid"] = new_uuid
+	data["export_file_name"] = target_name
+	if data.get("export_profile") is Dictionary:
+		(data["export_profile"] as Dictionary)["file_name"] = target_name
+	var gallery_meta := {
+		"schema": 1,
+		"project_uuid": new_uuid,
+		"size_x": int(data.get("size_x", 64)),
+		"size_y": int(data.get("size_y", 64)),
+	}
+
+	var packer := ZIPPacker.new()
+	var open_err := packer.open(temp_path)
+	if open_err != OK:
+		reader.close()
+		return {"ok": false, "error": open_err, "path": "", "name": "", "uuid": ""}
+
+	var write_ok := true
+	for file_path in reader.get_files():
+		if file_path.ends_with("/") or file_path == "gallery.json":
+			continue
+		var bytes := reader.read_file(file_path)
+		if file_path == "data.json":
+			bytes = JSON.stringify(data).to_utf8_buffer()
+		packer.compression_level = reader.get_compression_level(file_path)
+		if packer.start_file(file_path) != OK:
+			write_ok = false
+			break
+		if packer.write_file(bytes) != OK or packer.close_file() != OK:
+			write_ok = false
+			break
+	if write_ok:
+		packer.compression_level = ZIPPacker.COMPRESSION_DEFAULT
+		if packer.start_file("gallery.json") != OK:
+			write_ok = false
+		elif (
+			packer.write_file(JSON.stringify(gallery_meta).to_utf8_buffer()) != OK
+			or packer.close_file() != OK
+		):
+			write_ok = false
+	var close_err := packer.close()
+	reader.close()
+	if close_err != OK:
+		write_ok = false
+	if not write_ok or not validate_snapshot(temp_path, new_uuid):
+		if FileAccess.file_exists(temp_path):
+			DirAccess.remove_absolute(temp_path)
+		return {"ok": false, "error": ERR_FILE_CORRUPT, "path": "", "name": "", "uuid": ""}
+
+	var rename_err := DirAccess.rename_absolute(temp_path, target_path)
+	if rename_err != OK:
+		if FileAccess.file_exists(temp_path):
+			DirAccess.remove_absolute(temp_path)
+		return {"ok": false, "error": rename_err, "path": "", "name": "", "uuid": ""}
+
+	record_path_uuid(target_path, new_uuid)
+	return {
+		"ok": true,
+		"error": OK,
+		"path": target_path,
+		"name": target_name,
+		"uuid": new_uuid,
+	}
+
+
+static func _next_recovered_project_path(target_directory: String, preferred_base_name: String) -> String:
+	var base := preferred_base_name.strip_edges()
+	if base.get_extension().to_lower() == PROJECT_EXTENSION.trim_prefix("."):
+		base = base.get_basename().get_file()
+	if base.is_empty() or base.validate_filename() != base:
+		base = "recovered_project"
+	var candidate := target_directory.path_join("%s_recovered%s" % [base, PROJECT_EXTENSION])
+	var suffix := 2
+	while FileAccess.file_exists(candidate):
+		candidate = target_directory.path_join(
+			"%s_recovered_%d%s" % [base, suffix, PROJECT_EXTENSION]
+		)
+		suffix += 1
+	return candidate
+
+
+static func _normalize_project_path(path: String) -> String:
+	if path.is_empty():
+		return ""
+	return ProjectSettings.globalize_path(path).replace("\\", "/").simplify_path()
+
+
+static func _read_manifest() -> Dictionary:
+	var path := manifest_path()
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return {}
+	var text := FileAccess.get_file_as_string(path)
+	if text.is_empty():
+		return {}
+	var parsed: Variant = JSON.parse_string(text)
+	if parsed is Dictionary:
+		return (parsed as Dictionary).duplicate(true)
+	return {}
+
+
+static func _write_manifest(entries: Dictionary) -> Error:
+	var dir_err := ensure_directory()
+	if dir_err != OK:
+		return dir_err
+	var path := manifest_path()
+	var temp_path := path + ".tmp"
+	var file := FileAccess.open(temp_path, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_string(JSON.stringify(entries))
+	file.close()
+	var err := DirAccess.rename_absolute(temp_path, path)
+	if err != OK and FileAccess.file_exists(temp_path):
+		DirAccess.remove_absolute(temp_path)
+	return err

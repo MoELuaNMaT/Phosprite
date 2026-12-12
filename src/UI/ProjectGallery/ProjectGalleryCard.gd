@@ -329,7 +329,9 @@ func _sync_card_overlays() -> void:
 			&"font_size", Tokens.scaled_font_size(16, Global.font_size)
 		)
 	if is_instance_valid(recovery_badge):
-		recovery_badge.visible = entry != null and entry.has_pending_recovery
+		recovery_badge.visible = (
+			entry != null and (entry.has_pending_recovery or entry.has_previous_recovery)
+		)
 	if is_instance_valid(recovery_badge_label):
 		recovery_badge_label.text = tr("可恢复")
 		recovery_badge_label.add_theme_font_size_override(

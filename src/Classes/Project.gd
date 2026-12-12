@@ -253,7 +253,7 @@ func _init(
 func remove() -> void:
 	if is_instance_valid(undo_redo):
 		undo_redo.free()
-	for symmetry_guide: SymmetryGuide in [
+	for symmetry_guide in [
 		x_symmetry_axis,
 		y_symmetry_axis,
 		diagonal_xy_symmetry_axis,
@@ -264,6 +264,10 @@ func remove() -> void:
 			if is_instance_valid(symmetry_guide.get_parent()):
 				symmetry_guide.get_parent().remove_child(symmetry_guide)
 			symmetry_guide.free()
+	x_symmetry_axis = null
+	y_symmetry_axis = null
+	diagonal_xy_symmetry_axis = null
+	diagonal_x_minus_y_symmetry_axis = null
 	for ri in reference_images:
 		if is_instance_valid(ri):
 			if is_instance_valid(ri.get_parent()):
@@ -731,7 +735,7 @@ func deserialize(dict: Dictionary, zip_reader: ZIPReader = null, file: FileAcces
 	if file_name.is_empty() or file_name == "untitled":
 		file_name = name
 	fps = dict.get("fps", fps)
-	license = dict.get("license", license)
+	license = dict.get("license", "")
 	author_display_name = dict.get("author_display_name", "")
 	author_real_name = dict.get("author_real_name", "")
 	author_contact = dict.get("author_contact", "")
@@ -817,6 +821,8 @@ func _size_changed(value: Vector2i) -> void:
 
 
 func change_cel(new_frame: int, new_layer := -1) -> void:
+	if layers.is_empty() or frames.is_empty():
+		return
 	if new_frame < 0:
 		new_frame = current_frame
 	if new_layer < 0:

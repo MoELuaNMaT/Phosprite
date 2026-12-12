@@ -359,10 +359,14 @@ func merge_left_tool_options_after_startup() -> bool:
 		if not _merge_left_tool_options_into_tools():
 			return false
 	if _active_ui_profile == 3:
-		if not _ensure_ui_profile_3() or not _ui_profile_3.refresh_after_tools_ready():
+		if not _ensure_ui_profile_3():
+			return false
+		if is_instance_valid(_ui_profile_3) and not _ui_profile_3.refresh_after_tools_ready():
 			return false
 	elif _active_ui_profile == 4:
-		if not _ensure_ui_profile_4() or not _ui_profile_4.refresh_after_tools_ready():
+		if not _ensure_ui_profile_4():
+			return false
+		if is_instance_valid(_ui_profile_4) and not _ui_profile_4.refresh_after_tools_ready():
 			return false
 	if dock_host != null:
 		dock_host.refresh_layout_geometry()

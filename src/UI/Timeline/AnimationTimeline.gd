@@ -118,7 +118,7 @@ func _ready() -> void:
 	frame_scroll_bar.value_changed.connect(_frame_scroll_changed)
 	_connect_tag_alignment_signals()
 	animation_timer.wait_time = 1 / Global.current_project.fps
-	fps_spinbox.value = Global.current_project.fps
+	fps_spinbox.set_value_no_signal(Global.current_project.fps)
 	_fill_blend_modes_option_button()
 	# Config loading.
 	layer_frame_h_split.split_offset = Global.config_cache.get_value("timeline", "layer_size", 0)
@@ -1034,8 +1034,12 @@ func _on_FirstFrame_pressed() -> void:
 
 
 func _on_FPSValue_value_changed(value: float) -> void:
-	Global.current_project.fps = value
-	animation_timer.wait_time = 1.0 / Global.current_project.fps
+	var project: Project = Global.current_project
+	var changed := not is_equal_approx(project.fps, value)
+	project.fps = value
+	animation_timer.wait_time = 1.0 / project.fps
+	if changed:
+		project.has_changed = true
 
 
 func _on_PastOnionSkinning_value_changed(value: float) -> void:
@@ -1719,7 +1723,7 @@ func _toggle_layer_buttons() -> void:
 
 func project_changed() -> void:
 	var project: Project = Global.current_project
-	fps_spinbox.value = project.fps
+	fps_spinbox.set_value_no_signal(project.fps)
 	_toggle_frame_buttons()
 	_toggle_layer_buttons()
 	# Changing projects does not emit tags_changed on the incoming project.

@@ -382,7 +382,11 @@ func process_animation(project = Global.current_project) -> void:
 				)
 		else:
 			var image: Image = project.new_empty_image()
-			image.copy_from(blended_frames[frame])
+			if blended_frames.has(frame):
+				image.copy_from(blended_frames[frame])
+			else:
+				_blend_layers(image, frame, Vector2i.ZERO, project)
+				blended_frames[frame] = image.duplicate()
 			if export_profile.erase_unselected_area and project.has_selection:
 				var crop: Image = project.new_empty_image()
 				var selection_image: Image = project.selection_map.return_cropped_copy(

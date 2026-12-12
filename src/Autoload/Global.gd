@@ -185,7 +185,7 @@ var project_switch_guard := Callable()
 var current_project:  ## The project that currently in focus.
 	set(value):
 		current_project = value
-		if top_menu_container.file_menu:
+		if is_instance_valid(top_menu_container) and top_menu_container.file_menu:
 			if (
 				current_project != null
 				and is_instance_of(current_project, load("res://src/Classes/ResourceProject.gd"))
@@ -1052,7 +1052,7 @@ func bootstrap_first_project() -> void:
 	current_project.initialize_attribution_data()
 	await get_tree().process_frame
 	project_switched.emit()
-	if canvas != null:
+	if is_instance_valid(canvas) and is_instance_valid(canvas.color_index):
 		canvas.color_index.enabled = show_pixel_indices  # Initialize color index preview
 
 

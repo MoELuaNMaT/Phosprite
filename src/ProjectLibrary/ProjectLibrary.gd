@@ -56,10 +56,24 @@ func scan(include_thumbnails := true) -> Array[ProjectLibraryEntry]:
 
 	_repair_duplicate_uuids(entries)
 	for entry: ProjectLibraryEntry in entries:
-		entry.has_pending_recovery = (
-			entry.health_state == ProjectLibraryEntry.HealthState.OK
-			and RecoveryStore.has_pending_recovery(entry.uuid)
-		)
+		if entry.health_state == ProjectLibraryEntry.HealthState.OK:
+			if (
+				ProjectIdentityScript.is_valid_uuid(entry.uuid)
+				and RecoveryStore.lookup_uuid_for_path(entry.path) != entry.uuid
+			):
+				RecoveryStore.record_path_uuid(entry.path, entry.uuid)
+			entry.has_pending_recovery = RecoveryStore.has_pending_recovery(entry.uuid)
+			entry.has_previous_recovery = false
+			entry.recovery_source_path = ""
+		else:
+			entry.has_pending_recovery = false
+			var recoverable := RecoveryStore.find_recoverable_snapshot_for_path(
+				entry.path, entry.uuid
+			)
+			if not recoverable.is_empty():
+				entry.uuid = str(recoverable.get("uuid", ""))
+				entry.recovery_source_path = str(recoverable.get("source_path", ""))
+				entry.has_previous_recovery = true
 	entries.sort_custom(_sort_newest_first)
 	return entries
 
@@ -117,9 +131,17 @@ func rename_project(path: String, requested_name: String) -> Dictionary:
 	var normalized_source := _normalized_path(path)
 	var normalized_target := _normalized_path(target_path)
 	if normalized_target == normalized_source:
-		_sync_renamed_export_file_name(path, base_name)
+		var same_synced := _sync_renamed_export_file_name(path, base_name)
 		_invalidate_cache_path(path)
-		return {"ok": true, "error": OK, "path": path, "name": base_name}
+		if not same_synced:
+			return {
+				"ok": false,
+				"error": ERR_FILE_CANT_WRITE,
+				"metadata_synced": false,
+				"path": path,
+				"name": base_name,
+			}
+		return {"ok": true, "error": OK, "metadata_synced": true, "path": path, "name": base_name}
 
 	var is_case_only_rename := normalized_target.to_lower() == normalized_source.to_lower()
 	if not is_case_only_rename:
@@ -140,13 +162,30 @@ func rename_project(path: String, requested_name: String) -> Dictionary:
 			DirAccess.rename_absolute(temp_rename_path, path)
 			return {"ok": false, "error": step_two, "path": path, "name": base_name}
 
-	_sync_renamed_export_file_name(target_path, base_name)
+	var metadata_synced := _sync_renamed_export_file_name(target_path, base_name)
+	RecoveryStore.move_path_record(path, target_path, entry.uuid)
 	_invalidate_cache_path(path)
 	_invalidate_cache_path(target_path)
 	if is_instance_valid(OpenSave):
 		OpenSave.invalidate_cached_preview(path)
 		OpenSave.invalidate_cached_preview(target_path)
-	return {"ok": true, "error": OK, "path": target_path, "name": base_name}
+	if not metadata_synced:
+		return {
+			"ok": true,
+			"error": ERR_FILE_CANT_WRITE,
+			"partial": true,
+			"metadata_synced": false,
+			"path": target_path,
+			"name": base_name,
+		}
+	return {
+		"ok": true,
+		"error": OK,
+		"partial": false,
+		"metadata_synced": true,
+		"path": target_path,
+		"name": base_name,
+	}
 
 
 func duplicate_project(path: String) -> Dictionary:
@@ -163,6 +202,9 @@ func duplicate_project(path: String) -> Dictionary:
 			and not existing.uuid.is_empty()
 		):
 			reserved_uuids[existing.uuid] = true
+	if trash_store != null:
+		for trashed_uuid in trash_store.list_reserved_uuids():
+			reserved_uuids[trashed_uuid] = true
 
 	var target_path := _next_duplicate_path(path)
 	var copy_error := DirAccess.copy_absolute(path, target_path)
@@ -176,6 +218,7 @@ func duplicate_project(path: String) -> Dictionary:
 	if not _rewrite_project_identity(target_path, project_uuid, entry.canvas_size):
 		_remove_if_present(target_path)
 		return {"ok": false, "error": ERR_FILE_CORRUPT, "path": "", "uuid": ""}
+	RecoveryStore.record_path_uuid(target_path, project_uuid)
 	_invalidate_cache_path(target_path)
 	return {"ok": true, "error": OK, "path": target_path, "uuid": project_uuid}
 
@@ -189,6 +232,7 @@ func delete_project(path: String, project_uuid := "") -> Error:
 	_invalidate_cache_path(path)
 	if is_instance_valid(OpenSave):
 		OpenSave.invalidate_cached_preview(path)
+	RecoveryStore.forget_path_record(path, project_uuid)
 	if ProjectIdentityScript.is_valid_uuid(project_uuid):
 		RecoveryStore.remove_staging(project_uuid)
 		RecoveryStore.discard(project_uuid, true)
@@ -336,6 +380,7 @@ func _next_case_rename_temp_path(path: String, project_uuid: String) -> String:
 
 
 func _sync_renamed_export_file_name(path: String, new_name: String) -> bool:
+	var source_is_full_snapshot := RecoveryStore.validate_snapshot(path)
 	var reader := ZIPReader.new()
 	if reader.open(path) != OK or not reader.file_exists(DATA_ENTRY):
 		return false
@@ -344,6 +389,7 @@ func _sync_renamed_export_file_name(path: String, new_name: String) -> bool:
 		reader.close()
 		return false
 	var data := data_value as Dictionary
+	var expected_uuid := str(data.get("project_uuid", ""))
 	var current_export_name := str(data.get("export_file_name", ""))
 	var profile_needs_update := false
 	if data.get("export_profile") is Dictionary:
@@ -378,9 +424,15 @@ func _sync_renamed_export_file_name(path: String, new_name: String) -> bool:
 			write_ok = false
 			break
 
-	packer.close()
+	if _close_zip_packer(packer) != OK:
+		write_ok = false
 	reader.close()
-	if not write_ok:
+	if (
+		not write_ok
+		or not _verify_rewritten_archive(
+			temp_path, expected_uuid, new_name, source_is_full_snapshot
+		)
+	):
 		_remove_if_present(temp_path)
 		return false
 	if DirAccess.rename_absolute(temp_path, path) != OK:
@@ -471,6 +523,9 @@ func _repair_duplicate_uuids(entries: Array[ProjectLibraryEntry]) -> void:
 	var reserved_uuids: Dictionary = {}
 	for uuid in groups:
 		reserved_uuids[uuid] = true
+	if trash_store != null:
+		for trashed_uuid in trash_store.list_reserved_uuids():
+			reserved_uuids[trashed_uuid] = true
 	for uuid in groups:
 		var duplicates := groups[uuid] as Array
 		if duplicates.size() < 2:
@@ -496,10 +551,12 @@ func _repair_duplicate_uuids(entries: Array[ProjectLibraryEntry]) -> void:
 			entry.modified_time = FileAccess.get_modified_time(entry.path)
 			entry.file_size = _get_file_size(entry.path)
 			_store_cache_entry(entry.path, entry, entry.file_size)
+			RecoveryStore.record_path_uuid(entry.path, replacement_uuid)
 			reserved_uuids[replacement_uuid] = true
 
 
 func _rewrite_project_identity(path: String, project_uuid: String, canvas_size: Vector2i) -> bool:
+	var source_is_full_snapshot := RecoveryStore.validate_snapshot(path)
 	var reader := ZIPReader.new()
 	if reader.open(path) != OK or not reader.file_exists(DATA_ENTRY):
 		return false
@@ -543,14 +600,61 @@ func _rewrite_project_identity(path: String, project_uuid: String, canvas_size: 
 		elif packer.write_file(gallery_bytes) != OK or packer.close_file() != OK:
 			write_ok = false
 
-	packer.close()
+	if _close_zip_packer(packer) != OK:
+		write_ok = false
 	reader.close()
-	if not write_ok:
+	if (
+		not write_ok
+		or not _verify_rewritten_archive(
+			temp_path, project_uuid, "", source_is_full_snapshot
+		)
+	):
 		_remove_if_present(temp_path)
 		return false
 
 	if DirAccess.rename_absolute(temp_path, path) != OK:
 		_remove_if_present(temp_path)
+		return false
+	return true
+
+
+func _close_zip_packer(packer: ZIPPacker) -> Error:
+	return packer.close()
+
+
+func _verify_rewritten_archive(
+	temp_path: String,
+	expected_uuid := "",
+	expected_export_name := "",
+	require_full_snapshot := false
+) -> bool:
+	if temp_path.is_empty() or not FileAccess.file_exists(temp_path):
+		return false
+	var reader := ZIPReader.new()
+	if reader.open(temp_path) != OK:
+		return false
+	if not reader.file_exists(DATA_ENTRY):
+		reader.close()
+		return false
+	var data_value: Variant = _parse_json(reader.read_file(DATA_ENTRY))
+	if not data_value is Dictionary:
+		reader.close()
+		return false
+	var data := data_value as Dictionary
+	if not expected_uuid.is_empty():
+		if str(data.get("project_uuid", "")) != expected_uuid:
+			reader.close()
+			return false
+		var gallery_meta := _read_gallery_metadata(reader)
+		if gallery_meta.is_empty() or str(gallery_meta.get("project_uuid", "")) != expected_uuid:
+			reader.close()
+			return false
+	if not expected_export_name.is_empty():
+		if str(data.get("export_file_name", "")) != expected_export_name:
+			reader.close()
+			return false
+	reader.close()
+	if require_full_snapshot and not RecoveryStore.validate_snapshot(temp_path, expected_uuid):
 		return false
 	return true
 

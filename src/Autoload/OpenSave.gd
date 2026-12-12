@@ -589,7 +589,6 @@ func save_pxo_file(
 	project = Global.current_project,
 	quiet := false
 ) -> bool:
-	project.initialize_attribution_data()
 	if not ProjectIdentityScript.is_valid_uuid(project.project_uuid):
 		project.project_uuid = ProjectIdentityScript.generate_uuid()
 	var serialized_data: Dictionary = project.serialize()
@@ -1558,6 +1557,8 @@ func open_piskel_file(path: String) -> void:
 
 func _legacy_backup_sessions() -> PackedStringArray:
 	var sessions := PackedStringArray()
+	if not DirAccess.dir_exists_absolute(BACKUPS_DIRECTORY):
+		return sessions
 	for folder_name in DirAccess.get_directories_at(BACKUPS_DIRECTORY):
 		if folder_name != ProjectRecoveryStore.DIRECTORY_NAME:
 			sessions.append(folder_name)

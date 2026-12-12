@@ -8,6 +8,7 @@ const REMOVE_TEXTURE := preload("res://assets/graphics/misc/close.png")
 
 var _selected_tileset: TileSetCustom
 var _current_tileset_name_filter: String
+var _is_populating_fields := false
 
 @onready var list := $HSplitContainer/List as ItemList
 @onready var general_container := %GeneralContainer as VBoxContainer
@@ -48,10 +49,12 @@ func _on_visibility_changed() -> void:
 		color_mode_value_label.text += " (%s)" % tr("Indexed")
 	frames_value_label.text = str(project.frames.size())
 	layers_value_label.text = str(project.layers.size())
+	_is_populating_fields = true
 	name_line_edit.text = project.name
 	license_text_edit.text = project.license
 	user_data_text_edit.text = project.user_data
 	filter_by_name_edit.text = ""
+	_is_populating_fields = false
 	display_name_value_label.text = project.author_display_name
 	real_name_value_label.text = project.author_real_name
 	contact_value_label.text = project.author_contact
@@ -192,11 +195,23 @@ func _on_name_line_edit_text_changed(new_text: String) -> void:
 
 
 func _on_license_text_edit_text_changed() -> void:
-	Global.current_project.license = license_text_edit.text
+	if _is_populating_fields or Global.current_project == null:
+		return
+	var next_license := license_text_edit.text
+	if Global.current_project.license == next_license:
+		return
+	Global.current_project.license = next_license
+	Global.current_project.has_changed = true
 
 
 func _on_user_data_text_edit_text_changed() -> void:
-	Global.current_project.user_data = user_data_text_edit.text
+	if _is_populating_fields or Global.current_project == null:
+		return
+	var next_user_data := user_data_text_edit.text
+	if Global.current_project.user_data == next_user_data:
+		return
+	Global.current_project.user_data = next_user_data
+	Global.current_project.has_changed = true
 
 
 func _on_tilesets_list_button_clicked(item: TreeItem, column: int, id: int, _mbi: int) -> void:

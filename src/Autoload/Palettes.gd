@@ -30,9 +30,9 @@ var _palettes_initialized := false
 
 
 func _ready() -> void:
-	# The headless regression runner never loads Main.tscn, so no project tab exists
-	# for palette selection. Skip loading to keep test output free of null errors.
-	if Global.headless_test_mode or Global.defer_editor_boot:
+	# The headless regression runner never loads Main.tscn, and BootScene has no
+	# project yet, so defer palette loading until an active project exists.
+	if Global.headless_test_mode or Global.defer_editor_boot or Global.current_project == null:
 		return
 	initialize_palettes_if_needed()
 

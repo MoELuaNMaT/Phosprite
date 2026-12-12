@@ -74,6 +74,10 @@ jobs:
         run: |
           set -o pipefail
           timeout --signal=KILL 300s godot --headless --path . --script "${TEST_SCRIPT}" -- "${TEST_FLAG}" 2>&1 | tee /tmp/phosprite-contract-suite.log
+          if grep -E 'SCRIPT ERROR:|ERROR: Failed to load script' /tmp/phosprite-contract-suite.log; then
+            echo "::error::Contract suite emitted GDScript errors"
+            exit 1
+          fi
 
       - name: Capture contract failure context
         if: failure()

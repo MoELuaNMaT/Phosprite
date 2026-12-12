@@ -31,6 +31,8 @@ class ShareCompletionGate:
 	var plugin: Object
 	var _settled: bool = false
 	var _result: bool = false
+	var _status: String = "failed"
+	var _message: String = ""
 
 	func bind(target: Object) -> void:
 		plugin = target
@@ -44,23 +46,34 @@ class ShareCompletionGate:
 	func result() -> bool:
 		return _result
 
+	func status() -> String:
+		return _status
+
+	func message() -> String:
+		return _message
+
+	func outcome() -> Dictionary:
+		return {"ok": _result, "status": _status, "message": _message}
+
 	func cancel() -> void:
-		_finish(false)
+		_finish(false, "canceled")
 
 	func _on_completed(_activity_type: String = "") -> void:
-		_finish(true)
+		_finish(true, "completed")
 
 	func _on_canceled() -> void:
-		_finish(false)
+		_finish(false, "canceled")
 
-	func _on_failed(_message: String = "") -> void:
-		_finish(false)
+	func _on_failed(err_message: String = "") -> void:
+		_finish(false, "failed", err_message)
 
-	func _finish(success: bool) -> void:
+	func _finish(success: bool, final_status := "", err_message := "") -> void:
 		if _settled:
 			return
 		_settled = true
 		_result = success
+		_status = final_status if not final_status.is_empty() else ("completed" if success else "failed")
+		_message = err_message
 		_disconnect_all()
 		finished.emit(success)
 
@@ -149,18 +162,54 @@ static func share_file_and_wait(
 static func share_file_with_plugin_and_wait(
 	plugin: Object, path: String, title := "Phosprite Export", subject := "", content := ""
 ) -> bool:
+	var outcome := await share_file_with_plugin_outcome_and_wait(
+		plugin, path, title, subject, content, false
+	)
+	return bool(outcome.get("ok", false))
+
+
+static func share_file_with_outcome_and_wait(
+	path: String, title := "Phosprite Export", subject := "", content := ""
+) -> Dictionary:
+	var plugin := _share_plugin_for_path(path)
 	if plugin == null:
-		return false
-	if not _plugin_has_completion_signals(plugin):
-		push_error("%s does not expose share completion signals" % PLUGIN_SINGLETON_NAME)
-		return false
+		return {"ok": false, "status": "failed", "message": "Share plugin unavailable."}
+	return await share_file_with_plugin_outcome_and_wait(
+		plugin, path, title, subject, content, true
+	)
+
+
+static func share_file_with_plugin_outcome_and_wait(
+	plugin: Object,
+	path: String,
+	title := "Phosprite Export",
+	subject := "",
+	content := "",
+	allow_legacy_fallback := true
+) -> Dictionary:
+	if plugin == null:
+		return {"ok": false, "status": "failed", "message": "Share plugin unavailable."}
 	var share_path := path
 	var record: Dictionary = {}
 	if FileAccess.file_exists(path):
 		record = _stage_active_share_copy(path)
 		if record.is_empty():
-			return false
+			return {"ok": false, "status": "failed", "message": "Could not stage share copy."}
 		share_path = str(record["file_path"])
+	if not _plugin_has_completion_signals(plugin):
+		if not allow_legacy_fallback:
+			if not record.is_empty():
+				_discard_share_record(record)
+			push_error("%s does not expose share completion signals" % PLUGIN_SINGLETON_NAME)
+			return {"ok": false, "status": "failed", "message": "Completion signals unavailable."}
+		var legacy_started := _call_share(plugin, share_path, title, subject, content)
+		if not legacy_started:
+			if not record.is_empty():
+				_discard_share_record(record)
+			return {"ok": false, "status": "failed", "message": ""}
+		if not record.is_empty():
+			_mark_share_record_settled(record)
+		return {"ok": true, "status": "started", "message": ""}
 	var gate := ShareCompletionGate.new()
 	gate.bind(plugin)
 	var started := _call_share(plugin, share_path, title, subject, content)
@@ -168,15 +217,12 @@ static func share_file_with_plugin_and_wait(
 		gate.cancel()
 		if not record.is_empty():
 			_discard_share_record(record)
-		return false
-	var ok: bool
-	if gate.is_settled():
-		ok = gate.result()
-	else:
-		ok = await gate.finished
+		return {"ok": false, "status": "failed", "message": ""}
+	if not gate.is_settled():
+		await gate.finished
 	if not record.is_empty():
 		_mark_share_record_settled(record)
-	return ok
+	return gate.outcome()
 
 
 static func prune_settled_share_artifacts(now_msec := -1, force_all_settled := false) -> void:

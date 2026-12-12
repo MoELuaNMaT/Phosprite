@@ -50,6 +50,10 @@ var _editor_base_instance_id := 0
 var _gallery_base_instance_id := 0
 var _editor_entry_generation := 0
 var _save_failure_dialog: ConfirmationDialog
+var _corrupted_recovery_dialog: ConfirmationDialog
+var _pending_corrupted_entry_path := ""
+var _pending_corrupted_uuid := ""
+var _pending_corrupted_source_path := ""
 var _save_toast_layer: CanvasLayer
 var _save_toast_panel: PanelContainer
 var _save_toast_label: Label
@@ -255,9 +259,50 @@ func return_home() -> bool:
 func force_leave_editor_discarding_unsaved() -> bool:
 	if not managed_mode:
 		return false
-	if is_instance_valid(save_coordinator):
-		for project: Project in Global.projects:
+	if (
+		is_instance_valid(Global.canvas)
+		and is_instance_valid(Global.canvas.selection)
+		and is_instance_valid(Global.canvas.selection.transformation_handles)
+		and Global.canvas.selection.transformation_handles.is_transforming()
+	):
+		Global.canvas.selection.transform_content_cancel(Global.current_project)
+	var has_tabs := is_instance_valid(Global.tabs)
+	if has_tabs:
+		Global.tabs.set_block_signals(true)
+	for index in range(Global.projects.size() - 1, -1, -1):
+		var project: Project = Global.projects[index]
+		if is_instance_valid(save_coordinator):
 			save_coordinator.discard_unsaved_changes(project)
+		if project == null:
+			Global.projects.remove_at(index)
+			continue
+		if not ProjectFactoryScript.is_placeholder_project(project) or not project.save_path.is_empty():
+			if is_instance_valid(save_coordinator):
+				save_coordinator.forget_project(project, false)
+			if has_tabs and index < Global.tabs.tab_count:
+				Global.tabs.remove_tab(index)
+			project.remove()
+	if has_tabs:
+		Global.tabs.set_block_signals(false)
+	var switch_guard := Global.project_switch_guard
+	Global.project_switch_guard = Callable()
+	if Global.projects.is_empty():
+		if is_instance_valid(Global.control):
+			var replacement := ProjectFactoryScript.create_placeholder_project(
+				ProjectFactoryScript.DEFAULT_SIZE
+			)
+			if replacement != null:
+				Global.projects.append(replacement)
+				Global.current_project_index = 0
+				if has_tabs and Global.tabs.tab_count > 0:
+					Global.tabs.current_tab = 0
+	else:
+		Global.current_project_index = clampi(
+			Global.current_project_index, 0, Global.projects.size() - 1
+		)
+		if has_tabs and Global.current_project_index < Global.tabs.tab_count:
+			Global.tabs.current_tab = Global.current_project_index
+	Global.project_switch_guard = switch_guard
 	if is_instance_valid(_save_failure_dialog):
 		_save_failure_dialog.hide()
 	Global.dialog_open(false)
@@ -299,12 +344,28 @@ func _open_project_path_inner(path: String) -> bool:
 	if entry == null:
 		return false
 	if entry.health_state != Entry.HealthState.OK:
-		Global.popup_error(tr("This project could not be opened because its file is corrupted."))
+		var recoverable := RecoveryStore.find_recoverable_snapshot_for_path(entry.path, entry.uuid)
+		if not recoverable.is_empty():
+			_show_corrupted_recovery_prompt(entry, recoverable)
+			return false
+		if is_instance_valid(Global.error_dialog):
+			Global.popup_error(tr("This project could not be opened because its file is corrupted."))
 		return false
 	if entry.has_pending_recovery:
 		_show_recovery_prompt(entry)
 		return false
-	return _open_formal_project(entry.path)
+	if _open_formal_project(entry.path):
+		return true
+	var fallback_recoverable := RecoveryStore.find_recoverable_snapshot_for_path(
+		entry.path, entry.uuid
+	)
+	if not fallback_recoverable.is_empty():
+		entry.health_state = Entry.HealthState.CORRUPTED
+		entry.uuid = str(fallback_recoverable.get("uuid", ""))
+		entry.recovery_source_path = str(fallback_recoverable.get("source_path", ""))
+		entry.has_previous_recovery = true
+		_show_corrupted_recovery_prompt(entry, fallback_recoverable)
+	return false
 
 
 func _connect_gallery() -> void:
@@ -981,6 +1042,14 @@ func _open_formal_project(path: String) -> bool:
 	EditorEntryTrace.record("02_before_deserialize")
 	var project: Project = OpenSave.open_pxo_file(path, false, false)
 	EditorEntryTrace.record("03_after_deserialize")
+	if project != null and (project.layers.is_empty() or project.frames.is_empty()):
+		var bad_index := Global.projects.find(project)
+		if bad_index >= 0 and is_instance_valid(Global.tabs) and bad_index < Global.tabs.tab_count:
+			Global.tabs.set_block_signals(true)
+			Global.tabs.remove_tab(bad_index)
+			Global.tabs.set_block_signals(false)
+		project.remove()
+		project = null
 	if (
 		project == null
 		or _normalized_path(project.save_path) != _normalized_path(path)
@@ -1317,22 +1386,166 @@ func _on_save_failure_canceled() -> void:
 	Global.dialog_open(false)
 
 
-func _export_emergency_backup() -> void:
+func _export_emergency_backup(
+	backup_dir := "user://backups", share_plugin_override: Object = null
+) -> Dictionary:
 	var project: Project = Global.current_project
 	if project == null:
-		return
+		return {"ok": false, "status": "no_project", "backup_path": ""}
+	if is_instance_valid(save_coordinator):
+		save_coordinator.commit_pending_transform_if_needed(project)
+	elif (
+		is_instance_valid(Global.canvas)
+		and is_instance_valid(Global.canvas.selection)
+		and is_instance_valid(Global.canvas.selection.transformation_handles)
+		and Global.canvas.selection.transformation_handles.is_transforming()
+	):
+		Global.canvas.selection.transform_content_confirm(project)
 	var safe_name := ProjectFactoryScript.StoragePolicy.sanitize_project_name(project.name)
-	var backup_dir := "user://backups"
 	if not DirAccess.dir_exists_absolute(backup_dir):
 		DirAccess.make_dir_recursive_absolute(backup_dir)
-	var backup_path := backup_dir.path_join(
-		"emergency_%s_%d.pxo" % [safe_name, int(Time.get_unix_time_from_system())]
-	)
-	var saved := OpenSave.save_pxo_file(backup_path, false, false, project, false)
-	if not saved:
-		Global.popup_error(tr("未能导出紧急 .pxo 备份，请检查设备剩余存储空间。"))
-		return
-	if ShareService.is_share_export_platform():
-		ShareService.share_file(backup_path, tr("紧急备份 .pxo"))
-	else:
+	var base_stamp := int(Time.get_unix_time_from_system())
+	var backup_path := backup_dir.path_join("emergency_%s_%d.pxo" % [safe_name, base_stamp])
+	var collision_index := 1
+	while FileAccess.file_exists(backup_path):
+		collision_index += 1
+		backup_path = backup_dir.path_join(
+			"emergency_%s_%d_%d.pxo" % [safe_name, base_stamp, collision_index]
+		)
+	# 紧急备份仅写出纯快照（autosave=true, quiet=true），绝不改写正式路径、名称、已修改标记或恢复槽。
+	var saved := OpenSave.save_pxo_file(backup_path, true, false, project, true)
+	if not saved or not RecoveryStore.validate_snapshot(backup_path, project.project_uuid):
+		if FileAccess.file_exists(backup_path):
+			DirAccess.remove_absolute(backup_path)
+		if is_instance_valid(Global.error_dialog):
+			Global.popup_error(tr("未能导出紧急 .pxo 备份，请检查设备剩余存储空间。"))
+		return {"ok": false, "status": "write_failed", "backup_path": ""}
+	if ShareService.is_share_export_platform() or share_plugin_override != null:
+		var outcome: Dictionary
+		if share_plugin_override != null:
+			outcome = await ShareService.share_file_with_plugin_outcome_and_wait(
+				share_plugin_override, backup_path, tr("紧急备份 .pxo")
+			)
+		else:
+			outcome = await ShareService.share_file_with_outcome_and_wait(
+				backup_path, tr("紧急备份 .pxo")
+			)
+		var share_status := str(outcome.get("status", "failed"))
+		if share_status == "completed" or share_status == "started":
+			if is_instance_valid(Global.error_dialog):
+				Global.popup_error(
+					(
+						tr("紧急备份已导出并分享，原作品仍未保存，修复问题后请继续重试保存。\n本地备份：%s")
+						% ProjectSettings.globalize_path(backup_path)
+					)
+				)
+			return {"ok": true, "status": share_status, "backup_path": backup_path}
+		if share_status == "canceled":
+			if is_instance_valid(Global.error_dialog):
+				Global.popup_error(
+					(
+						tr("已取消分享紧急备份。本地备份已保留，原作品仍未保存：\n%s")
+						% ProjectSettings.globalize_path(backup_path)
+					)
+				)
+			return {"ok": false, "status": "canceled", "backup_path": backup_path}
+		if is_instance_valid(Global.error_dialog):
+			Global.popup_error(
+				(
+					tr("未能完成分享紧急备份，但本地备份已写入：\n%s")
+					% ProjectSettings.globalize_path(backup_path)
+				)
+			)
+		return {"ok": false, "status": "share_failed", "backup_path": backup_path}
+	if is_instance_valid(Global.error_dialog):
 		Global.popup_error(tr("已导出紧急备份：\n%s") % ProjectSettings.globalize_path(backup_path))
+	return {"ok": true, "status": "local_saved", "backup_path": backup_path}
+
+
+func _ensure_corrupted_recovery_dialog() -> void:
+	if is_instance_valid(_corrupted_recovery_dialog):
+		return
+	_corrupted_recovery_dialog = ConfirmationDialog.new()
+	_corrupted_recovery_dialog.name = &"CorruptedProjectRecoveryDialog"
+	_corrupted_recovery_dialog.title = tr("恢复历史版本")
+	_corrupted_recovery_dialog.ok_button_text = tr("另存为新作品并打开")
+	_corrupted_recovery_dialog.cancel_button_text = tr("取消")
+	_corrupted_recovery_dialog.confirmed.connect(_on_corrupted_recovery_confirmed)
+	_corrupted_recovery_dialog.canceled.connect(_on_corrupted_recovery_canceled)
+	add_child(_corrupted_recovery_dialog)
+
+
+func _show_corrupted_recovery_prompt(
+	entry: ProjectLibraryEntry, recoverable: Dictionary
+) -> void:
+	_ensure_corrupted_recovery_dialog()
+	if not is_instance_valid(_corrupted_recovery_dialog):
+		return
+	if is_instance_valid(Global.error_dialog) and Global.error_dialog.visible:
+		Global.error_dialog.hide()
+	_pending_corrupted_entry_path = entry.path
+	_pending_corrupted_uuid = str(recoverable.get("uuid", ""))
+	_pending_corrupted_source_path = str(recoverable.get("source_path", ""))
+	var kind_label := (
+		tr("待合并的恢复副本")
+		if str(recoverable.get("kind", "")) == "recovery"
+		else tr("上一有效保存版本")
+	)
+	var project_name := entry.path.get_file().get_basename()
+	_corrupted_recovery_dialog.dialog_text = (
+		tr(
+			"正式作品文件“%s”已损坏，无法直接打开。\n\n"
+			+ "系统检测到一份已通过校验的%s（%s）。\n"
+			+ "是否将其另存为新作品并打开？（不会覆盖原损坏文件）"
+		)
+		% [
+			project_name,
+			kind_label,
+			format_unix_datetime(FileAccess.get_modified_time(_pending_corrupted_source_path)),
+		]
+	)
+	Global.dialog_open(true)
+	_corrupted_recovery_dialog.popup_centered_clamped()
+
+
+func _on_corrupted_recovery_confirmed() -> void:
+	var original_path := _pending_corrupted_entry_path
+	var expected_uuid := _pending_corrupted_uuid
+	var source_path := _pending_corrupted_source_path
+	_clear_pending_corrupted_recovery()
+	Global.dialog_open(false)
+	if original_path.is_empty() or expected_uuid.is_empty() or source_path.is_empty():
+		return
+	var target_dir := original_path.get_base_dir()
+	var reserved: Dictionary = {}
+	if is_instance_valid(gallery_root) and gallery_root.library != null:
+		for existing in gallery_root.library.scan(false):
+			if not existing.uuid.is_empty():
+				reserved[existing.uuid] = true
+		if gallery_root.library.trash_store != null:
+			for trashed_uuid in gallery_root.library.trash_store.list_reserved_uuids():
+				reserved[trashed_uuid] = true
+	var result := RecoveryStore.recover_snapshot_to_new_project(
+		source_path, expected_uuid, target_dir, original_path.get_file().get_basename(), reserved
+	)
+	if not bool(result.get("ok", false)):
+		var err := int(result.get("error", FAILED))
+		if is_instance_valid(Global.error_dialog):
+			Global.popup_error(
+				tr("无法从历史版本恢复该作品（错误码 %s：%s）。") % [err, error_string(err)]
+			)
+		return
+	if is_instance_valid(gallery_root):
+		gallery_root.refresh()
+	_open_formal_project(str(result.get("path", "")))
+
+
+func _on_corrupted_recovery_canceled() -> void:
+	_clear_pending_corrupted_recovery()
+	Global.dialog_open(false)
+
+
+func _clear_pending_corrupted_recovery() -> void:
+	_pending_corrupted_entry_path = ""
+	_pending_corrupted_uuid = ""
+	_pending_corrupted_source_path = ""

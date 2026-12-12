@@ -1,5 +1,7 @@
 extends ConfirmationDialog
 
+const ProjectFactoryScript := preload("res://src/ProjectLibrary/ProjectFactory.gd")
+
 var aspect_ratio := 1.0
 
 @onready var width_value: SpinBox = find_child("WidthValue")
@@ -33,6 +35,11 @@ func _on_ScaleImage_about_to_show() -> void:
 func _on_ScaleImage_confirmed() -> void:
 	var width: int = width_value.value
 	var height: int = height_value.value
+	var target_size := Vector2i(width, height)
+	if not ProjectFactoryScript.is_canvas_size_supported(target_size):
+		if is_instance_valid(Global.error_dialog):
+			Global.popup_error(tr(ProjectFactoryScript.canvas_size_limit_message(target_size)))
+		return
 	var interpolation: int = interpolation_type.selected
 	DrawingAlgos.scale_project(width, height, interpolation)
 

@@ -71,6 +71,7 @@ func purge_expired(now_unix := -1) -> int:
 	var now := _resolve_now(now_unix)
 	var items := _read_index()
 	var kept: Array[Dictionary] = []
+	var to_purge: Array[Dictionary] = []
 	var purged := 0
 	var dirty := false
 	for item in items:
@@ -79,15 +80,28 @@ func purge_expired(now_unix := -1) -> int:
 		var expired := (now - deleted_at) >= RETENTION_SECONDS
 		var missing := trash_path.is_empty() or not FileAccess.file_exists(trash_path)
 		if expired or missing:
-			_purge_entry_files(item)
+			to_purge.append(item)
 			dirty = true
 			if expired:
 				purged += 1
 		else:
 			kept.append(item)
+	for idx in to_purge.size():
+		var remaining: Array[Dictionary] = kept.duplicate()
+		remaining.append_array(to_purge.slice(idx + 1))
+		_purge_entry_files(to_purge[idx], remaining)
 	if dirty:
 		_write_index(kept)
 	return purged
+
+
+func list_reserved_uuids() -> Dictionary:
+	var reserved: Dictionary = {}
+	for item in _read_index():
+		var project_uuid := str(item.get("project_uuid", ""))
+		if ProjectIdentityScript.is_valid_uuid(project_uuid):
+			reserved[project_uuid] = true
+	return reserved
 
 
 func list_items(now_unix := -1) -> Array[Dictionary]:
@@ -166,29 +180,75 @@ func permanently_delete(trash_id: String) -> Error:
 	if target_idx < 0:
 		return ERR_FILE_NOT_FOUND
 
-	_purge_entry_files(items[target_idx])
+	var target := items[target_idx]
 	items.remove_at(target_idx)
+	_purge_entry_files(target, items)
 	return _write_index(items)
 
 
 func empty_trash() -> int:
 	var items := _read_index()
 	var removed := 0
-	for item in items:
-		_purge_entry_files(item)
+	for idx in items.size():
+		_purge_entry_files(items[idx], items.slice(idx + 1))
 		removed += 1
 	_write_index([])
 	return removed
 
 
-func _purge_entry_files(item: Dictionary) -> void:
+func _purge_entry_files(item: Dictionary, remaining_items: Array[Dictionary] = []) -> void:
 	var trash_path := str(item.get("trash_path", ""))
 	if not trash_path.is_empty() and FileAccess.file_exists(trash_path):
 		DirAccess.remove_absolute(trash_path)
 	var project_uuid := str(item.get("project_uuid", ""))
-	if ProjectIdentityScript.is_valid_uuid(project_uuid):
-		RecoveryStore.remove_staging(project_uuid)
-		RecoveryStore.discard(project_uuid, true)
+	if not ProjectIdentityScript.is_valid_uuid(project_uuid):
+		return
+	for other in remaining_items:
+		if str(other.get("project_uuid", "")) == project_uuid:
+			return
+	if _is_uuid_in_use_by_active_projects(project_uuid):
+		return
+	RecoveryStore.remove_staging(project_uuid)
+	RecoveryStore.discard(project_uuid, true)
+	RecoveryStore.forget_path_record(str(item.get("original_path", "")), project_uuid)
+
+
+func _is_uuid_in_use_by_active_projects(project_uuid: String) -> bool:
+	for project: Project in Global.projects:
+		if (
+			project != null
+			and not project.save_path.is_empty()
+			and project.project_uuid == project_uuid
+		):
+			return true
+	if not DirAccess.dir_exists_absolute(projects_directory):
+		return false
+	var ext := StoragePolicy.PROJECT_EXTENSION.trim_prefix(".")
+	for file_name in DirAccess.get_files_at(projects_directory):
+		if file_name.get_extension().to_lower() != ext:
+			continue
+		var full_path := projects_directory.path_join(file_name)
+		if _read_project_uuid_from_archive(full_path) == project_uuid:
+			return true
+	return false
+
+
+func _read_project_uuid_from_archive(path: String) -> String:
+	var reader := ZIPReader.new()
+	if reader.open(path) != OK:
+		return ""
+	var uuid := ""
+	for entry_name in ["gallery.json", "data.json"]:
+		if not reader.file_exists(entry_name):
+			continue
+		var parsed: Variant = JSON.parse_string(reader.read_file(entry_name).get_string_from_utf8())
+		if parsed is Dictionary:
+			var candidate := str((parsed as Dictionary).get("project_uuid", ""))
+			if ProjectIdentityScript.is_valid_uuid(candidate):
+				uuid = candidate
+				break
+	reader.close()
+	return uuid
 
 
 func _next_restore_target(base_name: String) -> String:

@@ -1196,7 +1196,10 @@ func _on_rename_confirmed() -> void:
 		return
 	var result := rename_project(source_path, rename_edit.text)
 	if bool(result.get("ok", false)):
-		show_feedback(tr("Project renamed."))
+		if not bool(result.get("metadata_synced", true)):
+			Global.popup_error(tr("Project renamed, but internal export name sync failed."))
+		else:
+			show_feedback(tr("Project renamed."))
 		return
 	var error := int(result.get("error", FAILED))
 	if error == ERR_ALREADY_EXISTS:

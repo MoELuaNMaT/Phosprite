@@ -1,5 +1,7 @@
 extends ConfirmationDialog
 
+const ProjectFactoryScript := preload("res://src/ProjectLibrary/ProjectFactory.gd")
+
 var width := 64
 var height := 64
 var offset_x := 0
@@ -34,6 +36,11 @@ func _on_about_to_popup() -> void:
 
 
 func _on_confirmed() -> void:
+	var target_size := Vector2i(width, height)
+	if not ProjectFactoryScript.is_canvas_size_supported(target_size):
+		if is_instance_valid(Global.error_dialog):
+			Global.popup_error(tr(ProjectFactoryScript.canvas_size_limit_message(target_size)))
+		return
 	DrawingAlgos.resize_canvas(width, height, offset_x, offset_y)
 
 
@@ -73,6 +80,10 @@ func _on_center_button_pressed() -> void:
 
 
 func update_preview() -> void:
+	var target_size := Vector2i(width, height)
+	if not ProjectFactoryScript.is_canvas_size_supported(target_size):
+		aspect_ratio_container.ratio = float(maxi(width, 1)) / float(maxi(height, 1))
+		return
 	# preview_image is the same as image but offsetted
 	var preview_image := Image.create(width, height, false, Image.FORMAT_RGBA8)
 	preview_image.blend_rect(

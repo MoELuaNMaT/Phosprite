@@ -439,9 +439,9 @@ class Slot:
 
 
 func _ready() -> void:
-	# The headless regression runner never loads Main.tscn, so no tool buttons exist
-	# to bind. Skip all UI wiring to keep test output clean of null-instance errors.
-	if Global.headless_test_mode or Global.defer_editor_boot:
+	# The headless regression runner never loads Main.tscn, and BootScene has no
+	# editor control yet, so skip UI wiring until the editor bundle binds.
+	if Global.headless_test_mode or Global.defer_editor_boot or Global.control == null:
 		return
 	prepare_editor_tools_sync(Global.control)
 	await finalize_editor_tools_async()
@@ -505,7 +505,7 @@ func prepare_editor_tools_sync(search_root: Node) -> void:
 
 
 func finalize_editor_tools_async() -> void:
-	if _runtime_ready:
+	if _runtime_ready or not _editor_tools_initialized:
 		return
 	# Await is necessary for the color picker nodes to update their color values
 	await get_tree().process_frame

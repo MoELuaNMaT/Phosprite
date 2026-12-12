@@ -5247,3 +5247,6 @@ msgstr "单文件分享不支持附带 JSON"
 
 msgid "Cancel Selection"
 msgstr "取消选择"
+
+msgid "Project renamed, but internal export name sync failed."
+msgstr "作品文件已重命名，但内部导出名称同步失败。"

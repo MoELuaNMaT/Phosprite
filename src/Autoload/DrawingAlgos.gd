@@ -945,6 +945,8 @@ func center(indices: Array) -> void:
 
 
 func scale_project(width: int, height: int, interpolation: int) -> void:
+	if not _validate_target_canvas_size(width, height):
+		return
 	var redo_data := {}
 	var undo_data := {}
 	var tilesets: Array = []
@@ -1076,7 +1078,20 @@ func crop_to_content() -> void:
 	general_do_and_undo_scale(width, height, redo_data, undo_data)
 
 
+func _validate_target_canvas_size(width: int, height: int) -> bool:
+	var factory_script := _cls("res://src/ProjectLibrary/ProjectFactory.gd")
+	var target_size := Vector2i(width, height)
+	if bool(factory_script.call(&"is_canvas_size_supported", target_size)):
+		return true
+	var message := tr(str(factory_script.call(&"canvas_size_limit_message", target_size)))
+	if is_instance_valid(Global.error_dialog):
+		Global.popup_error(message)
+	return false
+
+
 func resize_canvas(width: int, height: int, offset_x: int, offset_y: int) -> void:
+	if not _validate_target_canvas_size(width, height):
+		return
 	var redo_data := {}
 	var undo_data := {}
 	var image_ext_script := _cls("res://src/Classes/ImageExtended.gd")
