@@ -168,3 +168,48 @@ func test_touch_pointer_grace_blocks_ghost_hover_without_blocking_real_mouse() -
 		POLICY.should_restore_pointer_mode(0, false, 1000, -1),
 		"mouse-only use restores hover immediately",
 	)
+
+
+func test_touch_long_press_never_shows_floating_hint_pill_and_blocks_late_tooltips() -> void:
+	var src := FileAccess.get_file_as_string("res://src/InputAdapter/TouchUIBehavior.gd")
+	for removed_symbol in [
+		"TouchLongPressHintLayer",
+		"_arm_long_press_hint",
+		"_show_touch_hint_pill",
+	]:
+		check_true(
+			not src.contains(removed_symbol),
+			"iPad 触控端不得包含桌面长按悬浮提示 %s" % removed_symbol,
+		)
+
+	var host := Control.new()
+	tree.root.add_child(host)
+
+	var button := Button.new()
+	button.custom_minimum_size = Vector2(44, 44)
+	button.size = Vector2(44, 44)
+	button.tooltip_text = "初始提示"
+	host.add_child(button)
+
+	var policy := POLICY.new()
+	host.add_child(policy)
+	check_true(policy.setup(tree, host, true), "触控策略初始化成功")
+
+	var touch_press := InputEventScreenTouch.new()
+	touch_press.index = 0
+	touch_press.pressed = true
+	touch_press.position = Vector2(20, 20)
+	policy._input(touch_press)
+	check_true(
+		policy.get_node_or_null("TouchLongPressHintLayer") == null,
+		"触控按下后不得创建 TouchLongPressHintLayer 悬浮窗",
+	)
+
+	# 模拟类似 FrameButton._update_tooltip() 的后置回调重写 tooltip_text
+	button.tooltip_text = "Duration: 1x (0.17 sec)"
+	policy._on_control_mouse_entered(button)
+	await tree.process_frame
+	check_eq(button.tooltip_text, "", "触控模式下延迟刷新后必须依然清空原生 tooltip_text")
+
+	host.queue_free()
+	await tree.process_frame

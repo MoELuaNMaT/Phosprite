@@ -1,6 +1,8 @@
 extends Button
 
-enum { PROPERTIES, REMOVE, CLONE, MOVE_LEFT, MOVE_RIGHT, NEW_TAG, IMPORT_TAG, REVERSE, CENTER }
+enum {
+	PROPERTIES, REMOVE, CLONE, MOVE_LEFT, MOVE_RIGHT, NEW_TAG, IMPORT_TAG, REVERSE, CENTER, SELECT
+}
 
 const IOS_TOUCH_MOUSE_FILTER_META := &"phosprite_timeline_touch_mouse_filter"
 const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
@@ -34,6 +36,7 @@ func _ready() -> void:
 			popup_menu.set_item_hidden(item_id, true)
 		popup_menu.set_item_hidden(PROPERTIES, false)
 		popup_menu.set_item_hidden(NEW_TAG, false)
+		popup_menu.add_item(tr("Select"), SELECT)
 		popup_menu.about_to_popup.connect(_sync_ios_new_tag_context)
 	if not Global.cel_switched.is_connected(_on_cel_switched):
 		Global.cel_switched.connect(_on_cel_switched)
@@ -166,6 +169,13 @@ func _on_PopupMenu_id_pressed(id: int) -> void:
 			Global.animation_timeline.reverse_frames(indices)
 		CENTER:
 			DrawingAlgos.center(indices)
+		SELECT:
+			if is_instance_valid(Global.animation_timeline):
+				var manager := Global.animation_timeline.get_node_or_null(
+					"TimelineTouchSelectionManager"
+				)
+				if is_instance_valid(manager) and manager.has_method(&"enter_frame_multiselect"):
+					manager.call(&"enter_frame_multiselect", frame)
 
 
 func _get_drag_data(_position: Vector2) -> Variant:
@@ -182,11 +192,40 @@ func _get_drag_data(_position: Vector2) -> Variant:
 	return _build_frame_drag_data()
 
 
-func _build_frame_drag_data(modifier_swap_override = null) -> Array:
+func _build_frame_drag_data(
+	modifier_swap_override = null, anchor_frame := -1, preserve_relative := false
+) -> Array:
 	var data: Array = ["Frame", _get_frame_indices()]
-	if modifier_swap_override != null:
-		data.append(bool(modifier_swap_override))
+	if modifier_swap_override != null or preserve_relative:
+		data.append(bool(modifier_swap_override) if modifier_swap_override != null else false)
+	if preserve_relative:
+		(
+			data
+			. append(
+				{
+					"anchor_frame": anchor_frame if anchor_frame >= 0 else frame,
+					"preserve_relative": true,
+				}
+			)
+		)
 	return data
+
+
+static func compute_relative_frame_shift(
+	drop_frames: PackedInt32Array, anchor_frame: int, target_frame: int, frame_count: int
+) -> Dictionary:
+	if drop_frames.is_empty():
+		return {"valid": false}
+	var offset := target_frame - anchor_frame
+	if offset == 0:
+		return {"valid": false}
+	var to_frames := PackedInt32Array()
+	for f in drop_frames:
+		var dst := f + offset
+		if dst < 0 or dst >= frame_count:
+			return {"valid": false}
+		to_frames.append(dst)
+	return {"valid": true, "offset": offset, "to_frames": to_frames}
 
 
 func _drag_uses_modifier_swap(data: Array) -> bool:
@@ -216,6 +255,28 @@ func _can_drop_data(pos: Vector2, data) -> bool:
 
 	var is_swapping := _drag_uses_modifier_swap(data)
 	var drop_frames: PackedInt32Array = data[1]
+	var rel_opts: Dictionary = data[3] if data.size() >= 4 and data[3] is Dictionary else {}
+	if (
+		bool(rel_opts.get("preserve_relative", false))
+		and drop_frames.size() > 1
+		and not is_swapping
+	):
+		var shift := compute_relative_frame_shift(
+			drop_frames,
+			int(rel_opts.get("anchor_frame", drop_frames[0] if drop_frames.size() > 0 else 0)),
+			frame,
+			(Global.current_project as Project).frames.size(),
+		)
+		if not bool(shift.get("valid", false)):
+			Global.animation_timeline.drag_highlight.visible = false
+			return false
+		Global.animation_timeline.set_frames_highlight(
+			drop_frames.duplicate(), int(shift["offset"])
+		)
+		Global.animation_timeline.drag_highlight.global_position = Vector2.ZERO
+		Global.animation_timeline.drag_highlight.size = Vector2.ZERO
+		Global.animation_timeline.drag_highlight.visible = true
+		return true
 	# Get offset
 	var offset: int = 0
 	if drop_frames.size() > 0:
@@ -246,8 +307,26 @@ func _can_drop_data(pos: Vector2, data) -> bool:
 func _drop_data(pos: Vector2, data) -> void:
 	var drop_frames: PackedInt32Array = data[1]
 	var project: Project = Global.current_project
+	var rel_opts: Dictionary = data[3] if data.size() >= 4 and data[3] is Dictionary else {}
+	var is_swapping := _drag_uses_modifier_swap(data)
+	var preserve_relative := (
+		bool(rel_opts.get("preserve_relative", false))
+		and drop_frames.size() > 1
+		and not is_swapping
+	)
+	var rel_shift := {}
+	if preserve_relative:
+		rel_shift = compute_relative_frame_shift(
+			drop_frames,
+			int(rel_opts.get("anchor_frame", drop_frames[0])),
+			frame,
+			project.frames.size(),
+		)
+		if not bool(rel_shift.get("valid", false)):
+			return
+	var old_selected := project.selected_cels.duplicate(true)
 	project.undo_redo.create_action("Change Frame Order")
-	if _drag_uses_modifier_swap(data):  # Swap frames
+	if is_swapping:  # Swap frames
 		var swap_frame_positions := []
 		# Get offset
 		var offset: int = 0
@@ -263,15 +342,19 @@ func _drop_data(pos: Vector2, data) -> void:
 			project.undo_redo.add_undo_method(project.swap_frame.bind(drop_point, drop_frame))
 		project.undo_redo.add_do_property(project, "selected_cels", swap_frame_positions)
 	else:  # Move frames
-		var to_frame: int
-		if pos.x < size.x / 2.0:
-			to_frame = frame
+		var to_frames: PackedInt32Array
+		if preserve_relative:
+			to_frames = rel_shift["to_frames"]
 		else:
-			to_frame = frame + 1
-		for drop_frame in drop_frames:
-			if drop_frame < frame:
-				to_frame -= 1
-		var to_frames := PackedInt32Array(range(to_frame, to_frame + drop_frames.size()))
+			var to_frame: int
+			if pos.x < size.x / 2.0:
+				to_frame = frame
+			else:
+				to_frame = frame + 1
+			for drop_frame in drop_frames:
+				if drop_frame < frame:
+					to_frame -= 1
+			to_frames = PackedInt32Array(range(to_frame, to_frame + drop_frames.size()))
 		if drop_frames != to_frames:
 			# Code to RECALCULATE tags due to frame movement
 			var new_animation_tags := project.animation_tags.duplicate()
@@ -308,6 +391,13 @@ func _drop_data(pos: Vector2, data) -> void:
 			project.undo_redo.add_undo_property(project, "animation_tags", project.animation_tags)
 		project.undo_redo.add_do_method(project.move_frames.bind(drop_frames, to_frames))
 		project.undo_redo.add_undo_method(project.move_frames.bind(to_frames, drop_frames))
+		if preserve_relative:
+			var offset := int(rel_shift["offset"])
+			var shifted_selected := []
+			for cel_idx in old_selected:
+				shifted_selected.append([int(cel_idx[0]) + offset, int(cel_idx[1])])
+			project.undo_redo.add_do_property(project, "selected_cels", shifted_selected)
+			project.undo_redo.add_undo_property(project, "selected_cels", old_selected)
 
 	if project.current_frame in drop_frames:
 		project.undo_redo.add_do_method(project.change_cel.bind(frame))

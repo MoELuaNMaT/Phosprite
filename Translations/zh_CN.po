@@ -5244,3 +5244,6 @@ msgstr "未处理（%d）："
 
 msgid "JSON unavailable for single-file sharing"
 msgstr "单文件分享不支持附带 JSON"
+
+msgid "Cancel Selection"
+msgstr "取消选择"

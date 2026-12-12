@@ -195,3 +195,77 @@ func test_e2_visual_feedback_reuses_timeline_highlight_and_cleans_up() -> void:
 	)
 	check_has(src, "_clear_reorder_preview()", "cancel/release must clear the floating preview")
 	check_has(src, "_clear_source_outline()", "cancel/release must clear the source marker")
+
+
+func test_relative_multi_cel_and_frame_shift_preserves_distances_and_undo_chains() -> void:
+	var cel_script: Script = load(CEL_SOURCE)
+	var frame_script: Script = load(FRAME_SOURCE)
+
+	# 1. 多格同距平移（包含不连续与跨层）
+	var same_script: Script = RefCounted.new().get_script()
+	var layer_scripts := [same_script, same_script, same_script]
+	var selected := [[0, 0], [2, 1]]
+	var valid_shift: Dictionary = cel_script.compute_relative_cel_shift(
+		selected, [0, 0], [2, 1], 6, 3, layer_scripts
+	)
+	check_true(bool(valid_shift.get("valid", false)), "合法范围内跨层同距移动必须通过")
+	check_eq(valid_shift["offset"], Vector2i(2, 1), "位移应以按住的锚点为准")
+	check_eq(valid_shift["targets"], [[2, 1], [4, 2]], "各格子之间的相对帧差与层差必须完全保持不变")
+
+	# 越界拦截
+	var oob_shift: Dictionary = cel_script.compute_relative_cel_shift(
+		selected, [0, 0], [4, 2], 6, 3, layer_scripts
+	)
+	check_true(not bool(oob_shift.get("valid", false)), "组内任一格超出边界时整组必须禁止落位")
+
+	# 不同图层类型拦截
+	var other_script := GDScript.new()
+	var mixed_scripts := [same_script, same_script, other_script]
+	var type_mismatch: Dictionary = cel_script.compute_relative_cel_shift(
+		selected, [0, 0], [1, 1], 6, 3, mixed_scripts
+	)
+	check_true(not bool(type_mismatch.get("valid", false)), "组内任一格目标图层类型不匹配时必须禁止落位")
+
+	# 2. 跨层重叠链式置换（如 [0,0], [0,1] 集体上移 1 层 (0,+1)）与 Undo FIFO 逆序可逆性验证
+	var chain_selected := [[0, 0], [0, 1]]
+	var ops: Array = cel_script.build_relative_swap_chain_ops(chain_selected, Vector2i(0, 1))
+	check_eq(ops.size(), 2, "长度为 2 的重叠链应生成 2 次 swap 操作")
+	var grid := {
+		Vector2i(0, 0): "A",
+		Vector2i(0, 1): "B",
+		Vector2i(0, 2): "C",
+	}
+	# DO 正序执行
+	for op in ops:
+		var a := Vector2i(op[0][0], op[0][1])
+		var b := Vector2i(op[1][0], op[1][1])
+		var tmp: String = grid[a]
+		grid[a] = grid[b]
+		grid[b] = tmp
+	check_eq(grid[Vector2i(0, 1)], "A", "A 应精准平移至 [0,1]")
+	check_eq(grid[Vector2i(0, 2)], "B", "B 应精准平移至 [0,2]")
+	check_eq(grid[Vector2i(0, 0)], "C", "原 [0,2] 的 C 应安全置换至空出的 [0,0]")
+
+	# UNDO 按逆序加入（FIFO 回放）
+	for idx in range(ops.size() - 1, -1, -1):
+		var op: Array = ops[idx]
+		var a := Vector2i(op[0][0], op[0][1])
+		var b := Vector2i(op[1][0], op[1][1])
+		var tmp: String = grid[a]
+		grid[a] = grid[b]
+		grid[b] = tmp
+	check_eq(grid[Vector2i(0, 0)], "A", "Undo 后 [0,0] 必须完整还原为 A")
+	check_eq(grid[Vector2i(0, 1)], "B", "Undo 后 [0,1] 必须完整还原为 B")
+	check_eq(grid[Vector2i(0, 2)], "C", "Undo 后 [0,2] 必须完整还原为 C")
+
+	# 3. 整帧等距平移校验
+	var frame_shift: Dictionary = frame_script.compute_relative_frame_shift(
+		PackedInt32Array([0, 3]), 0, 2, 6
+	)
+	check_true(bool(frame_shift.get("valid", false)), "不连续多帧等距平移必须合法")
+	check_eq(frame_shift["offset"], 2, "帧偏移量应为 target - anchor")
+	check_eq(frame_shift["to_frames"], PackedInt32Array([2, 5]), "移动后应保持间隔 3 不变")
+	var frame_oob: Dictionary = frame_script.compute_relative_frame_shift(
+		PackedInt32Array([0, 3]), 0, 3, 6
+	)
+	check_true(not bool(frame_oob.get("valid", false)), "任一帧越界时应禁止落位")

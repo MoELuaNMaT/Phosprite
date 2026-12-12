@@ -198,3 +198,69 @@ func test_frame_down_swipe_has_exclusive_ownership_and_normal_tap_exits_mode() -
 		"held_msec >= IOS_TOUCH_REORDER_HOLD_MSEC",
 		"the original long-hold Frame reorder is still available",
 	)
+
+
+func test_ios_cel_and_frame_menus_expose_select_and_top_cancel_button() -> void:
+	var cel_src := FileAccess.get_file_as_string("res://src/UI/Timeline/CelButton.gd")
+	var frame_src := FileAccess.get_file_as_string("res://src/UI/Timeline/FrameButton.gd")
+	var manager_src := FileAccess.get_file_as_string(MANAGER_SOURCE)
+	check_has(cel_src, "MenuOptions.SELECT", "Cel 长按菜单必须包含 Select 选项")
+	check_has(cel_src, "enter_cel_multiselect", "点击 Cel Select 必须进入单格多选模式")
+	check_has(frame_src, 'popup_menu.add_item(tr("Select"), SELECT)', "Frame 长按菜单必须包含 Select")
+	check_has(frame_src, "enter_frame_multiselect", "点击 Frame Select 必须进入整帧多选模式")
+	check_has(manager_src, "CANCEL_SELECTION_BUTTON_NAME", "时间轴上方操作栏必须可挂载取消选择按钮")
+
+	# 测试 _toggled_cel_selection 累加与再次点击反选
+	var sel := MANAGER._toggled_cel_selection([], 1, 0)
+	check_eq(sel, [[1, 0]], "首次点击将单格加入多选集合")
+	sel = MANAGER._toggled_cel_selection(sel, 3, 2)
+	check_eq(sel, [[1, 0], [3, 2]], "继续点击其他单格应累加选区")
+	sel = MANAGER._toggled_cel_selection(sel, 1, 0)
+	check_eq(sel, [[3, 2]], "再次点击已选单格应取消该格选中")
+
+	# 构建简化时间轴结构测试进入/退出多选及取消按钮显隐
+	var timeline := Control.new()
+	var container := Node.new()
+	container.name = "TimelineContainer"
+	timeline.add_child(container)
+	var tb := Node.new()
+	tb.name = "TimelineButtons"
+	container.add_child(tb)
+	var vb := Node.new()
+	vb.name = "VBoxContainer"
+	tb.add_child(vb)
+	var sc := Node.new()
+	sc.name = "AnimationToolsScrollContainer"
+	vb.add_child(sc)
+	var at := Node.new()
+	at.name = "AnimationTools"
+	sc.add_child(at)
+	var mc := Node.new()
+	mc.name = "MarginContainer"
+	at.add_child(mc)
+	var ab := HBoxContainer.new()
+	ab.name = "AnimationButtons"
+	mc.add_child(ab)
+	var fb := HBoxContainer.new()
+	fb.name = "FrameButtons"
+	ab.add_child(fb)
+	tree.root.add_child(timeline)
+
+	var mgr := MANAGER.new()
+	mgr._timeline = timeline
+	mgr._ensure_cancel_selection_button()
+	var cancel_btn := ab.get_node_or_null(MANAGER.CANCEL_SELECTION_BUTTON_NAME) as Button
+	check_true(is_instance_valid(cancel_btn), "应创建 TimelineCancelSelectionButton 按钮")
+	check_eq(cancel_btn.get_index(), 0, "取消选择按钮应位于上方操作栏最左侧")
+	check_true(not cancel_btn.visible, "单选态下取消选择按钮应隐藏")
+
+	mgr._selection_mode = MANAGER.TouchSelectionMode.CEL
+	mgr._sync_cancel_button_visibility()
+	check_true(cancel_btn.visible, "进入单格多选模式后取消选择按钮必须显示")
+	mgr.exit_multiselect()
+	check_true(not mgr.is_multiselect_active(), "点击取消选择应退出多选模式")
+	check_true(not cancel_btn.visible, "退出多选后取消选择按钮应再次隐藏")
+
+	mgr.free()
+	timeline.queue_free()
+	await tree.process_frame

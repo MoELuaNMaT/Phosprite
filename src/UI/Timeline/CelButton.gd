@@ -1,6 +1,6 @@
 extends Button
 
-enum MenuOptions { PROPERTIES, PLAY_AUDIO, SELECT_PIXELS, DELETE, LINK, UNLINK, CLONE_CEL }
+enum MenuOptions { PROPERTIES, PLAY_AUDIO, SELECT_PIXELS, DELETE, LINK, UNLINK, CLONE_CEL, SELECT }
 
 const IOS_TOUCH_MOUSE_FILTER_META := &"phosprite_timeline_touch_mouse_filter"
 const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
@@ -80,6 +80,8 @@ func _ready() -> void:
 		transparent_checker.visible = false
 	if cel is PixelCel:
 		popup_menu.about_to_popup.connect(_sync_link_actions_visibility)
+	if OS.get_name() == "iOS":
+		popup_menu.add_item(tr("Select"), MenuOptions.SELECT)
 
 
 func _exit_tree() -> void:
@@ -377,6 +379,13 @@ func _on_PopupMenu_id_pressed(id: int) -> void:
 
 		MenuOptions.CLONE_CEL:
 			_clone_cel_content()
+		MenuOptions.SELECT:
+			if is_instance_valid(Global.animation_timeline):
+				var manager := Global.animation_timeline.get_node_or_null(
+					"TimelineTouchSelectionManager"
+				)
+				if is_instance_valid(manager) and manager.has_method(&"enter_cel_multiselect"):
+					manager.call(&"enter_cel_multiselect", frame, layer)
 
 
 ## Clones the cel content only (skips other properties like duration, opacity etc...)
@@ -485,11 +494,75 @@ func _get_drag_data(_position: Vector2) -> Variant:
 	return _build_cel_drag_data()
 
 
-func _build_cel_drag_data(modifier_swap_override = null) -> Array:
+func _build_cel_drag_data(
+	modifier_swap_override = null, anchor_cel = null, preserve_relative := false
+) -> Array:
 	var data: Array = ["Cel", _get_cel_indices()]
-	if modifier_swap_override != null:
-		data.append(bool(modifier_swap_override))
+	if modifier_swap_override != null or preserve_relative:
+		data.append(bool(modifier_swap_override) if modifier_swap_override != null else false)
+	if preserve_relative:
+		(
+			data
+			. append(
+				{
+					"anchor": anchor_cel if anchor_cel != null else [frame, layer],
+					"preserve_relative": true,
+				}
+			)
+		)
 	return data
+
+
+static func compute_relative_cel_shift(
+	drop_cels: Array,
+	anchor_cel: Array,
+	target_cel: Array,
+	frame_count: int,
+	layer_count: int,
+	layer_scripts: Array,
+) -> Dictionary:
+	if drop_cels.is_empty() or anchor_cel.size() < 2 or target_cel.size() < 2:
+		return {"valid": false}
+	var offset := Vector2i(
+		int(target_cel[0]) - int(anchor_cel[0]), int(target_cel[1]) - int(anchor_cel[1])
+	)
+	if offset == Vector2i.ZERO:
+		return {"valid": false}
+	var targets := []
+	for cel_idx in drop_cels:
+		var src_f := int(cel_idx[0])
+		var src_l := int(cel_idx[1])
+		var dst_f := src_f + offset.x
+		var dst_l := src_l + offset.y
+		if dst_f < 0 or dst_f >= frame_count or dst_l < 0 or dst_l >= layer_count:
+			return {"valid": false}
+		if src_l < 0 or src_l >= layer_scripts.size() or dst_l >= layer_scripts.size():
+			return {"valid": false}
+		if layer_scripts[src_l] != layer_scripts[dst_l]:
+			return {"valid": false}
+		targets.append([dst_f, dst_l])
+	return {"valid": true, "offset": offset, "targets": targets}
+
+
+static func build_relative_swap_chain_ops(drop_cels: Array, offset: Vector2i) -> Array:
+	var selected_set: Dictionary = {}
+	for cel_idx in drop_cels:
+		selected_set[Vector2i(int(cel_idx[0]), int(cel_idx[1]))] = true
+	var ops := []
+	for key: Vector2i in selected_set.keys():
+		if selected_set.has(key - offset):
+			continue
+		var chain: Array[Vector2i] = []
+		var cur := key
+		while selected_set.has(cur):
+			chain.append(cur)
+			cur += offset
+		chain.append(cur)
+		for idx in range(chain.size() - 2, -1, -1):
+			var src := chain[idx]
+			var dst := chain[idx + 1]
+			ops.append([[src.x, src.y], [dst.x, dst.y]])
+	return ops
 
 
 func _drag_uses_modifier_swap(data: Array) -> bool:
@@ -530,6 +603,9 @@ func _can_drop_data(pos: Vector2, data) -> bool:
 
 	var drop_cels: Array = data[1]
 	drop_cels.sort_custom(_sort_cel_indices_by_frame)
+	var rel_opts: Dictionary = data[3] if data.size() >= 4 and data[3] is Dictionary else {}
+	if bool(rel_opts.get("preserve_relative", false)) and drop_cels.size() > 1:
+		return _can_drop_relative_cels(project, drop_cels, rel_opts)
 	var drop_frames: PackedInt32Array = []
 	var drop_layers: PackedInt32Array = []
 	for cel_idx in drop_cels:
@@ -609,6 +685,11 @@ func _can_drop_data(pos: Vector2, data) -> bool:
 func _drop_data(pos: Vector2, data) -> void:
 	var drop_cels: Array = data[1]
 	drop_cels.sort_custom(_sort_cel_indices_by_frame)
+	var project: Project = Global.current_project
+	var rel_opts: Dictionary = data[3] if data.size() >= 4 and data[3] is Dictionary else {}
+	if bool(rel_opts.get("preserve_relative", false)) and drop_cels.size() > 1:
+		_drop_data_relative_cels(project, drop_cels, rel_opts)
+		return
 	var drop_frames: PackedInt32Array = []
 	var drop_layers: PackedInt32Array = []
 	for cel_idx in drop_cels:
@@ -623,7 +704,6 @@ func _drop_data(pos: Vector2, data) -> void:
 	if drop_cels.size() > 0:
 		offset.x = frame - drop_cels[0][0]  # We don't need a new array for this
 		offset.y = layer - Array(drop_layers).max()
-	var project: Project = Global.current_project
 	project.undo_redo.create_action("Move Cels")
 	if _drag_uses_modifier_swap(data) or different_layers:  # Swap cels
 		var swap_cel_positions := []
@@ -666,6 +746,103 @@ func _drop_data(pos: Vector2, data) -> void:
 			project.move_cels_same_layer.bind(to_frames, drop_frames, layer)
 		)
 
+	project.undo_redo.add_do_method(project.change_cel.bind(frame, layer))
+	project.undo_redo.add_undo_method(
+		project.change_cel.bind(project.current_frame, project.current_layer)
+	)
+	project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
+	project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
+	project.undo_redo.commit_action()
+
+
+func _can_drop_relative_cels(project: Project, drop_cels: Array, rel_opts: Dictionary) -> bool:
+	var layer_scripts: Array = []
+	for layer_obj in project.layers:
+		layer_scripts.append(layer_obj.get_script())
+	var anchor = rel_opts.get("anchor", drop_cels[0])
+	var shift := compute_relative_cel_shift(
+		drop_cels,
+		anchor if anchor is Array else drop_cels[0],
+		[frame, layer],
+		project.frames.size(),
+		project.layers.size(),
+		layer_scripts,
+	)
+	if not bool(shift.get("valid", false)):
+		Global.animation_timeline.drag_highlight.visible = false
+		return false
+	var offset: Vector2i = shift["offset"]
+	if offset.y != 0:
+		for cel_idx in drop_cels:
+			var src_f := int(cel_idx[0])
+			var src_l := int(cel_idx[1])
+			var dst_f := src_f + offset.x
+			var dst_l := src_l + offset.y
+			if (
+				project.frames[src_f].cels[src_l].link_set != null
+				or project.frames[dst_f].cels[dst_l].link_set != null
+			):
+				Global.animation_timeline.drag_highlight.visible = false
+				return false
+	Global.animation_timeline.set_cels_highlight(drop_cels.duplicate(true), offset)
+	Global.animation_timeline.drag_highlight.global_position = Vector2.ZERO
+	Global.animation_timeline.drag_highlight.size = Vector2.ZERO
+	Global.animation_timeline.drag_highlight.visible = true
+	return true
+
+
+func _drop_data_relative_cels(project: Project, drop_cels: Array, rel_opts: Dictionary) -> void:
+	var layer_scripts: Array = []
+	for layer_obj in project.layers:
+		layer_scripts.append(layer_obj.get_script())
+	var anchor = rel_opts.get("anchor", drop_cels[0])
+	var shift := compute_relative_cel_shift(
+		drop_cels,
+		anchor if anchor is Array else drop_cels[0],
+		[frame, layer],
+		project.frames.size(),
+		project.layers.size(),
+		layer_scripts,
+	)
+	if not bool(shift.get("valid", false)):
+		return
+	var offset: Vector2i = shift["offset"]
+	var shifted_cels: Array = shift["targets"]
+	var old_selected := project.selected_cels.duplicate(true)
+	project.undo_redo.create_action("Move Cels")
+	if offset.y == 0:
+		var by_layer: Dictionary = {}
+		for cel_idx in drop_cels:
+			var l_idx := int(cel_idx[1])
+			if not by_layer.has(l_idx):
+				by_layer[l_idx] = []
+			(by_layer[l_idx] as Array).append(int(cel_idx[0]))
+		for l_idx in by_layer.keys():
+			var frames_arr: Array = by_layer[l_idx]
+			frames_arr.sort()
+			var from_frames := PackedInt32Array(frames_arr)
+			var to_frames := PackedInt32Array()
+			for f_val in from_frames:
+				to_frames.append(f_val + offset.x)
+			project.undo_redo.add_do_method(
+				project.move_cels_same_layer.bind(from_frames, to_frames, l_idx)
+			)
+			project.undo_redo.add_undo_method(
+				project.move_cels_same_layer.bind(to_frames, from_frames, l_idx)
+			)
+	else:
+		var ops := build_relative_swap_chain_ops(drop_cels, offset)
+		for op in ops:
+			var src: Array = op[0]
+			var dst: Array = op[1]
+			project.undo_redo.add_do_method(project.swap_cel.bind(dst[0], dst[1], src[0], src[1]))
+		for idx in range(ops.size() - 1, -1, -1):
+			var op: Array = ops[idx]
+			var src: Array = op[0]
+			var dst: Array = op[1]
+			project.undo_redo.add_undo_method(project.swap_cel.bind(dst[0], dst[1], src[0], src[1]))
+	project.undo_redo.add_do_property(project, "selected_cels", shifted_cels)
+	project.undo_redo.add_undo_property(project, "selected_cels", old_selected)
 	project.undo_redo.add_do_method(project.change_cel.bind(frame, layer))
 	project.undo_redo.add_undo_method(
 		project.change_cel.bind(project.current_frame, project.current_layer)

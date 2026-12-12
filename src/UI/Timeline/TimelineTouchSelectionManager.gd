@@ -1,6 +1,7 @@
 extends Node
 
 enum TouchTargetKind { NONE, CEL, FRAME }
+enum TouchSelectionMode { NONE, CEL, FRAME }
 
 const TOUCH_MODAL_GUARD := preload("res://src/InputAdapter/TouchModalGuard.gd")
 const IOS_TOUCH_TAP_SLOP_PX := 12.0
@@ -11,6 +12,12 @@ const FRAME_SWIPE_MULTI_META := &"phosprite_animation_frame_swipe_multiselect"
 const LAYER_SWIPE_MULTI_META := &"phosprite_animation_layer_swipe_multiselect"
 const IOS_TOUCH_REORDER_HOLD_MSEC := 450
 const IOS_TOUCH_MOUSE_FILTER_META := &"phosprite_timeline_touch_mouse_filter"
+const CANCEL_SELECTION_BUTTON_NAME := "TimelineCancelSelectionButton"
+const ANIMATION_BUTTONS_PATH := (
+	"TimelineContainer/TimelineButtons/VBoxContainer/AnimationToolsScrollContainer/"
+	+ "AnimationTools/MarginContainer/AnimationButtons"
+)
+const IOS_CANCEL_BUTTON_HEIGHT := 44.0
 const AUTO_SCROLL_MIN_SPEED := 90.0
 const AUTO_SCROLL_MAX_SPEED := 520.0
 const AUTO_SCROLL_RAMP_PX := 72.0
@@ -21,6 +28,8 @@ const FRAME_MENU_REMOVE := 1
 const FRAME_MENU_MOVE_LEFT := 3
 const FRAME_MENU_MOVE_RIGHT := 4
 const FRAME_MENU_REVERSE := 7
+const FRAME_MENU_SELECT := 9
+const CEL_MENU_SELECT := 7
 
 var _timeline: Control
 var _touch_candidates: Dictionary = {}
@@ -36,6 +45,9 @@ var _drop_local_position := Vector2.ZERO
 var _managed_horizontal_scroll := 0.0
 var _managed_vertical_scroll := 0.0
 var _updating_frame_swipe := false
+var _selection_mode := TouchSelectionMode.NONE
+var _updating_selection_mode := false
+var _cancel_selection_button: Button
 
 
 func _ready() -> void:
@@ -49,6 +61,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_selection_mode = TouchSelectionMode.NONE
+	_sync_cancel_button_visibility()
 	_clear_swipe_frame_mode()
 	_restore_pointer_timeline_ui()
 
@@ -104,6 +118,7 @@ func _install_ios_timeline_selection() -> void:
 	_timeline = get_parent() as Control
 	if not is_instance_valid(_timeline):
 		return
+	_ensure_cancel_selection_button()
 	# Tap focuses one Cel or Frame; swipe selection has its own gesture handler.
 	if not Global.project_about_to_switch.is_connected(_on_project_about_to_switch):
 		Global.project_about_to_switch.connect(_on_project_about_to_switch)
@@ -281,7 +296,9 @@ func _toggle_swipe_frame_selection(frame_button: Control) -> void:
 	if frame < 0 or frame >= project.frames.size():
 		return
 	Global.transform_content_confirmed.emit()
-	var first_swipe := not project.has_meta(FRAME_SWIPE_MULTI_META)
+	var first_swipe := (
+		not project.has_meta(FRAME_SWIPE_MULTI_META) and _selection_mode == TouchSelectionMode.NONE
+	)
 	var new_selection := _toggled_frame_cels(
 		project.selected_cels, frame, project.layers.size(), first_swipe
 	)
@@ -289,6 +306,8 @@ func _toggle_swipe_frame_selection(frame_button: Control) -> void:
 	project.set_meta(FRAME_SWIPE_MULTI_META, true)
 	if project.has_meta(LAYER_SWIPE_MULTI_META):
 		project.remove_meta(LAYER_SWIPE_MULTI_META)
+	_selection_mode = TouchSelectionMode.FRAME
+	_sync_cancel_button_visibility()
 	_updating_frame_swipe = true
 	if project.selected_cels.is_empty():
 		# change_cel() would silently recreate a selection after deselecting
@@ -297,6 +316,134 @@ func _toggle_swipe_frame_selection(frame_button: Control) -> void:
 	else:
 		project.change_cel(frame, project.current_layer)
 	_updating_frame_swipe = false
+
+
+func is_multiselect_active() -> bool:
+	return _selection_mode != TouchSelectionMode.NONE
+
+
+func enter_cel_multiselect(frame: int, layer: int) -> void:
+	var project: Project = Global.current_project
+	if not is_instance_valid(project):
+		return
+	if frame < 0 or frame >= project.frames.size() or layer < 0 or layer >= project.layers.size():
+		return
+	Global.transform_content_confirmed.emit()
+	_clear_swipe_frame_mode()
+	_selection_mode = TouchSelectionMode.CEL
+	var target_cel := [frame, layer]
+	if not project.selected_cels.has(target_cel):
+		project.selected_cels.append(target_cel)
+	_updating_selection_mode = true
+	project.change_cel(frame, layer)
+	_updating_selection_mode = false
+	_sync_cancel_button_visibility()
+
+
+func enter_frame_multiselect(frame: int) -> void:
+	var project: Project = Global.current_project
+	if not is_instance_valid(project):
+		return
+	if frame < 0 or frame >= project.frames.size():
+		return
+	Global.transform_content_confirmed.emit()
+	_selection_mode = TouchSelectionMode.FRAME
+	for layer_idx in project.layers.size():
+		var frame_layer := [frame, layer_idx]
+		if not project.selected_cels.has(frame_layer):
+			project.selected_cels.append(frame_layer)
+	project.set_meta(FRAME_SWIPE_MULTI_META, true)
+	if project.has_meta(LAYER_SWIPE_MULTI_META):
+		project.remove_meta(LAYER_SWIPE_MULTI_META)
+	_updating_selection_mode = true
+	project.change_cel(frame, project.current_layer)
+	_updating_selection_mode = false
+	_sync_cancel_button_visibility()
+
+
+func exit_multiselect() -> void:
+	_selection_mode = TouchSelectionMode.NONE
+	_clear_swipe_frame_mode()
+	_sync_cancel_button_visibility()
+	var project: Project = Global.current_project
+	if not is_instance_valid(project):
+		return
+	if project.frames.is_empty() or project.layers.is_empty():
+		return
+	var focus_frame := clampi(project.current_frame, 0, project.frames.size() - 1)
+	var focus_layer := clampi(project.current_layer, 0, project.layers.size() - 1)
+	project.selected_cels.clear()
+	project.selected_cels.append([focus_frame, focus_layer])
+	if is_instance_valid(Global.canvas):
+		project.change_cel(focus_frame, focus_layer)
+	else:
+		Global.cel_switched.emit()
+
+
+static func _toggled_cel_selection(selected_cels: Array, frame: int, layer: int) -> Array:
+	var result := selected_cels.duplicate(true)
+	var target := [frame, layer]
+	var existing_idx := result.find(target)
+	if existing_idx >= 0:
+		result.remove_at(existing_idx)
+	else:
+		result.append(target)
+	return result
+
+
+func _toggle_cel_in_multiselect(cel_button: Control) -> void:
+	var project: Project = Global.current_project
+	if not is_instance_valid(project) or not is_instance_valid(cel_button):
+		return
+	var frame := int(cel_button.get("frame"))
+	var layer := int(cel_button.get("layer"))
+	if frame < 0 or frame >= project.frames.size() or layer < 0 or layer >= project.layers.size():
+		return
+	Global.transform_content_confirmed.emit()
+	var next_selected := _toggled_cel_selection(project.selected_cels, frame, layer)
+	project.selected_cels = next_selected
+	_updating_selection_mode = true
+	if project.selected_cels.is_empty():
+		Global.cel_switched.emit()
+	elif project.selected_cels.has([frame, layer]):
+		project.change_cel(frame, layer)
+	else:
+		var first: Array = project.selected_cels[0]
+		project.change_cel(int(first[0]), int(first[1]))
+	_updating_selection_mode = false
+	_sync_cancel_button_visibility()
+
+
+func _ensure_cancel_selection_button() -> void:
+	if not is_instance_valid(_timeline):
+		return
+	var animation_buttons := _timeline.get_node_or_null(ANIMATION_BUTTONS_PATH) as HBoxContainer
+	if not is_instance_valid(animation_buttons):
+		return
+	var existing := animation_buttons.get_node_or_null(CANCEL_SELECTION_BUTTON_NAME) as Button
+	if is_instance_valid(existing):
+		_cancel_selection_button = existing
+		_sync_cancel_button_visibility()
+		return
+	var btn := Button.new()
+	btn.name = CANCEL_SELECTION_BUTTON_NAME
+	btn.text = tr("Cancel Selection")
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(0.0, IOS_CANCEL_BUTTON_HEIGHT)
+	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.visible = false
+	btn.pressed.connect(exit_multiselect)
+	animation_buttons.add_child(btn)
+	animation_buttons.move_child(btn, 0)
+	_cancel_selection_button = btn
+	_sync_cancel_button_visibility()
+
+
+func _sync_cancel_button_visibility() -> void:
+	if is_instance_valid(_cancel_selection_button):
+		_cancel_selection_button.text = tr("Cancel Selection")
+		_cancel_selection_button.visible = _selection_mode != TouchSelectionMode.NONE
 
 
 func _clear_swipe_frame_mode() -> void:
@@ -308,9 +455,15 @@ func _clear_swipe_frame_mode() -> void:
 func _on_cel_switched() -> void:
 	if not _updating_frame_swipe:
 		_clear_swipe_frame_mode()
+	if not _updating_frame_swipe and not _updating_selection_mode:
+		if _selection_mode != TouchSelectionMode.NONE:
+			_selection_mode = TouchSelectionMode.NONE
+			_sync_cancel_button_visibility()
 
 
 func _on_timeline_mode_changed(_mode: int) -> void:
+	_selection_mode = TouchSelectionMode.NONE
+	_sync_cancel_button_visibility()
 	_clear_swipe_frame_mode()
 
 
@@ -368,11 +521,20 @@ func _prepare_source_selection_for_reorder(kind: int, source: Control) -> void:
 
 func _build_reorder_data(kind: int, source: Control) -> Array:
 	var data = null
+	var project: Project = Global.current_project
+	var use_relative := is_instance_valid(project) and project.selected_cels.size() > 1
 	if kind == TouchTargetKind.CEL and source.has_method("_build_cel_drag_data"):
 		# The third payload field explicitly disables Ctrl/Cmd-forced Swap for Finger drag.
-		data = source.call("_build_cel_drag_data", false)
+		if use_relative:
+			var anchor := [int(source.get("frame")), int(source.get("layer"))]
+			data = source.call("_build_cel_drag_data", false, anchor, true)
+		else:
+			data = source.call("_build_cel_drag_data", false)
 	elif kind == TouchTargetKind.FRAME and source.has_method("_build_frame_drag_data"):
-		data = source.call("_build_frame_drag_data", false)
+		if use_relative:
+			data = source.call("_build_frame_drag_data", false, int(source.get("frame")), true)
+		else:
+			data = source.call("_build_frame_drag_data", false)
 	return data if typeof(data) == TYPE_ARRAY else []
 
 
@@ -381,7 +543,9 @@ func _commit_reorder_if_valid() -> void:
 		return
 	var target := _drop_target
 	var local_position := _drop_local_position
+	_updating_selection_mode = true
 	target.call("_drop_data", local_position, _reorder_data)
+	_updating_selection_mode = false
 
 
 func _update_reorder_feedback(screen_position: Vector2, delta: float) -> void:
@@ -741,6 +905,20 @@ func _find_touch_target(screen_position: Vector2) -> Dictionary:
 
 
 func _apply_touch_selection(kind: int, target: Control) -> void:
+	if _selection_mode == TouchSelectionMode.CEL:
+		match kind:
+			TouchTargetKind.CEL:
+				_toggle_cel_in_multiselect(target)
+			TouchTargetKind.FRAME:
+				_toggle_swipe_frame_selection(target)
+		return
+	if _selection_mode == TouchSelectionMode.FRAME:
+		match kind:
+			TouchTargetKind.FRAME:
+				_toggle_swipe_frame_selection(target)
+			TouchTargetKind.CEL:
+				_toggle_cel_in_multiselect(target)
+		return
 	match kind:
 		TouchTargetKind.CEL:
 			_select_cel_for_touch(target)
@@ -786,6 +964,10 @@ func _show_existing_context_menu(kind: int, target: Control, screen_position: Ve
 		_apply_touch_selection(kind, target)
 	if kind == TouchTargetKind.FRAME:
 		_prepare_frame_popup(popup, int(target.get("frame")))
+	var select_id := CEL_MENU_SELECT if kind == TouchTargetKind.CEL else FRAME_MENU_SELECT
+	var select_idx := popup.get_item_index(select_id)
+	if select_idx >= 0:
+		popup.set_item_hidden(select_idx, _selection_mode != TouchSelectionMode.NONE)
 	popup.popup_on_parent(Rect2(screen_position, Vector2.ONE))
 
 
@@ -826,6 +1008,8 @@ func _restore_pointer_timeline_ui() -> void:
 
 
 func _on_project_about_to_switch() -> void:
+	_selection_mode = TouchSelectionMode.NONE
+	_sync_cancel_button_visibility()
 	_clear_swipe_frame_mode()
 	_restore_pointer_timeline_ui()
 
