@@ -20,6 +20,8 @@ static var _sequence := 0
 
 var projects_directory := StoragePolicy.PROJECTS_DIRECTORY
 var trash_directory := StoragePolicy.PROJECTS_DIRECTORY.path_join(TRASH_DIR_NAME)
+var _remove_file_override: Callable
+var _write_index_override: Callable
 
 
 func _init(directory := StoragePolicy.PROJECTS_DIRECTORY) -> void:
@@ -181,36 +183,75 @@ func permanently_delete(trash_id: String) -> Error:
 		return ERR_FILE_NOT_FOUND
 
 	var target := items[target_idx]
-	items.remove_at(target_idx)
-	_purge_entry_files(target, items)
-	return _write_index(items)
+	var remaining := items.duplicate()
+	remaining.remove_at(target_idx)
+	if not _purge_entry_files(target, remaining):
+		return ERR_FILE_CANT_WRITE
+	return _save_index(remaining)
 
 
 func empty_trash() -> int:
+	var result := empty_trash_detailed()
+	if int(result.get("index_error", OK)) != OK:
+		return 0
+	return int(result.get("removed", 0))
+
+
+func empty_trash_detailed() -> Dictionary:
 	var items := _read_index()
 	var removed := 0
+	var failed := 0
+	var kept_items: Array[Dictionary] = []
 	for idx in items.size():
-		_purge_entry_files(items[idx], items.slice(idx + 1))
-		removed += 1
-	_write_index([])
-	return removed
+		var item := items[idx]
+		var remaining: Array[Dictionary] = []
+		remaining.append_array(kept_items)
+		remaining.append_array(items.slice(idx + 1))
+		if _purge_entry_files(item, remaining):
+			removed += 1
+		else:
+			failed += 1
+			kept_items.append(item)
+	var index_err := _save_index(kept_items)
+	return {
+		"ok": index_err == OK and failed == 0,
+		"removed": removed,
+		"failed": failed,
+		"index_error": index_err,
+		"remaining": kept_items.size() if index_err == OK else _read_index().size(),
+	}
 
 
-func _purge_entry_files(item: Dictionary, remaining_items: Array[Dictionary] = []) -> void:
+func _purge_entry_files(item: Dictionary, remaining_items: Array[Dictionary] = []) -> bool:
 	var trash_path := str(item.get("trash_path", ""))
 	if not trash_path.is_empty() and FileAccess.file_exists(trash_path):
-		DirAccess.remove_absolute(trash_path)
+		var rm_err := _remove_file(trash_path)
+		if rm_err != OK and FileAccess.file_exists(trash_path):
+			return false
 	var project_uuid := str(item.get("project_uuid", ""))
 	if not ProjectIdentityScript.is_valid_uuid(project_uuid):
-		return
+		return true
 	for other in remaining_items:
 		if str(other.get("project_uuid", "")) == project_uuid:
-			return
+			return true
 	if _is_uuid_in_use_by_active_projects(project_uuid):
-		return
+		return true
 	RecoveryStore.remove_staging(project_uuid)
 	RecoveryStore.discard(project_uuid, true)
 	RecoveryStore.forget_path_record(str(item.get("original_path", "")), project_uuid)
+	return true
+
+
+func _remove_file(path: String) -> Error:
+	if _remove_file_override.is_valid():
+		return int(_remove_file_override.call(path)) as Error
+	return DirAccess.remove_absolute(path)
+
+
+func _save_index(items: Array[Dictionary]) -> Error:
+	if _write_index_override.is_valid():
+		return int(_write_index_override.call(items)) as Error
+	return _write_index(items)
 
 
 func _is_uuid_in_use_by_active_projects(project_uuid: String) -> bool:

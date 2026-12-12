@@ -5078,13 +5078,13 @@ msgstr ""
 msgid "Untitled"
 msgstr ""
 
-msgid "Classic Split (Windows Paint)"
+msgid "Classic Split"
 msgstr ""
 
-msgid "Minimal Touch (Procreate)"
+msgid "Minimal Touch"
 msgstr ""
 
-msgid "U-Frame Dock (Aseprite)"
+msgid "U-Frame Dock"
 msgstr ""
 
 msgid "Swap Colors"
@@ -5145,4 +5145,109 @@ msgid "JSON unavailable for single-file sharing"
 msgstr ""
 
 msgid "Project renamed, but internal export name sync failed."
+msgstr ""
+
+msgid "%d projects moved to Recently Deleted."
+msgstr ""
+
+msgid "%d projects restored."
+msgstr ""
+
+msgid "Could not permanently delete the selected project."
+msgstr ""
+
+msgid "Could not restore the selected project."
+msgstr ""
+
+msgid "Could not undo project deletion."
+msgstr ""
+
+msgid "Exporting %d / %d: %s"
+msgstr ""
+
+msgid "Exporting 0 / %d…"
+msgstr ""
+
+msgid "Move to Recently Deleted"
+msgstr ""
+
+msgid "Moved to Recently Deleted."
+msgstr ""
+
+msgid "Project restored."
+msgstr ""
+
+msgid "Recently Deleted emptied."
+msgstr ""
+
+msgid "Recently Deleted"
+msgstr ""
+
+msgid "Recoverable"
+msgstr ""
+
+msgid "More actions"
+msgstr ""
+
+msgid "Collapse folder"
+msgstr ""
+
+msgid "Expand folder"
+msgstr ""
+
+msgid "Folder options"
+msgstr ""
+
+msgid "Auto Outline Settings..."
+msgstr ""
+
+msgid "FX"
+msgstr ""
+
+msgid "Add Audio Layer (Desktop only)"
+msgstr ""
+
+msgid "Audio layers cannot be created on iOS yet."
+msgstr ""
+
+msgid "Importing audio files from the local file browser is not supported on iOS yet."
+msgstr ""
+
+msgid "Shortcut: %s"
+msgstr ""
+
+msgid "Rename managed projects from the Project Gallery."
+msgstr ""
+
+msgid "Could not empty Recently Deleted."
+msgstr ""
+
+msgid "Removed %d item(s); %d could not be deleted."
+msgstr ""
+
+msgid "Could not copy the document opened by Files."
+msgstr ""
+
+msgid "One or more selected files could not be copied."
+msgstr ""
+
+msgid "One or more selected photos could not be prepared for import."
+msgstr ""
+
+msgid "Files could not reveal the requested project."
+msgstr ""
+
+msgid "Undo: %s"
+msgstr ""
+
+msgid "Redo: %s"
+msgstr ""
+
+msgid "Move Cels"
+msgstr ""
+
+msgid "Undo: Move Cels"
+msgstr ""
+
+msgid "Redo: Move Cels"
 msgstr ""

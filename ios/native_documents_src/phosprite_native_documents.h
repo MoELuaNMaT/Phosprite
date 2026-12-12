@@ -30,7 +30,7 @@ public:
 	int get_pending_event_count() const;
 	Dictionary pop_event();
 	void enqueue_paths(const PackedStringArray &p_paths, const String &p_source);
-	void enqueue_error(const String &p_message);
+	void enqueue_error(const String &p_message, const String &p_code = String());
 	void enqueue_picker_finished(const String &p_source);
 
 	void notify_share_completed(const String &p_activity_type);

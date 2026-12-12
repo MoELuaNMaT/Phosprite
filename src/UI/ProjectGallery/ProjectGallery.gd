@@ -1495,11 +1495,20 @@ func _on_trash_permanent_delete_requested(trash_id: String) -> void:
 func _on_trash_empty_requested() -> void:
 	if library == null:
 		return
-	library.empty_trash()
+	var result := library.empty_trash_detailed()
+	var remaining_items := library.list_trashed_projects()
 	_update_trash_button()
 	if is_instance_valid(_trash_dialog) and _trash_dialog.visible:
-		_trash_dialog.update_items([])
-	show_feedback(tr("Recently Deleted emptied."))
+		_trash_dialog.update_items(remaining_items)
+	var index_err := int(result.get("index_error", OK))
+	var failed := int(result.get("failed", 0))
+	var removed := int(result.get("removed", 0))
+	if index_err != OK:
+		Global.popup_error(tr("Could not empty Recently Deleted."))
+	elif failed > 0:
+		Global.popup_error(tr("Removed %d item(s); %d could not be deleted.") % [removed, failed])
+	else:
+		show_feedback(tr("Recently Deleted emptied."))
 
 
 func _ensure_undo_toast() -> void:

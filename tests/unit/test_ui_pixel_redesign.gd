@@ -200,15 +200,30 @@ func test_floating_module_drag_moves_window_in_real_time_and_restores_on_cancel(
 func test_workspace_profiles_are_independent_without_animation_desk_label() -> void:
 	var zh_cn := FileAccess.get_file_as_string("res://Translations/zh_CN.po")
 	check_true(not zh_cn.contains("动画工作台"), "zh_CN removes Animation Workspace label")
-	check_true(zh_cn.contains("经典双栏 (Windows画图)"), "zh_CN labels classic split with Windows Paint")
-	check_true(zh_cn.contains("沉浸触控 (Procreate)"), "zh_CN labels minimal touch with Procreate")
-	check_true(zh_cn.contains("U型停靠 (Aseprite)"), "zh_CN labels U-frame dock with Aseprite")
+	check_true(zh_cn.contains('msgstr "经典双栏"'), "zh_CN uses neutral Classic Split label")
+	check_true(zh_cn.contains('msgstr "简洁触控"'), "zh_CN uses neutral Minimal Touch label")
+	check_true(zh_cn.contains('msgstr "环绕停靠"'), "zh_CN uses neutral U-Frame Dock label")
+	for forbidden_label in [
+		"Classic Split (Windows Paint)",
+		"Minimal Touch (Procreate)",
+		"U-Frame Dock (Aseprite)",
+		"经典双栏 (Windows画图)",
+		"沉浸触控 (Procreate)",
+		"U型停靠 (Aseprite)",
+		"經典雙欄 (Windows畫圖)",
+		"沉浸觸控 (Procreate)",
+		"U型停靠 (Aseprite)",
+	]:
+		check_true(
+			not zh_cn.contains(forbidden_label),
+			"zh_CN removes third-party layout label %s" % forbidden_label,
+		)
 	for po_path in ["res://Translations/zh_CN.po", "res://Translations/zh_TW.po"]:
 		var text := FileAccess.get_file_as_string(po_path)
 		check_true(not text.contains("动画工作台"), "zh_CN removes Animation Workspace label")
 		check_true(not text.contains("動畫工作台"), "zh_TW removes Animation Workspace label")
 		check_true(
-			text.contains("U-Frame Dock (Aseprite)"), "translations include U-Frame Dock (Aseprite)"
+			text.contains('msgid "U-Frame Dock"'), "translations include neutral U-Frame Dock"
 		)
 	var top_src := FileAccess.get_file_as_string(
 		"res://src/UI/TopMenuContainer/TopMenuContainer.gd"

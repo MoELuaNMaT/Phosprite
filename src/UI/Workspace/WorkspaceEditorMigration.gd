@@ -156,10 +156,12 @@ func is_panel_managed_by_profile(module_id: StringName) -> bool:
 	return false
 
 
-## 判断面板是否由当前运行平台排除（例如 iPad 托管模式暂不开放桌面式录制器）。
+## 判断面板是否由当前运行平台或单工具模式排除（例如 iPad 托管模式不开放桌面式录制器，单工具模式隐藏右工具面板）。
 func is_panel_excluded_on_platform(module_id: StringName) -> bool:
 	if module_id == Builtins.RECORDER_ID:
 		return _force_exclude_recorder_for_test or STORAGE_POLICY.uses_managed_project_storage()
+	if module_id == Builtins.RIGHT_TOOL_OPTIONS_ID:
+		return Global.single_tool_mode or STORAGE_POLICY.uses_managed_project_storage()
 	return false
 
 

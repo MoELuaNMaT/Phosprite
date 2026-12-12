@@ -1098,6 +1098,9 @@ func on_add_layer_list_id_pressed(id: int) -> void:
 				layer = Layer3D.new(project)
 				SteamManager.set_achievement("ACH_3D_LAYER")
 			Global.LayerTypes.AUDIO:
+				if OS.get_name() == "iOS":
+					Global.popup_error(tr("Audio layers cannot be created on iOS yet."))
+					return
 				layer = AudioLayer.new(project)
 		add_layer(layer, project)
 

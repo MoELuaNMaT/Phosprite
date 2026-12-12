@@ -390,18 +390,24 @@ class Tool:
 		var shortcuts := []
 		var left_text := ""
 		var right_text := ""
+		var left_shortcut := ""
+		var right_shortcut := ""
+		var has_left := false
+		var has_right := false
 		if InputMap.has_action("left_" + shortcut + "_tool"):
 			var left_list := InputMap.action_get_events("left_" + shortcut + "_tool")
 			if left_list.size() > 0:
-				var left_shortcut: String = left_list[0].as_text()
-				shortcuts.append(left_shortcut)
+				left_shortcut = left_list[0].as_text()
+				shortcuts.append("__PHOSPRITE_LEFT_TOOL__" if Global.single_tool_mode else left_shortcut)
 				left_text = "\n%s for left mouse button"
+				has_left = true
 		if InputMap.has_action("right_" + shortcut + "_tool"):
 			var right_list := InputMap.action_get_events("right_" + shortcut + "_tool")
 			if right_list.size() > 0:
-				var right_shortcut: String = right_list[0].as_text()
-				shortcuts.append(right_shortcut)
+				right_shortcut = right_list[0].as_text()
+				shortcuts.append("__PHOSPRITE_RIGHT_TOOL__" if Global.single_tool_mode else right_shortcut)
 				right_text = "\n%s for right mouse button"
+				has_right = true
 
 		if !shortcuts.is_empty():
 			hint += "\n" + left_text + right_text
@@ -410,20 +416,54 @@ class Tool:
 			hint += "\n\n" + extra_hint
 
 		var extra_shortcuts_mapped := []
-		for action in extra_shortcuts:
+		var right_extra_markers: Array[String] = []
+		for i in extra_shortcuts.size():
+			var action: String = extra_shortcuts[i]
 			var key_string := "None"
 			var events := InputMap.action_get_events(action)
 			if events.size() > 0:
 				key_string = events[0].as_text()
-			extra_shortcuts_mapped.append(key_string)
+			if Global.single_tool_mode:
+				var marker := "__PHOSPRITE_EXTRA_%d__" % i
+				extra_shortcuts_mapped.append(marker)
+				if action == "activate_right_tool":
+					right_extra_markers.append(marker)
+			else:
+				extra_shortcuts_mapped.append(key_string)
 
 		shortcuts.append_array(extra_shortcuts_mapped)
 
-		if shortcuts.is_empty():
-			hint = tr(hint)
-		else:
-			hint = tr(hint) % shortcuts
-		return hint
+		var formatted: String = tr(hint) if shortcuts.is_empty() else (tr(hint) % shortcuts)
+		if not Global.single_tool_mode:
+			return formatted
+
+		# 单工具模式下剥离左右键标签，保留原有整段多语言翻译
+		var raw_extra_values := []
+		for action: String in extra_shortcuts:
+			var key_string := "None"
+			var events := InputMap.action_get_events(action)
+			if events.size() > 0:
+				key_string = events[0].as_text()
+			raw_extra_values.append(key_string)
+
+		var clean_lines: PackedStringArray = []
+		for raw_line in formatted.split("\n"):
+			var line := raw_line
+			if has_right and line.contains("__PHOSPRITE_RIGHT_TOOL__"):
+				continue
+			if has_left and line.contains("__PHOSPRITE_LEFT_TOOL__"):
+				line = tr("Shortcut: %s") % left_shortcut
+			for right_marker in right_extra_markers:
+				if line.contains(right_marker):
+					line = line.replace("/" + right_marker, "").replace(right_marker + "/", "")
+					line = line.replace(right_marker, "")
+			for i in raw_extra_values.size():
+				line = line.replace("__PHOSPRITE_EXTRA_%d__" % i, str(raw_extra_values[i]))
+			clean_lines.append(line)
+
+		while not clean_lines.is_empty() and clean_lines[clean_lines.size() - 1].is_empty():
+			clean_lines.remove_at(clean_lines.size() - 1)
+		return "\n".join(clean_lines)
 
 
 class Slot:
@@ -949,7 +989,8 @@ func update_tool_buttons() -> void:
 func update_hint_tooltips() -> void:
 	for tool_name in tools:
 		var t: Tool = tools[tool_name]
-		t.button_node.tooltip_text = t.generate_hint_tooltip()
+		if is_instance_valid(t.button_node):
+			t.button_node.tooltip_text = t.generate_hint_tooltip()
 
 
 ## Kept as a compatibility hook for extensions that called the old cursor-icon refresh.
@@ -1268,9 +1309,12 @@ func _is_tool_available(layer_type: int, t: Tool) -> bool:
 
 func _on_single_tool_mode_changed(mode: bool) -> void:
 	if mode:
-		assign_tool(get_tool(MOUSE_BUTTON_LEFT).tool_node.name, MOUSE_BUTTON_RIGHT, true)
+		var left_slot := get_tool(MOUSE_BUTTON_LEFT)
+		if left_slot != null and is_instance_valid(left_slot.tool_node):
+			assign_tool(left_slot.tool_node.name, MOUSE_BUTTON_RIGHT, true)
 	else:
 		update_tool_buttons()
+	update_hint_tooltips()
 
 
 func is_active_tool_overlay_point(screen_point: Vector2) -> bool:

@@ -532,11 +532,11 @@ func _setup_ipad_settings_menu() -> void:
 func _stage2_profile_title(profile_id: int) -> String:
 	match profile_id:
 		1:
-			return tr("Classic Split (Windows Paint)")
+			return tr("Classic Split")
 		3:
-			return tr("Minimal Touch (Procreate)")
+			return tr("Minimal Touch")
 		4:
-			return tr("U-Frame Dock (Aseprite)")
+			return tr("U-Frame Dock")
 		_:
 			return "UI%d" % profile_id
 

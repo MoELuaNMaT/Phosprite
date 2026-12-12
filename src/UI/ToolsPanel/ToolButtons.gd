@@ -853,6 +853,8 @@ func _on_ios_cel_switched() -> void:
 func _on_ios_single_tool_mode_changed(_mode: bool) -> void:
 	call_deferred("_sync_ios_selection_family_visual")
 	call_deferred("_sync_ios_shape_family_visual")
+	if not _touch_ui_mode:
+		Tools.update_hint_tooltips()
 
 
 func _sync_ios_selection_family_visual() -> void:

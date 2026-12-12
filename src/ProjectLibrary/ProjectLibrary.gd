@@ -276,6 +276,12 @@ func empty_trash() -> int:
 	return trash_store.empty_trash()
 
 
+func empty_trash_detailed() -> Dictionary:
+	if trash_store == null:
+		trash_store = TrashStoreScript.new(projects_directory)
+	return trash_store.empty_trash_detailed()
+
+
 func list_trashed_projects() -> Array[Dictionary]:
 	if trash_store == null:
 		trash_store = TrashStoreScript.new(projects_directory)

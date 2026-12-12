@@ -118,6 +118,8 @@ func _connect_workspace_handlers() -> void:
 	store.preset_saved.connect(_on_preset_changed)
 	store.preset_deleted.connect(_on_preset_changed)
 	store.preset_loaded.connect(_on_preset_loaded)
+	if not Global.single_tool_mode_changed.is_connected(_on_single_tool_mode_changed):
+		Global.single_tool_mode_changed.connect(_on_single_tool_mode_changed)
 
 
 func _disconnect_if_connected(signal_object: Signal, callable: Callable) -> void:
@@ -349,7 +351,14 @@ func _on_preset_loaded(preset_name: String) -> void:
 	_rebuild_panels_menu()
 
 
+func _on_single_tool_mode_changed(_enabled: bool) -> void:
+	if migration != null:
+		migration.sync_workspace_content_visibility()
+	_rebuild_panels_menu()
+
+
 func _clear_setup() -> void:
+	_disconnect_if_connected(Global.single_tool_mode_changed, _on_single_tool_mode_changed)
 	top_menu = null
 	migration = null
 	store = null

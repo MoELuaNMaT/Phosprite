@@ -1045,11 +1045,11 @@ func _refresh_ipad_project_settings() -> void:
 func _ipad_profile_title(id: int) -> String:
 	match id:
 		1:
-			return tr("Classic Split (Windows Paint)")
+			return tr("Classic Split")
 		3:
-			return tr("Minimal Touch (Procreate)")
+			return tr("Minimal Touch")
 		4:
-			return tr("U-Frame Dock (Aseprite)")
+			return tr("U-Frame Dock")
 		_:
 			return "UI%d" % id
 
@@ -1230,6 +1230,7 @@ func _hide_ipad_desktop_only_controls() -> void:
 		"Interface/InterfaceOptions/SingleWindowMode",
 		"Interface/InterfaceOptions/ToolButtonSizeOptionButton",
 		"Tools/ToolOptions/SingleToolModeCheckBox",
+		"Tools/ToolOptions/ShareOptionsCheckBox",
 		"Tools/ToolOptions/ResetSwapCheckBox",
 		"Tools/ToolOptions/SwapColorWithToolCheckBox",
 		"Tools/ToolOptions/LeftToolColorButton",

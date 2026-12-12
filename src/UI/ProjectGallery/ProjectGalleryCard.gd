@@ -265,7 +265,7 @@ func _ensure_card_overlays() -> void:
 		menu_button = Button.new()
 		menu_button.name = &"CardMenuButton"
 		menu_button.text = "⋯"
-		menu_button.tooltip_text = tr("更多操作")
+		menu_button.tooltip_text = tr("More actions")
 		menu_button.focus_mode = Control.FOCUS_NONE
 		menu_button.mouse_filter = Control.MOUSE_FILTER_STOP
 		menu_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -313,7 +313,7 @@ func _ensure_card_overlays() -> void:
 		recovery_badge.add_theme_stylebox_override(&"panel", badge_style)
 		recovery_badge_label = Label.new()
 		recovery_badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		recovery_badge_label.text = tr("可恢复")
+		recovery_badge_label.text = tr("Recoverable")
 		recovery_badge_label.add_theme_font_size_override(&"font_size", 11)
 		recovery_badge_label.add_theme_color_override(&"font_color", Color.WHITE)
 		recovery_badge.add_child(recovery_badge_label)
@@ -324,7 +324,7 @@ func _sync_card_overlays() -> void:
 	if is_instance_valid(menu_button):
 		menu_button.visible = entry != null and not multiselect_active and not selected
 		menu_button.disabled = not interaction_enabled
-		menu_button.tooltip_text = tr("更多操作")
+		menu_button.tooltip_text = tr("More actions")
 		menu_button.add_theme_font_size_override(
 			&"font_size", Tokens.scaled_font_size(16, Global.font_size)
 		)
@@ -333,7 +333,7 @@ func _sync_card_overlays() -> void:
 			entry != null and (entry.has_pending_recovery or entry.has_previous_recovery)
 		)
 	if is_instance_valid(recovery_badge_label):
-		recovery_badge_label.text = tr("可恢复")
+		recovery_badge_label.text = tr("Recoverable")
 		recovery_badge_label.add_theme_font_size_override(
 			&"font_size", Tokens.scaled_font_size(11, Global.font_size)
 		)

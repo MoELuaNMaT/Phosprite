@@ -2,6 +2,7 @@ extends AcceptDialog
 
 enum Tabs { GENERAL, TILESETS, AUTHOR }
 
+const StoragePolicy := preload("res://src/PlatformServices/StoragePolicy.gd")
 const SAVE_TEXTURE := preload("uid://cvc120a27s57m")
 const DUPLICATE_TEXTURE := preload("res://assets/graphics/timeline/copy_frame.png")
 const REMOVE_TEXTURE := preload("res://assets/graphics/misc/close.png")
@@ -9,6 +10,7 @@ const REMOVE_TEXTURE := preload("res://assets/graphics/misc/close.png")
 var _selected_tileset: TileSetCustom
 var _current_tileset_name_filter: String
 var _is_populating_fields := false
+var _force_managed_mode_for_test := false
 
 @onready var list := $HSplitContainer/List as ItemList
 @onready var general_container := %GeneralContainer as VBoxContainer
@@ -37,6 +39,10 @@ func _ready() -> void:
 	list.select(0)
 
 
+func _is_managed_project_storage() -> bool:
+	return _force_managed_mode_for_test or StoragePolicy.uses_managed_project_storage()
+
+
 func _on_visibility_changed() -> void:
 	Global.dialog_open(visible)
 	var project: Project = Global.current_project
@@ -49,8 +55,13 @@ func _on_visibility_changed() -> void:
 		color_mode_value_label.text += " (%s)" % tr("Indexed")
 	frames_value_label.text = str(project.frames.size())
 	layers_value_label.text = str(project.layers.size())
+	var managed := _is_managed_project_storage()
 	_is_populating_fields = true
 	name_line_edit.text = project.name
+	name_line_edit.editable = not managed
+	name_line_edit.tooltip_text = (
+		tr("Rename managed projects from the Project Gallery.") if managed else ""
+	)
 	license_text_edit.text = project.license
 	user_data_text_edit.text = project.user_data
 	filter_by_name_edit.text = ""
@@ -213,6 +224,8 @@ func _on_tilesets_list_item_edited() -> void:
 
 
 func _on_name_line_edit_text_changed(new_text: String) -> void:
+	if _is_populating_fields or _is_managed_project_storage() or Global.current_project == null:
+		return
 	new_text = new_text.strip_edges()
 	if new_text.is_empty() or !new_text.is_valid_filename():
 		new_text = tr("untitled")

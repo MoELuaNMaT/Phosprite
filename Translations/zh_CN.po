@@ -5177,14 +5177,14 @@ msgstr "像素描边、阶梯圆角和硬边阴影。仅对 Phosprite 主题生�
 msgid "Untitled"
 msgstr "未命名"
 
-msgid "Classic Split (Windows Paint)"
-msgstr "经典双栏 (Windows画图)"
+msgid "Classic Split"
+msgstr "经典双栏"
 
-msgid "Minimal Touch (Procreate)"
-msgstr "沉浸触控 (Procreate)"
+msgid "Minimal Touch"
+msgstr "简洁触控"
 
-msgid "U-Frame Dock (Aseprite)"
-msgstr "U型停靠 (Aseprite)"
+msgid "U-Frame Dock"
+msgstr "环绕停靠"
 
 msgid "Swap Colors"
 msgstr "交换颜色"
@@ -5250,3 +5250,108 @@ msgstr "取消选择"
 
 msgid "Project renamed, but internal export name sync failed."
 msgstr "作品文件已重命名，但内部导出名称同步失败。"
+
+msgid "%d projects moved to Recently Deleted."
+msgstr "已将 %d 个作品移至最近删除。"
+
+msgid "%d projects restored."
+msgstr "已恢复 %d 个作品。"
+
+msgid "Could not permanently delete the selected project."
+msgstr "无法永久删除所选作品。"
+
+msgid "Could not restore the selected project."
+msgstr "无法恢复所选作品。"
+
+msgid "Could not undo project deletion."
+msgstr "无法撤销删除作品。"
+
+msgid "Exporting %d / %d: %s"
+msgstr "正在导出 %d / %d：%s"
+
+msgid "Exporting 0 / %d…"
+msgstr "正在导出 0 / %d…"
+
+msgid "Move to Recently Deleted"
+msgstr "移至最近删除"
+
+msgid "Moved to Recently Deleted."
+msgstr "已移至最近删除。"
+
+msgid "Project restored."
+msgstr "已恢复作品。"
+
+msgid "Recently Deleted emptied."
+msgstr "已清空最近删除。"
+
+msgid "Recently Deleted"
+msgstr "最近删除"
+
+msgid "Recoverable"
+msgstr "可恢复"
+
+msgid "More actions"
+msgstr "更多操作"
+
+msgid "Collapse folder"
+msgstr "折叠文件夹"
+
+msgid "Expand folder"
+msgstr "展开文件夹"
+
+msgid "Folder options"
+msgstr "文件夹选项"
+
+msgid "Auto Outline Settings..."
+msgstr "自动描边设置..."
+
+msgid "FX"
+msgstr "FX"
+
+msgid "Add Audio Layer (Desktop only)"
+msgstr "添加音频图层（仅限桌面端）"
+
+msgid "Audio layers cannot be created on iOS yet."
+msgstr "iOS 端暂不支持新建音频图层。"
+
+msgid "Importing audio files from the local file browser is not supported on iOS yet."
+msgstr "iOS 端暂不支持通过本地文件浏览器导入音频文件。"
+
+msgid "Shortcut: %s"
+msgstr "快捷键：%s"
+
+msgid "Rename managed projects from the Project Gallery."
+msgstr "请在作品库中重命名托管作品。"
+
+msgid "Could not empty Recently Deleted."
+msgstr "无法清空最近删除。"
+
+msgid "Removed %d item(s); %d could not be deleted."
+msgstr "已删除 %d 项，另有 %d 项未能删除。"
+
+msgid "Could not copy the document opened by Files."
+msgstr "无法复制从「文件」打开的作品文档。"
+
+msgid "One or more selected files could not be copied."
+msgstr "有选中的文件未能完成复制。"
+
+msgid "One or more selected photos could not be prepared for import."
+msgstr "有选中的照片未能准备好导入。"
+
+msgid "Files could not reveal the requested project."
+msgstr "无法在「文件」中定位所选作品。"
+
+msgid "Undo: %s"
+msgstr "撤销：%s"
+
+msgid "Redo: %s"
+msgstr "重做：%s"
+
+msgid "Move Cels"
+msgstr "移动单元格"
+
+msgid "Undo: Move Cels"
+msgstr "撤销：移动单元格"
+
+msgid "Redo: Move Cels"
+msgstr "重做：移动单元格"

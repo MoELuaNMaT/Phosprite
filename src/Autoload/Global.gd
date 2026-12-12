@@ -1438,17 +1438,26 @@ func notification_label(text: String) -> void:
 	control.add_child(notif)
 
 
+func format_undo_redo_notification(is_undo: bool, action_name: String) -> String:
+	var template := "Undo: %s" if is_undo else "Redo: %s"
+	var combined_key := template % action_name
+	var combined_translated := tr(combined_key)
+	if combined_translated != combined_key:
+		return combined_translated
+	return tr(template) % tr(action_name)
+
+
 ## Performs the general, bare minimum stuff needed after an undo is done.
 func general_undo(project = current_project) -> void:
 	var action_name := str(project.undo_redo.get_current_action_name())
-	notification_label("Undo: %s" % action_name)
+	notification_label(format_undo_redo_notification(true, action_name))
 
 
 ## Performs the general, bare minimum stuff needed after a redo is done.
 func general_redo(project = current_project) -> void:
 	if control.redone:
 		var action_name := str(project.undo_redo.get_current_action_name())
-		notification_label("Redo: %s" % action_name)
+		notification_label(format_undo_redo_notification(false, action_name))
 
 
 ## Performs actions done after an undo or redo is done. this takes [member general_undo] and

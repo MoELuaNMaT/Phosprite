@@ -110,6 +110,25 @@ func reveal_in_files(path: String) -> bool:
 	return bool(native_bridge.reveal_in_files(ProjectSettings.globalize_path(path)))
 
 
+static func localize_native_error(event: Dictionary) -> String:
+	var code := str(event.get("code", "")).strip_edges()
+	match code:
+		"open_document_copy_failed":
+			return TranslationServer.translate("Could not copy the document opened by Files.")
+		"files_copy_failed":
+			return TranslationServer.translate("One or more selected files could not be copied.")
+		"photos_prepare_failed":
+			return TranslationServer.translate(
+				"One or more selected photos could not be prepared for import."
+			)
+		"reveal_in_files_failed":
+			return TranslationServer.translate("Files could not reveal the requested project.")
+	var message := str(event.get("message", "")).strip_edges()
+	if message.is_empty():
+		return ""
+	return TranslationServer.translate(message)
+
+
 func _handle_native_event(event: Dictionary) -> void:
 	var event_type := str(event.get("type", ""))
 	if event_type == "paths":
@@ -127,7 +146,7 @@ func _handle_native_event(event: Dictionary) -> void:
 			_reference_import_source = ""
 			_reference_import_project = null
 	elif event_type == "error":
-		var message := str(event.get("message", ""))
+		var message := localize_native_error(event)
 		if not message.is_empty():
 			Global.popup_error(message)
 

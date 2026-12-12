@@ -252,11 +252,11 @@ static void enqueue_paths_on_main(NSArray<NSString *> *p_paths, NSString *p_sour
 	});
 }
 
-static void enqueue_error_on_main(NSString *p_message) {
+static void enqueue_error_on_main(NSString *p_message, NSString *p_code = @"") {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		PhospriteNativeDocuments *bridge = PhospriteNativeDocuments::get_singleton();
 		if (bridge) {
-			bridge->enqueue_error(to_godot_string(p_message));
+			bridge->enqueue_error(to_godot_string(p_message), to_godot_string(p_code));
 		}
 	});
 }
@@ -322,7 +322,10 @@ static void capture_open_url(NSURL *p_url) {
 			if (copied) {
 				enqueue_paths_on_main(@[copied.path], @"open_in");
 			} else {
-				enqueue_error_on_main(@"Could not copy the document opened by Files.");
+				enqueue_error_on_main(
+					@"Could not copy the document opened by Files.",
+					@"open_document_copy_failed"
+				);
 			}
 		}
 	});
@@ -751,7 +754,10 @@ static void ensure_app_delegate_service_registered() {
 			enqueue_paths_on_main(paths, @"files");
 		}
 		if (paths.count != urls.count) {
-			enqueue_error_on_main(@"One or more selected files could not be copied.");
+			enqueue_error_on_main(
+				@"One or more selected files could not be copied.",
+				@"files_copy_failed"
+			);
 		}
 		enqueue_picker_finished_on_main(@"files");
 	});
@@ -785,7 +791,10 @@ static void process_photo_results_serially(
 			enqueue_paths_on_main([p_paths copy], @"photos");
 		}
 		if (p_failed_count > 0) {
-			enqueue_error_on_main(@"One or more selected photos could not be prepared for import.");
+			enqueue_error_on_main(
+				@"One or more selected photos could not be prepared for import.",
+				@"photos_prepare_failed"
+			);
 		}
 		enqueue_picker_finished_on_main(@"photos");
 		return;
@@ -1024,7 +1033,10 @@ static bool reveal_in_files_on_main(NSURL *p_file_url) {
 				options:@{}
 				completionHandler:^(BOOL success) {
 					if (!success && !present_share_file_on_main(p_file_url, p_file_url.lastPathComponent)) {
-						enqueue_error_on_main(@"Files could not reveal the requested project.");
+						enqueue_error_on_main(
+							@"Files could not reveal the requested project.",
+							@"reveal_in_files_failed"
+						);
 					}
 				}];
 			return true;
@@ -1046,7 +1058,10 @@ static bool reveal_in_files(NSString *p_path) {
 	}
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (!reveal_in_files_on_main(file_url)) {
-			enqueue_error_on_main(@"Files could not reveal the requested project.");
+			enqueue_error_on_main(
+				@"Files could not reveal the requested project.",
+				@"reveal_in_files_failed"
+			);
 		}
 	});
 	return true;
@@ -1145,10 +1160,13 @@ void PhospriteNativeDocuments::enqueue_paths(const PackedStringArray &p_paths, c
 	pending_events.push_back(event);
 }
 
-void PhospriteNativeDocuments::enqueue_error(const String &p_message) {
+void PhospriteNativeDocuments::enqueue_error(const String &p_message, const String &p_code) {
 	Dictionary event;
 	event["type"] = "error";
 	event["message"] = p_message;
+	if (!p_code.is_empty()) {
+		event["code"] = p_code;
+	}
 	pending_events.push_back(event);
 }
 

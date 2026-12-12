@@ -241,7 +241,10 @@ func _configure_compact_layer_toolbar() -> void:
 	extra_layer_types.clear()
 	extra_layer_types.add_item(tr("Add 3D Layer"), Global.LayerTypes.THREE_D)
 	extra_layer_types.add_item(tr("Add Tilemap Layer"), Global.LayerTypes.TILEMAP)
-	extra_layer_types.add_item(tr("Add Audio Layer"), Global.LayerTypes.AUDIO)
+	extra_layer_types.add_item(tr("Add Audio Layer (Desktop only)"), Global.LayerTypes.AUDIO)
+	var audio_item_index := extra_layer_types.get_item_index(Global.LayerTypes.AUDIO)
+	if audio_item_index >= 0:
+		extra_layer_types.set_item_disabled(audio_item_index, true)
 	var dropdown_icon := _layer_type_menu.get_node_or_null("TextureRect") as Control
 	if is_instance_valid(dropdown_icon):
 		dropdown_icon.set_anchors_preset(Control.PRESET_CENTER)
