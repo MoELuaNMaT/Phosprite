@@ -96,6 +96,42 @@ func test_tap_is_immediate_and_long_press_is_exclusive() -> void:
 	resolver.pointer_cancel(path_b)
 	check_eq(resolver.poll(7000).size(), 0, "pointer_cancel must clear pending state")
 
+	# 4. 可选长按：默认关闭（保护单帧图层复用）；开启后按满 480ms 触发 LONG_PRESS 且抬手不再补发点击。
+	resolver.reset()
+	check_true(not resolver.long_press_enabled, "long_press_enabled defaults to false")
+	resolver.pointer_down(path, Vector2(10, 10), 8000, true)
+	check_eq(
+		resolver.poll(8600).size(),
+		0,
+		"disabled long press must not fire LONG_PRESS while held",
+	)
+	resolver.pointer_cancel(path)
+
+	resolver.reset()
+	resolver.long_press_enabled = true
+	resolver.pointer_down(path, Vector2(10, 10), 9000, true)
+	check_eq(
+		resolver.poll(9000 + Resolver.LONG_PRESS_MSEC - 1).size(),
+		0,
+		"long press must not fire before 480ms threshold",
+	)
+	var lp := resolver.poll(9000 + Resolver.LONG_PRESS_MSEC)
+	check_eq(lp.size(), 1, "holding for 480ms must fire LONG_PRESS")
+	if lp.size() == 1:
+		check_eq(lp[0]["kind"], Resolver.ActionKind.LONG_PRESS, "action must be LONG_PRESS")
+	check_eq(
+		resolver.pointer_up(path, Vector2(10, 10), 9600).size(),
+		0,
+		"releasing after LONG_PRESS must not emit a duplicate tap",
+	)
+	resolver.pointer_down(path, Vector2(10, 10), 10000, true)
+	resolver.pointer_cancel(path)
+	check_eq(
+		resolver.poll(10600).size(),
+		0,
+		"canceled hold before 480ms must not emit LONG_PRESS",
+	)
+
 
 func test_gallery_card_suppresses_synthetic_mouse_after_touch() -> void:
 	check_true(
@@ -226,6 +262,29 @@ func test_p3_h_gallery_source_uses_explicit_multiselect_and_long_press_menus() -
 		gallery_src,
 		"func _on_resolved_double_tap(path: String, position: Vector2) -> void:",
 		"double tap must own the context-menu gesture",
+	)
+	check_has(
+		gallery_src,
+		"_gesture_resolver.long_press_enabled = true",
+		"Gallery must enable long press for entering multiselect mode",
+	)
+	check_has(
+		gallery_src,
+		"GestureResolverScript.ActionKind.LONG_PRESS",
+		"Gallery must handle resolved LONG_PRESS actions",
+	)
+	check_has(
+		gallery_src,
+		"func _on_resolved_long_press(",
+		"Gallery must implement _on_resolved_long_press to enter multiselect and select card",
+	)
+	check_true(
+		not card_src.contains("CardMenuButton"),
+		"ProjectGalleryCard must not render the redundant top-right ⋯ menu button",
+	)
+	check_true(
+		not gallery_src.contains("_on_card_menu_requested"),
+		"ProjectGallery must no longer wire card menu_requested signal",
 	)
 	check_has(
 		gallery_src,

@@ -4,7 +4,6 @@ extends PanelContainer
 signal pointer_down(path: String, position: Vector2, timestamp_msec: int)
 signal pointer_up(path: String, position: Vector2, timestamp_msec: int)
 signal pointer_cancel(path: String)
-signal menu_requested(path: String, global_position: Vector2)
 
 const Entry := preload("res://src/ProjectLibrary/ProjectLibraryEntry.gd")
 const Tokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
@@ -23,7 +22,6 @@ var thumbnail_signature := ""
 var selected := false
 var multiselect_active := false
 var interaction_enabled := true
-var menu_button: Button
 var recovery_badge: PanelContainer
 var recovery_badge_label: Label
 var _pointer_active := false
@@ -261,37 +259,6 @@ func _sync_stage2_selection() -> void:
 func _ensure_card_overlays() -> void:
 	if not is_instance_valid(badge_layer):
 		return
-	if not is_instance_valid(menu_button):
-		menu_button = Button.new()
-		menu_button.name = &"CardMenuButton"
-		menu_button.text = "⋯"
-		menu_button.tooltip_text = tr("More actions")
-		menu_button.focus_mode = Control.FOCUS_NONE
-		menu_button.mouse_filter = Control.MOUSE_FILTER_STOP
-		menu_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		menu_button.custom_minimum_size = Vector2(36.0, 36.0)
-		menu_button.anchor_left = 1.0
-		menu_button.anchor_right = 1.0
-		menu_button.offset_left = -40.0
-		menu_button.offset_top = 4.0
-		menu_button.offset_right = -4.0
-		menu_button.offset_bottom = 40.0
-		menu_button.add_theme_font_size_override(&"font_size", 16)
-		menu_button.add_theme_color_override(&"font_color", Color(0.95, 0.96, 0.98, 1.0))
-		var normal_style := StyleBoxFlat.new()
-		normal_style.bg_color = Color(0.08, 0.09, 0.12, 0.82)
-		normal_style.border_color = Color(1.0, 1.0, 1.0, 0.22)
-		normal_style.set_border_width_all(1)
-		normal_style.set_corner_radius_all(8)
-		var hover_style := normal_style.duplicate() as StyleBoxFlat
-		hover_style.bg_color = Color(0.16, 0.18, 0.24, 0.92)
-		var pressed_style := normal_style.duplicate() as StyleBoxFlat
-		pressed_style.bg_color = Color(0.22, 0.26, 0.34, 0.96)
-		menu_button.add_theme_stylebox_override(&"normal", normal_style)
-		menu_button.add_theme_stylebox_override(&"hover", hover_style)
-		menu_button.add_theme_stylebox_override(&"pressed", pressed_style)
-		menu_button.pressed.connect(_on_menu_button_pressed)
-		badge_layer.add_child(menu_button)
 	if not is_instance_valid(recovery_badge):
 		recovery_badge = PanelContainer.new()
 		recovery_badge.name = &"RecoveryBadge"
@@ -321,13 +288,6 @@ func _ensure_card_overlays() -> void:
 
 
 func _sync_card_overlays() -> void:
-	if is_instance_valid(menu_button):
-		menu_button.visible = entry != null and not multiselect_active and not selected
-		menu_button.disabled = not interaction_enabled
-		menu_button.tooltip_text = tr("More actions")
-		menu_button.add_theme_font_size_override(
-			&"font_size", Tokens.scaled_font_size(16, Global.font_size)
-		)
 	if is_instance_valid(recovery_badge):
 		recovery_badge.visible = (
 			entry != null and (entry.has_pending_recovery or entry.has_previous_recovery)
@@ -337,14 +297,6 @@ func _sync_card_overlays() -> void:
 		recovery_badge_label.add_theme_font_size_override(
 			&"font_size", Tokens.scaled_font_size(11, Global.font_size)
 		)
-
-
-func _on_menu_button_pressed() -> void:
-	if not interaction_enabled or entry == null or multiselect_active:
-		return
-	clear_transient_press_state()
-	var center := menu_button.get_global_rect().get_center()
-	menu_requested.emit(entry.path, center)
 
 
 func _notification(what: int) -> void:
@@ -620,12 +572,6 @@ func _remember_touch(local_position: Vector2) -> void:
 
 
 func _begin_pointer(local_position: Vector2) -> void:
-	if (
-		is_instance_valid(menu_button)
-		and menu_button.visible
-		and menu_button.get_global_rect().has_point(_to_global_position(local_position))
-	):
-		return
 	_pointer_active = true
 	_pointer_origin = local_position
 	pointer_down.emit(entry.path, _to_global_position(local_position), Time.get_ticks_msec())

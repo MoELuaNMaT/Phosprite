@@ -123,6 +123,7 @@ func _notification(what: int) -> void:
 func _ready() -> void:
 	_capture_stage2_legacy()
 	_gesture_resolver.flush_pending_on_other_target = false
+	_gesture_resolver.long_press_enabled = true
 	_ensure_trash_controls()
 	_ensure_undo_toast()
 	_ensure_batch_progress_overlay()
@@ -868,7 +869,6 @@ func _rebuild_cards() -> void:
 			card.pointer_down.connect(_on_card_pointer_down)
 			card.pointer_up.connect(_on_card_pointer_up)
 			card.pointer_cancel.connect(_on_card_pointer_cancel)
-			card.menu_requested.connect(_on_card_menu_requested)
 		if cached_card_width > 0.0:
 			card.set_card_width(cached_card_width)
 		if needs_warm_thumb and is_instance_valid(OpenSave):
@@ -990,6 +990,8 @@ func _consume_gesture_actions(actions: Array[Dictionary]) -> void:
 				_on_resolved_single_tap(path)
 			GestureResolverScript.ActionKind.DOUBLE_TAP:
 				_on_resolved_double_tap(path, position)
+			GestureResolverScript.ActionKind.LONG_PRESS:
+				_on_resolved_long_press(path, position)
 
 
 func _on_resolved_single_tap(path: String) -> void:
@@ -1017,11 +1019,15 @@ func _on_resolved_double_tap(path: String, position: Vector2) -> void:
 	call_deferred("_show_project_action_menu", path, position)
 
 
-func _on_card_menu_requested(path: String, global_pos: Vector2) -> void:
-	if multiselect_mode or not _interaction_locks.is_empty():
+func _on_resolved_long_press(path: String, _position: Vector2) -> void:
+	if not _interaction_locks.is_empty():
 		return
-	_gesture_resolver.pointer_cancel(path)
-	call_deferred("_show_project_action_menu", path, global_pos)
+	if not multiselect_mode:
+		set_multiselect_mode(true)
+	_set_path_selected(path, true)
+	var card := _find_card(path)
+	if card != null:
+		card.clear_transient_press_state()
 
 
 func _show_project_action_menu(path: String, position: Vector2) -> void:

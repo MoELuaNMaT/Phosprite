@@ -206,26 +206,14 @@ func test_gallery_card_explicit_menu_and_recovery_badge() -> void:
 	card.bind(entry)
 	card.set_multiselect_mode(false)
 
-	check_true(is_instance_valid(card.menu_button), "卡片必须包含显式 ⋯ 操作按钮")
-	check_true(card.menu_button.visible, "非多选模式下显式 ⋯ 按钮应可见")
 	check_true(
-		(
-			card.menu_button.custom_minimum_size.x >= 36.0
-			and card.menu_button.custom_minimum_size.y >= 36.0
-		),
-		"卡片 ⋯ 按钮热区不应小于 36×36",
+		card.find_child("CardMenuButton", true, false) == null,
+		"项目卡片不再在右上角生成冗余 ⋯ 菜单按钮（改由双击打开菜单）",
 	)
+	check_true(not card.has_signal(&"menu_requested"), "卡片不再暴露 menu_requested 信号")
 	check_true(
 		is_instance_valid(card.recovery_badge) and card.recovery_badge.visible, "待恢复卡片应显示可恢复角标"
 	)
-
-	var emitted: Array[String] = []
-	card.menu_requested.connect(func(path: String, _pos: Vector2) -> void: emitted.append(path))
-	card.menu_button.pressed.emit()
-	check_eq(emitted, ["user://fake/Demo.pxo"], "点击 ⋯ 按钮应发射 menu_requested")
-
-	card.set_multiselect_mode(true)
-	check_true(not card.menu_button.visible, "多选模式下 ⋯ 按钮应自动隐藏让位给勾选框")
 
 	card.queue_free()
 
