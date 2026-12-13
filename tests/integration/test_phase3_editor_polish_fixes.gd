@@ -187,6 +187,67 @@ func test_p2_09_gallery_empty_trash_reflects_actual_remaining_items_on_failure()
 		gallery._trash_dialog.hide()
 
 
+func test_p2_rapid_tool_switch_and_single_tool_toggle_lifecycle_safe() -> void:
+	_create_active_project("P2RapidTools")
+	await tree.process_frame
+	var saved_single := Global.single_tool_mode
+	var left_slot: Tools.Slot = Tools.get_tool(MOUSE_BUTTON_LEFT)
+	var saved_tool_name: String = (
+		left_slot.tool_node.name
+		if left_slot != null and is_instance_valid(left_slot.tool_node)
+		else "Pencil"
+	)
+
+	# 连续不等待帧切换工具与 single_tool_mode，验证异步 set_tool + attempt_config_share 不会操作已释放节点
+	Global.single_tool_mode = true
+	for name: String in ["Pencil", "RectangleTool", "CurveTool", "LineTool", "EllipseTool"]:
+		Tools.assign_tool(name, MOUSE_BUTTON_LEFT, true)
+	Global.single_tool_mode = false
+	Tools.assign_tool("CurveTool", MOUSE_BUTTON_LEFT, true)
+	Global.single_tool_mode = true
+	Tools.assign_tool("Pencil", MOUSE_BUTTON_LEFT, true)
+
+	# 显式模拟已释放的 right slot tool_node 后触发 attempt_config_share，确保 is_instance_valid 拦截成功
+	var right_slot: Tools.Slot = Tools.get_tool(MOUSE_BUTTON_RIGHT)
+	if right_slot != null and is_instance_valid(right_slot.tool_node):
+		var old_right: Node = right_slot.tool_node
+		if old_right.get_parent() != null:
+			old_right.get_parent().remove_child(old_right)
+		old_right.free()
+		Tools.attempt_config_share(MOUSE_BUTTON_LEFT)
+
+	await tree.process_frame
+	await tree.process_frame
+	Tools.assign_tool(saved_tool_name, MOUSE_BUTTON_LEFT, true)
+	Global.single_tool_mode = saved_single
+	await tree.process_frame
+	check_true(
+		is_instance_valid(Tools.get_tool(MOUSE_BUTTON_LEFT).tool_node),
+		"rapid tool switches and single_tool_mode toggles leave valid active left tool node",
+	)
+
+
+func test_p2_new_project_failure_then_reopen_has_no_exclusive_conflict() -> void:
+	var main := tree.current_scene
+	check_true(main != null and is_instance_valid(main.new_project_dialog), "NewProjectDialog present")
+	if main == null or not is_instance_valid(main.new_project_dialog):
+		return
+	var dialog := main.new_project_dialog as NewProjectDialog
+	Global.popup_error(tr("Simulated creation failure"))
+	await tree.process_frame
+	check_true(Global.error_dialog.visible, "error dialog opens after simulated failure")
+
+	dialog.popup_for_new_project()
+	await tree.process_frame
+	check_true(dialog.visible, "NewProjectDialog reopens cleanly after failure")
+	check_true(
+		not Global.error_dialog.visible,
+		"reopening NewProjectDialog closes stale Global.error_dialog to avoid exclusive conflict",
+	)
+	dialog.hide()
+	Global.dialog_open(false)
+
+
 func _remove_tree(path: String) -> void:
 	if not DirAccess.dir_exists_absolute(path):
 		return

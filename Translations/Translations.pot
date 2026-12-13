@@ -5314,13 +5314,13 @@ msgstr ""
 
 msgid ""
 "Draws bezier curves\n"
-"Tap to add points, drag to adjust curvature, double-tap to finish"
+"Tap to add points, drag to adjust curvature, then tap Finish"
 msgstr ""
 
-msgid "Drag to draw a rectangle; use tool options for 1:1 or drawing from center"
+msgid "Drag to draw a rectangle; hold still for 1 second to lock 1:1. Enable Draw from center in tool options."
 msgstr ""
 
-msgid "Drag to draw an ellipse; use tool options for 1:1 or drawing from center"
+msgid "Drag to draw an ellipse; hold still for 1 second to lock 1:1. Enable Draw from center in tool options."
 msgstr ""
 
 msgid ""

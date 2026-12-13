@@ -130,11 +130,16 @@ func test_p2_03_single_tool_mode_omits_left_right_mouse_tooltips() -> void:
 				)
 
 	Global.set_locale("zh_CN", false)
-	check_has(
-		Tools.tools["CurveTool"].generate_hint_tooltip(),
-		"轻点添加控制点",
-		"zh_CN CurveTool uses dedicated touch instructions",
-	)
+	var cn_curve: String = Tools.tools["CurveTool"].generate_hint_tooltip()
+	check_has(cn_curve, "轻点添加控制点", "zh_CN CurveTool uses dedicated touch instructions")
+	check_has(cn_curve, "点击“完成”", "zh_CN CurveTool prioritizes Finish button")
+	check_true(not cn_curve.contains("双击完成"), "zh_CN CurveTool does not require double-tap")
+	var cn_rect: String = Tools.tools["RectangleTool"].generate_hint_tooltip()
+	check_has(cn_rect, "停留 1 秒锁定 1:1 比例", "zh_CN RectangleTool describes 1s hold 1:1 lock")
+	check_has(cn_rect, "从中心绘制", "zh_CN RectangleTool mentions Draw from center option")
+	var cn_ellipse: String = Tools.tools["EllipseTool"].generate_hint_tooltip()
+	check_has(cn_ellipse, "停留 1 秒锁定 1:1 比例", "zh_CN EllipseTool describes 1s hold 1:1 lock")
+	check_has(cn_ellipse, "从中心绘制", "zh_CN EllipseTool mentions Draw from center option")
 	check_has(
 		Tools.tools["LineTool"].generate_hint_tooltip(),
 		"拖动绘制直线",
@@ -146,11 +151,12 @@ func test_p2_03_single_tool_mode_omits_left_right_mouse_tooltips() -> void:
 		"zh_CN Pencil uses dedicated touch instructions",
 	)
 	Global.set_locale("zh_TW", false)
-	check_has(
-		Tools.tools["CurveTool"].generate_hint_tooltip(),
-		"輕點新增控制點",
-		"zh_TW CurveTool uses dedicated touch instructions",
-	)
+	var tw_curve: String = Tools.tools["CurveTool"].generate_hint_tooltip()
+	check_has(tw_curve, "輕點新增控制點", "zh_TW CurveTool uses dedicated touch instructions")
+	check_has(tw_curve, "點擊「完成」", "zh_TW CurveTool prioritizes Finish button")
+	check_true(not tw_curve.contains("雙擊完成"), "zh_TW CurveTool does not require double-tap")
+	var tw_rect: String = Tools.tools["RectangleTool"].generate_hint_tooltip()
+	check_has(tw_rect, "停留 1 秒鎖定 1:1 比例", "zh_TW RectangleTool describes 1s hold 1:1 lock")
 	check_has(
 		Tools.tools["IsometricBoxTool"].generate_hint_tooltip(),
 		"輕點放置基準點",

@@ -242,7 +242,7 @@ Double-click to finish drawing the curve
 Press and drag to control the curvature
 Press %s to remove the last added point""",
 			["activate_left_tool", "activate_right_tool", "change_tool_mode"],
-			"Draws bezier curves\nTap to add points, drag to adjust curvature, double-tap to finish"
+			"Draws bezier curves\nTap to add points, drag to adjust curvature, then tap Finish"
 		)
 	),
 	"RectangleTool":
@@ -258,7 +258,7 @@ Press %s to remove the last added point""",
 Hold %s to center the shape on the click origin
 Hold %s to displace the shape's origin""",
 			["shape_perfect", "shape_center", "shape_displace"],
-			"Drag to draw a rectangle; use tool options for 1:1 or drawing from center"
+			"Drag to draw a rectangle; hold still for 1 second to lock 1:1. Enable Draw from center in tool options."
 		)
 	),
 	"EllipseTool":
@@ -274,7 +274,7 @@ Hold %s to displace the shape's origin""",
 Hold %s to center the shape on the click origin
 Hold %s to displace the shape's origin""",
 			["shape_perfect", "shape_center", "shape_displace"],
-			"Drag to draw an ellipse; use tool options for 1:1 or drawing from center"
+			"Drag to draw an ellipse; hold still for 1 second to lock 1:1. Enable Draw from center in tool options."
 		)
 	),
 	"IsometricBoxTool":
@@ -567,16 +567,15 @@ func attempt_config_share(from_idx: int, config: Dictionary = {}) -> void:
 		return
 	if _slots.is_empty():
 		return
-	if config.is_empty() and _slots[from_idx]:
-		var from_slot: Slot = _slots.get(from_idx, null)
-		if from_slot:
-			var from_tool = from_slot.tool_node
-			if from_tool.has_method("get_config"):
-				config = from_tool.get_config()
+	var from_slot: Slot = _slots.get(from_idx, null)
+	if config.is_empty() and from_slot != null:
+		var from_tool: Node = from_slot.tool_node
+		if is_instance_valid(from_tool) and from_tool.has_method("get_config"):
+			config = from_tool.get_config()
 	var target_slot: Slot = _slots.get(MOUSE_BUTTON_LEFT, null)
 	if from_idx == MOUSE_BUTTON_LEFT:
 		target_slot = _slots.get(MOUSE_BUTTON_RIGHT, null)
-	if is_instance_valid(target_slot):
+	if target_slot != null and is_instance_valid(target_slot.tool_node):
 		if (
 			target_slot.tool_node.has_method("set_config")
 			and target_slot.tool_node.has_method("update_config")
@@ -589,8 +588,12 @@ func attempt_config_share(from_idx: int, config: Dictionary = {}) -> void:
 
 func reset_options() -> void:
 	default_color()
-	assign_tool(get_tool(MOUSE_BUTTON_LEFT).tool_node.name, MOUSE_BUTTON_LEFT, true)
-	assign_tool(get_tool(MOUSE_BUTTON_RIGHT).tool_node.name, MOUSE_BUTTON_RIGHT, true)
+	var left_slot := get_tool(MOUSE_BUTTON_LEFT)
+	if left_slot != null and is_instance_valid(left_slot.tool_node):
+		assign_tool(left_slot.tool_node.name, MOUSE_BUTTON_LEFT, true)
+	var right_slot := get_tool(MOUSE_BUTTON_RIGHT)
+	if right_slot != null and is_instance_valid(right_slot.tool_node):
+		assign_tool(right_slot.tool_node.name, MOUSE_BUTTON_RIGHT, true)
 
 
 func add_tool_button(t: Tool, insert_pos := -1) -> void:
@@ -647,9 +650,16 @@ func set_tool(tool_name: String, button: int) -> void:
 		_right_tools_per_layer_type[_curr_layer_type] = tool_name
 
 	# Wait for config to get loaded, then re-connect and sync
-	await get_tree().process_frame
+	var tree := get_tree()
+	if tree == null:
+		return
+	await tree.process_frame
+	if not is_inside_tree():
+		return
 	if not config_changed.is_connected(attempt_config_share):
 		config_changed.connect(attempt_config_share)
+	if not is_instance_valid(node) or _slots.get(button, null) != slot or slot.tool_node != node:
+		return
 	attempt_config_share(config_slot)  # Sync it with the other tool
 	tool_changed.emit(tool_name, button)
 
@@ -1005,6 +1015,8 @@ func tool_allows_outside_document(button: int) -> bool:
 
 
 func can_start_tool_at(position: Vector2i, button: int) -> bool:
+	if not _slots.has(button) or not is_instance_valid(_slots[button].tool_node):
+		return false
 	return is_position_inside_document(position) or tool_allows_outside_document(button)
 
 

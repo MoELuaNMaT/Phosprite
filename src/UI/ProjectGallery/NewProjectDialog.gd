@@ -129,6 +129,8 @@ func popup_with_size(initial_size: Vector2i) -> void:
 	)
 	if vp_size.x > 0 and vp_size.y > 0:
 		apply_viewport_layout(vp_size)
+	if is_instance_valid(Global.error_dialog) and Global.error_dialog.visible:
+		Global.error_dialog.hide()
 	popup_centered_clamped(size)
 	if vp_size.x > 0 and vp_size.y > 0:
 		_adjust_for_virtual_keyboard(vp_size)

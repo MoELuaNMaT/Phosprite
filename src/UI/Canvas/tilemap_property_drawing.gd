@@ -61,8 +61,12 @@ func _draw() -> void:
 
 func _has_tile_property_painter_tool() -> bool:
 	for button in Tools._slots:
-		var slot := Tools._slots[button]
-		if slot.tool_node.kname == "tilespropertypainter":
+		var slot: Tools.Slot = Tools._slots[button]
+		if (
+			slot != null
+			and is_instance_valid(slot.tool_node)
+			and slot.tool_node.kname == "tilespropertypainter"
+		):
 			return true
 	return false
 

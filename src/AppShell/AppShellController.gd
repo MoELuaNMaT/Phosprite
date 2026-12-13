@@ -733,6 +733,8 @@ func _on_image_layer_requested() -> void:
 	# the decoded source exactly so a 64×64 sprite opens as a 64×64 project with
 	# no preset expansion or resampling. The user may still choose another size.
 	var source_size := pending_import_image.get_size()
+	if is_instance_valid(image_import_mode_dialog) and image_import_mode_dialog.visible:
+		image_import_mode_dialog.hide()
 	new_project_dialog.popup_with_size(source_size)
 
 
@@ -774,6 +776,8 @@ func _on_image_mode_dismissed() -> void:
 
 func _on_new_project_create_requested(canvas_size: Vector2i) -> void:
 	_ensure_editor_ready()
+	if is_instance_valid(new_project_dialog) and new_project_dialog.visible:
+		new_project_dialog.hide()
 	Global.dialog_open(false)
 	if pending_new_project_purpose == NewProjectPurpose.IMPORT_LAYER:
 		var source_path := pending_import_path

@@ -5418,16 +5418,16 @@ msgstr "拖动绘制直线；可在工具选项中开启角度吸附或从中心
 
 msgid ""
 "Draws bezier curves\n"
-"Tap to add points, drag to adjust curvature, double-tap to finish"
+"Tap to add points, drag to adjust curvature, then tap Finish"
 msgstr ""
 "绘制贝塞尔曲线\n"
-"轻点添加控制点，拖动调整曲率，双击完成"
+"轻点添加控制点，拖动调整曲率，然后点击“完成”"
 
-msgid "Drag to draw a rectangle; use tool options for 1:1 or drawing from center"
-msgstr "拖动绘制矩形；可在工具选项中开启 1:1 或从中心绘制"
+msgid "Drag to draw a rectangle; hold still for 1 second to lock 1:1. Enable Draw from center in tool options."
+msgstr "拖动绘制矩形，停留 1 秒锁定 1:1 比例。可在工具选项中开启从中心绘制。"
 
-msgid "Drag to draw an ellipse; use tool options for 1:1 or drawing from center"
-msgstr "拖动绘制椭圆；可在工具选项中开启 1:1 或从中心绘制"
+msgid "Drag to draw an ellipse; hold still for 1 second to lock 1:1. Enable Draw from center in tool options."
+msgstr "拖动绘制椭圆，停留 1 秒锁定 1:1 比例。可在工具选项中开启从中心绘制。"
 
 msgid ""
 "Draws an isometric box\n"
