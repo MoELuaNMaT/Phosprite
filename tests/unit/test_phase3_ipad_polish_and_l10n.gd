@@ -26,7 +26,7 @@ var _saved_current_project: Project = null
 func teardown() -> void:
 	Global.single_tool_mode = _saved_single_tool_mode
 	Global.current_project = _saved_current_project
-	TranslationServer.set_locale(_saved_locale)
+	Global.set_locale(_saved_locale, false)
 	if _workspace_harness != null and not _workspace_fixture.is_empty():
 		_workspace_harness._free_fixture(_workspace_fixture)
 	_workspace_fixture.clear()
@@ -93,7 +93,7 @@ func test_p2_02_neutral_layout_names_without_competitor_brands() -> void:
 func test_p2_03_single_tool_mode_omits_left_right_mouse_tooltips() -> void:
 	_saved_single_tool_mode = Global.single_tool_mode
 	_saved_locale = TranslationServer.get_locale()
-	TranslationServer.set_locale("en")
+	Global.set_locale("en", false)
 
 	Global.single_tool_mode = false
 	var desktop_pencil: String = Tools.tools["Pencil"].generate_hint_tooltip()
@@ -101,26 +101,101 @@ func test_p2_03_single_tool_mode_omits_left_right_mouse_tooltips() -> void:
 	check_has(desktop_pencil, "right mouse button", "desktop Pencil keeps right button hint")
 
 	Global.single_tool_mode = true
-	var single_pencil: String = Tools.tools["Pencil"].generate_hint_tooltip()
-	check_true(
-		not single_pencil.contains("left mouse button")
-		and not single_pencil.contains("right mouse button"),
-		"single_tool_mode Pencil hint omits left/right mouse button labels",
+	var forbidden_pc := [
+		"left mouse button",
+		"right mouse button",
+		"Left Mouse Button",
+		"Right Mouse Button",
+		"Double-click",
+		"Hold Shift",
+		"Hold Ctrl",
+		"Hold Alt",
+		"Press Ctrl",
+		"鼠标左键",
+		"鼠标右键",
+		"滑鼠左鍵",
+		"滑鼠右鍵",
+		"按住 Shift",
+		"按住 Ctrl",
+		"按住 Alt",
+	]
+	for locale in ["en", "zh_CN", "zh_TW"]:
+		Global.set_locale(locale, false)
+		for tool_name: String in Tools.tools.keys():
+			var tip: String = Tools.tools[tool_name].generate_hint_tooltip()
+			for bad: String in forbidden_pc:
+				check_true(
+					not tip.contains(bad),
+					"%s (%s) single_tool_mode omits PC phrase '%s'" % [tool_name, locale, bad],
+				)
+
+	Global.set_locale("zh_CN", false)
+	check_has(
+		Tools.tools["CurveTool"].generate_hint_tooltip(),
+		"轻点添加控制点",
+		"zh_CN CurveTool uses dedicated touch instructions",
 	)
-	var single_curve: String = Tools.tools["CurveTool"].generate_hint_tooltip()
-	check_true(
-		not single_curve.contains("left mouse button")
-		and not single_curve.contains("right mouse button")
-		and not single_curve.contains("Right Mouse Button"),
-		"single_tool_mode CurveTool hint omits right mouse button hints",
+	check_has(
+		Tools.tools["LineTool"].generate_hint_tooltip(),
+		"拖动绘制直线",
+		"zh_CN LineTool uses dedicated touch instructions",
+	)
+	check_has(
+		Tools.tools["Pencil"].generate_hint_tooltip(),
+		"拖动绘制像素",
+		"zh_CN Pencil uses dedicated touch instructions",
+	)
+	Global.set_locale("zh_TW", false)
+	check_has(
+		Tools.tools["CurveTool"].generate_hint_tooltip(),
+		"輕點新增控制點",
+		"zh_TW CurveTool uses dedicated touch instructions",
+	)
+	check_has(
+		Tools.tools["IsometricBoxTool"].generate_hint_tooltip(),
+		"輕點放置基準點",
+		"zh_TW IsometricBoxTool uses dedicated touch instructions",
 	)
 
-	TranslationServer.set_locale("zh_CN")
-	var single_pencil_zh: String = Tools.tools["Pencil"].generate_hint_tooltip()
-	check_true(
-		not single_pencil_zh.contains("鼠标左键") and not single_pencil_zh.contains("鼠标右键"),
-		"zh_CN single_tool_mode Pencil hint omits left/right mouse button text",
-	)
+
+func test_p2_phase2_controls_runtime_translations() -> void:
+	_saved_locale = TranslationServer.get_locale()
+	var phase2_keys := [
+		"Draw from center",
+		"Draw line symmetrically from the starting point",
+		"Draw shape symmetrically from the starting point",
+		"Swap",
+		"Insert",
+		"Copy",
+		"Swatch drag action (Swap, Insert, or Copy)",
+		"Multi",
+		"Multi-select tiles",
+		"Tile actions",
+		"Export canceled",
+		"Delete preset",
+		"Remove selected color stop",
+		"Could not delete gradient preset.",
+		"Could not save gradient preset.",
+	]
+	for locale in ["zh_CN", "zh_TW"]:
+		Global.set_locale(locale, false)
+		for key: String in phase2_keys:
+			var translated := TranslationServer.translate(key)
+			check_true(
+				not translated.is_empty() and translated != key,
+				"%s translates key '%s' (got '%s')" % [locale, key, translated],
+			)
+
+	Global.set_locale("zh_CN", false)
+	var tiles_scene := preload("res://src/UI/TilesPanel.tscn")
+	var tiles_panel := tiles_scene.instantiate() as Control
+	var multi_btn := tiles_panel.find_child("MultiSelectButton", true, false) as Button
+	var actions_btn := tiles_panel.find_child("TileActionsButton", true, false) as Button
+	check_true(multi_btn != null and actions_btn != null, "TilesPanel exposes touch action buttons")
+	if multi_btn != null and actions_btn != null:
+		check_eq(TranslationServer.translate(multi_btn.text), "多选", "TilesPanel Multi button translates in zh_CN")
+		check_eq(TranslationServer.translate(actions_btn.tooltip_text), "图块操作", "TilesPanel actions tooltip translates in zh_CN")
+	tiles_panel.free()
 
 
 func test_p2_04_audio_layer_creation_disabled_but_existing_pxo_preserved() -> void:
@@ -229,6 +304,47 @@ func test_p2_09_empty_trash_handles_file_and_index_failures_truthfully() -> void
 		"index write error preserved in result",
 	)
 	check_eq(store._read_index().size(), 1, "original index preserved when write fails")
+
+	# 过期自动清理失败回归（问题 04）：重新构造磁盘上存在且已过期的文件并锁定
+	store._write_index_override = Callable()
+	var third_path := proj_dir.path_join("C.pxo")
+	var f3 := FileAccess.open(third_path, FileAccess.WRITE)
+	f3.store_string("pxo")
+	f3.close()
+	var res_c := store.move_to_trash(third_path, "", Vector2i(4, 4), now_ts + 2)
+	check_true(bool(res_c.get("ok", false)), "C moved to trash for expiry test")
+	var locked_expired_path := str((res_c["item"] as Dictionary)["trash_path"])
+	store._remove_file_override = Callable()
+	# 先清理因先前模拟写索引失败而残留但实际已被删除的旧记录（A.pxo），只保留磁盘存在的 C.pxo
+	check_true(FileAccess.file_exists(locked_expired_path), "C trash file exists on disk")
+
+	var expired_now := now_ts + TrashStoreScript.RETENTION_SECONDS + 100
+	store._remove_file_override = func(path: String) -> Error:
+		if path == locked_expired_path:
+			return ERR_FILE_CANT_WRITE
+		return DirAccess.remove_absolute(path)
+	check_eq(
+		store.purge_expired(expired_now),
+		1,
+		"missing legacy A record cleans up while locked existing C record is retained",
+	)
+	check_eq(
+		store.purge_expired(expired_now),
+		0,
+		"failed expired file removal on locked C must report 0 purged",
+	)
+	check_true(
+		FileAccess.file_exists(locked_expired_path),
+		"failed expired item file remains on disk",
+	)
+	check_eq(
+		store.list_items(expired_now).size(),
+		1,
+		"failed expired item stays tracked in list_items index",
+	)
+	store._remove_file_override = Callable()
+	check_eq(store.purge_expired(expired_now), 1, "expired item purges cleanly once unlocked")
+	check_eq(store.list_items(expired_now).size(), 0, "index empties after successful expiry purge")
 
 
 func _remove_tree(path: String) -> void:

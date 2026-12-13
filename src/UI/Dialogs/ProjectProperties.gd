@@ -192,11 +192,12 @@ func _on_tilesets_list_item_activated() -> void:
 
 func _on_tilesets_list_item_edited() -> void:
 	var item := tilesets_list.get_edited()
+	if item == null:
+		item = tilesets_list.get_selected()
 	var tileset := _resolve_tileset_from_item(item)
 	if tileset == null:
 		return
 	var project: Project = Global.current_project
-	var tileset_index := project.tilesets.find(tileset)
 	var old_name := tileset.name
 	var new_name = item.get_text(0).strip_edges()
 	if new_name.is_empty():
@@ -210,17 +211,6 @@ func _on_tilesets_list_item_edited() -> void:
 	project.undo_redo.add_do_method(Global.undo_or_redo.bind(false))
 	project.undo_redo.add_undo_method(Global.undo_or_redo.bind(true))
 	project.undo_redo.commit_action()
-
-	# Update the entry in the list
-	var item_text := tileset.get_text_info(tileset_index)
-	var using_layers := tileset.find_using_layers(Global.current_project as Project)
-	for j in using_layers.size():
-		if j == 0:
-			item_text += "\n┖╴ Used by: "
-		item_text += using_layers[j].name
-		if j != using_layers.size() - 1:
-			item_text += ", "
-	item.set_text(0, item_text)
 
 
 func _on_name_line_edit_text_changed(new_text: String) -> void:

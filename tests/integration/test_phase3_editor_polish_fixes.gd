@@ -170,7 +170,20 @@ func test_p2_09_gallery_empty_trash_reflects_actual_remaining_items_on_failure()
 		"trash button updates to exact remaining count (1) after partial empty",
 	)
 	check_eq(lib.list_trashed_projects().size(), 1, "1 item actually remains in trash")
+	check_true(
+		is_instance_valid(gallery._trash_dialog)
+		and is_instance_valid(gallery._trash_dialog._error_dialog)
+		and gallery._trash_dialog._error_dialog.visible,
+		"trash failure error opens on ProjectTrashDialog child error dialog",
+	)
+	check_true(
+		not Global.error_dialog.visible,
+		"trash failure avoids exclusive conflict with Global.error_dialog",
+	)
 	if is_instance_valid(gallery._trash_dialog):
+		if is_instance_valid(gallery._trash_dialog._error_dialog):
+			gallery._trash_dialog._error_dialog.hide()
+		check_true(gallery._trash_dialog.visible, "trash dialog stays usable after error closes")
 		gallery._trash_dialog.hide()
 
 

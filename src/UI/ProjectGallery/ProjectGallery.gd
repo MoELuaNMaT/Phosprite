@@ -1472,10 +1472,21 @@ func _on_trash_button_pressed() -> void:
 	_trash_dialog.show_items(library.list_trashed_projects(), get_viewport_rect().size)
 
 
+func _show_trash_error(message: String) -> void:
+	if (
+		is_instance_valid(_trash_dialog)
+		and _trash_dialog.visible
+		and _trash_dialog.has_method("show_error")
+	):
+		_trash_dialog.show_error(message)
+		return
+	Global.popup_error(message)
+
+
 func _on_trash_restore_requested(trash_id: String) -> void:
 	var restored := restore_trashed_projects(PackedStringArray([trash_id]))
 	if restored.is_empty():
-		Global.popup_error(tr("Could not restore the selected project."))
+		_show_trash_error(tr("Could not restore the selected project."))
 	else:
 		show_feedback(tr("Project restored."))
 
@@ -1485,7 +1496,7 @@ func _on_trash_permanent_delete_requested(trash_id: String) -> void:
 		return
 	var err := library.permanently_delete_trashed(trash_id)
 	if err != OK:
-		Global.popup_error(tr("Could not permanently delete the selected project."))
+		_show_trash_error(tr("Could not permanently delete the selected project."))
 		return
 	_update_trash_button()
 	if is_instance_valid(_trash_dialog) and _trash_dialog.visible:
@@ -1504,9 +1515,11 @@ func _on_trash_empty_requested() -> void:
 	var failed := int(result.get("failed", 0))
 	var removed := int(result.get("removed", 0))
 	if index_err != OK:
-		Global.popup_error(tr("Could not empty Recently Deleted."))
+		_show_trash_error(tr("Could not empty Recently Deleted."))
 	elif failed > 0:
-		Global.popup_error(tr("Removed %d item(s); %d could not be deleted.") % [removed, failed])
+		_show_trash_error(
+			tr("Removed %d item(s); %d could not be deleted.") % [removed, failed]
+		)
 	else:
 		show_feedback(tr("Recently Deleted emptied."))
 

@@ -5251,3 +5251,79 @@ msgstr ""
 
 msgid "Redo: Move Cels"
 msgstr ""
+
+msgid "Could not delete gradient preset."
+msgstr ""
+
+msgid "Could not save gradient preset."
+msgstr ""
+
+msgid "Delete preset"
+msgstr ""
+
+msgid "Draw from center"
+msgstr ""
+
+msgid "Draw line symmetrically from the starting point"
+msgstr ""
+
+msgid "Draw shape symmetrically from the starting point"
+msgstr ""
+
+msgid "Export canceled"
+msgstr ""
+
+msgid "Failed to create recording folder. Error code %s (%s)"
+msgstr ""
+
+msgid "Failed to save recorded frame. Error code %s (%s)"
+msgstr ""
+
+msgid "Insert"
+msgstr ""
+
+msgid "Multi"
+msgstr ""
+
+msgid "Multi-select tiles"
+msgstr ""
+
+msgid "Remove selected color stop"
+msgstr ""
+
+msgid "Swap"
+msgstr ""
+
+msgid "Swatch drag action (Swap, Insert, or Copy)"
+msgstr ""
+
+msgid "Tile actions"
+msgstr ""
+
+msgid "Tap to add vertices; double-tap to close the selection"
+msgstr ""
+
+msgid "Drag to draw pixels"
+msgstr ""
+
+msgid "Drag to erase pixels"
+msgstr ""
+
+msgid "Drag to draw a line; use tool options for angle snap or drawing from center"
+msgstr ""
+
+msgid ""
+"Draws bezier curves\n"
+"Tap to add points, drag to adjust curvature, double-tap to finish"
+msgstr ""
+
+msgid "Drag to draw a rectangle; use tool options for 1:1 or drawing from center"
+msgstr ""
+
+msgid "Drag to draw an ellipse; use tool options for 1:1 or drawing from center"
+msgstr ""
+
+msgid ""
+"Draws an isometric box\n"
+"Tap to place basis points and drag to shape the box"
+msgstr ""

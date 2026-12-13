@@ -486,24 +486,43 @@ func sort_colors(id: SortOptions, palette := current_palette) -> void:
 	save_palette()
 
 
+func palette_swap_colors(palette: Palette, source_index: int, target_index: int) -> void:
+	if not is_instance_valid(palette):
+		return
+	palette.swap_colors(source_index, target_index)
+	if palette == current_palette:
+		_select_color(MOUSE_BUTTON_LEFT, target_index)
+	save_palette(palette)
+
+
+func palette_copy_colors(palette: Palette, from: int, to: int) -> void:
+	if not is_instance_valid(palette):
+		return
+	palette.copy_colors(from, to)
+	save_palette(palette)
+
+
+func palette_insert_color(palette: Palette, from: int, to: int) -> void:
+	if not is_instance_valid(palette):
+		return
+	var from_color: Palette.PaletteColor = palette.colors.get(from)
+	if from_color == null:
+		return
+	palette.remove_color(from)
+	palette.insert_color(to, from_color.color)
+	save_palette(palette)
+
+
 func current_palette_swap_colors(source_index: int, target_index: int) -> void:
-	current_palette.swap_colors(source_index, target_index)
-	_select_color(MOUSE_BUTTON_LEFT, target_index)
-	save_palette()
+	palette_swap_colors(current_palette, source_index, target_index)
 
 
 func current_palette_copy_colors(from: int, to: int) -> void:
-	current_palette.copy_colors(from, to)
-	save_palette()
+	palette_copy_colors(current_palette, from, to)
 
 
 func current_palette_insert_color(from: int, to: int) -> void:
-	var from_color: Palette.PaletteColor = current_palette.colors.get(from)
-	if from_color == null:
-		return
-	current_palette.remove_color(from)
-	current_palette.insert_color(to, from_color.color)
-	save_palette()
+	palette_insert_color(current_palette, from, to)
 
 
 func current_palette_get_selected_color_index(mouse_button: int) -> int:

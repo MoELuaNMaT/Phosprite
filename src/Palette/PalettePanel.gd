@@ -453,14 +453,14 @@ func apply_swatch_drop(
 	if mode == SwatchDropMode.INSERT:
 		var old_colors := palette_in_focus.get_color_data()
 		var old_width := palette_in_focus.width
-		undo_redo.add_do_method(Palettes.current_palette_insert_color.bind(s_index, t_index))
+		undo_redo.add_do_method(Palettes.palette_insert_color.bind(palette_in_focus, s_index, t_index))
 		undo_redo.add_undo_method(palette_in_focus.set_color_data.bind(old_colors))
 		undo_redo.add_undo_property(palette_in_focus, "width", old_width)
 		undo_redo.add_undo_property(palette_in_focus, "height", old_h)
 		undo_redo.add_undo_property(palette_in_focus, "colors_max", old_max)
 	elif mode == SwatchDropMode.COPY:
 		var old_color: Variant = palette_in_focus.get_color(t_index)
-		undo_redo.add_do_method(Palettes.current_palette_copy_colors.bind(s_index, t_index))
+		undo_redo.add_do_method(Palettes.palette_copy_colors.bind(palette_in_focus, s_index, t_index))
 		if old_color == null:
 			undo_redo.add_undo_method(palette_in_focus.remove_color.bind(t_index))
 			if t_index >= old_max:
@@ -469,8 +469,8 @@ func apply_swatch_drop(
 		else:
 			undo_redo.add_undo_method(palette_in_focus.set_color.bind(t_index, old_color))
 	else:
-		undo_redo.add_do_method(Palettes.current_palette_swap_colors.bind(s_index, t_index))
-		undo_redo.add_undo_method(Palettes.current_palette_swap_colors.bind(t_index, s_index))
+		undo_redo.add_do_method(Palettes.palette_swap_colors.bind(palette_in_focus, s_index, t_index))
+		undo_redo.add_undo_method(Palettes.palette_swap_colors.bind(palette_in_focus, t_index, s_index))
 		if maxi(s_index, t_index) >= old_max:
 			undo_redo.add_undo_property(palette_in_focus, "height", old_h)
 			undo_redo.add_undo_property(palette_in_focus, "colors_max", old_max)

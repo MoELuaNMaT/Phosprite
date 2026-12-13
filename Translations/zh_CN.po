@@ -5355,3 +5355,83 @@ msgstr "撤销：移动单元格"
 
 msgid "Redo: Move Cels"
 msgstr "重做：移动单元格"
+
+msgid "Could not delete gradient preset."
+msgstr "无法删除渐变预设。"
+
+msgid "Could not save gradient preset."
+msgstr "无法保存渐变预设。"
+
+msgid "Delete preset"
+msgstr "删除预设"
+
+msgid "Draw from center"
+msgstr "从中心绘制"
+
+msgid "Draw line symmetrically from the starting point"
+msgstr "以起点为中心对称绘制直线"
+
+msgid "Draw shape symmetrically from the starting point"
+msgstr "以起点为中心对称绘制形状"
+
+msgid "Export canceled"
+msgstr "导出已取消"
+
+msgid "Failed to create recording folder. Error code %s (%s)"
+msgstr "无法创建录制文件夹。错误代码 %s（%s）"
+
+msgid "Failed to save recorded frame. Error code %s (%s)"
+msgstr "无法保存录制帧。错误代码 %s（%s）"
+
+msgid "Insert"
+msgstr "插入"
+
+msgid "Multi"
+msgstr "多选"
+
+msgid "Multi-select tiles"
+msgstr "多选图块"
+
+msgid "Remove selected color stop"
+msgstr "删除选中的色标"
+
+msgid "Swap"
+msgstr "交换"
+
+msgid "Swatch drag action (Swap, Insert, or Copy)"
+msgstr "色块拖动操作（交换、插入或复制）"
+
+msgid "Tile actions"
+msgstr "图块操作"
+
+msgid "Tap to add vertices; double-tap to close the selection"
+msgstr "轻点添加顶点；双击闭合选区"
+
+msgid "Drag to draw pixels"
+msgstr "拖动绘制像素"
+
+msgid "Drag to erase pixels"
+msgstr "拖动擦除像素"
+
+msgid "Drag to draw a line; use tool options for angle snap or drawing from center"
+msgstr "拖动绘制直线；可在工具选项中开启角度吸附或从中心绘制"
+
+msgid ""
+"Draws bezier curves\n"
+"Tap to add points, drag to adjust curvature, double-tap to finish"
+msgstr ""
+"绘制贝塞尔曲线\n"
+"轻点添加控制点，拖动调整曲率，双击完成"
+
+msgid "Drag to draw a rectangle; use tool options for 1:1 or drawing from center"
+msgstr "拖动绘制矩形；可在工具选项中开启 1:1 或从中心绘制"
+
+msgid "Drag to draw an ellipse; use tool options for 1:1 or drawing from center"
+msgstr "拖动绘制椭圆；可在工具选项中开启 1:1 或从中心绘制"
+
+msgid ""
+"Draws an isometric box\n"
+"Tap to place basis points and drag to shape the box"
+msgstr ""
+"绘制等距立方体\n"
+"轻点放置基准点并拖动调整形状"

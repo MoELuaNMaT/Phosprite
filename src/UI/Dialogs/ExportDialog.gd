@@ -48,6 +48,7 @@ var _is_exporting := false
 var _options_scroll: ScrollContainer
 var _batch_hint_label: Label
 var _ios_format_hint_label: Label
+var _error_dialog: AcceptDialog
 var last_export_outcome := {"ok": false, "status": "", "message": ""}
 var _force_share_export_platform_for_test := false
 var _share_outcome_runner: Callable
@@ -810,21 +811,18 @@ func export() -> bool:
 	var share_export := _force_share_export_platform_for_test or SHARE_SERVICE.is_share_export_platform()
 	if share_export:
 		if not _supports_single_share_artifact(project):
-			(
-				Global
-				. popup_error(
-					tr(
-						(
-							"Share Export currently supports one output file at a time. "
-							+ "Use an animated format or a spritesheet when exporting multiple frames/layers."
-						)
+			_show_export_error(
+				tr(
+					(
+						"Share Export currently supports one output file at a time. "
+						+ "Use an animated format or a spritesheet when exporting multiple frames/layers."
 					)
 				)
 			)
 			return false
 		var staging_err := SHARE_SERVICE.reset_staging_directory()
 		if staging_err != OK:
-			Global.popup_error(
+			_show_export_error(
 				(
 					tr("Could not prepare the Share Export folder. Error code %s (%s)")
 					% [staging_err, error_string(staging_err)]
@@ -853,7 +851,7 @@ func export() -> bool:
 	var artifacts := SHARE_SERVICE.find_staged_files(extension)
 	if artifacts.size() != 1 or not _is_non_empty_file(artifacts[0]):
 		_set_export_busy(false)
-		Global.popup_error(
+		_show_export_error(
 			tr("Share Export expected one finished file, but found %d.") % artifacts.size()
 		)
 		return false
@@ -866,7 +864,7 @@ func export() -> bool:
 			var err_msg := str(share_outcome.get("message", ""))
 			if err_msg.is_empty():
 				err_msg = tr("The iOS Share Sheet is unavailable in this build.")
-			Global.popup_error(err_msg)
+			_show_export_error(err_msg)
 		return false
 
 	# On iOS Export is a share action, not a persistent destination. Do not let
@@ -876,6 +874,22 @@ func export() -> bool:
 		Global.top_menu_container.call("_update_file_menu_buttons", project)
 	hide()
 	return true
+
+
+func _show_export_error(message: String) -> void:
+	if visible:
+		if not is_instance_valid(_error_dialog):
+			_error_dialog = AcceptDialog.new()
+			_error_dialog.title = tr("Error")
+			_error_dialog.ok_button_text = tr("OK")
+			_error_dialog.dialog_hide_on_ok = true
+			_error_dialog.exclusive = true
+			_error_dialog.transient = true
+			add_child(_error_dialog)
+		_error_dialog.dialog_text = message
+		_error_dialog.popup_centered_clamped()
+		return
+	Global.popup_error(message)
 
 
 func _set_export_busy(busy_state: bool) -> void:
@@ -1021,6 +1035,8 @@ func _on_path_line_edit_submitted(_new_text: String) -> void:
 func _on_ExportDialog_visibility_changed() -> void:
 	if not visible:
 		frame_timer.stop()
+		if is_instance_valid(_error_dialog) and _error_dialog.visible:
+			_error_dialog.hide()
 		var path_picker_open := is_instance_valid(path_dialog_popup) and path_dialog_popup.visible
 		if not _is_exporting and not path_picker_open:
 			preview_frames.clear()

@@ -29,6 +29,8 @@ func teardown() -> void:
 	if main != null and is_instance_valid(main.export_dialog):
 		main.export_dialog._force_share_export_platform_for_test = false
 		main.export_dialog._share_outcome_runner = Callable()
+		if is_instance_valid(main.export_dialog._error_dialog) and main.export_dialog._error_dialog.visible:
+			main.export_dialog._error_dialog.hide()
 		if main.export_dialog.visible:
 			main.export_dialog.hide()
 		main.export_dialog.clear_configured_project()
@@ -160,6 +162,28 @@ func test_p1_08_tileset_delete_without_closing_dialog_targets_exact_item() -> vo
 	await tree.process_frame
 	check_eq(project.tilesets.size(), 3, "second undo restores A")
 	check_true(project.tilesets[0] == ts_a and project.tilesets[1] == ts_b, "order restored")
+
+	# 重命名图块集（问题 02 回归）：commit_action 重建列表后不得对已释放的 TreeItem 调用 set_text
+	props._on_list_item_selected(props.Tabs.TILESETS)
+	await tree.process_frame
+	var rename_item := list_tree.get_root().get_child(0)
+	rename_item.select(0)
+	props._on_tilesets_list_item_activated()
+	var edited_item := list_tree.get_edited()
+	if edited_item == null:
+		edited_item = list_tree.get_selected()
+	check_true(edited_item != null, "activated tileset item stays valid for editing")
+	if edited_item != null:
+		edited_item.set_text(0, "TilesetA_Renamed")
+		props._on_tilesets_list_item_edited()
+		await tree.process_frame
+		check_eq(ts_a.name, "TilesetA_Renamed", "tileset rename applies cleanly without errors")
+		project.undo_redo.undo()
+		await tree.process_frame
+		check_eq(ts_a.name, "TilesetA", "undo restores original tileset name cleanly")
+		project.undo_redo.redo()
+		await tree.process_frame
+		check_eq(ts_a.name, "TilesetA_Renamed", "redo reapplies renamed tileset cleanly")
 	props.hide()
 
 
@@ -240,16 +264,23 @@ func test_p1_12_single_and_batch_share_distinguish_completed_canceled_failed() -
 	await tree.process_frame
 
 	var dialog: ConfirmationDialog = main.export_dialog
+	Export.processed_images.clear()
 	dialog.configure_for_project(project, false)
 	dialog._force_share_export_platform_for_test = true
 	project.file_format = Export.FileFormat.PNG
 	project.file_name = "p112_single"
 
-	# 1) 用户取消分享：export() 返回 false，不误报成功也不弹报错框，对话框保持可重试
+	# 1) 使用正式弹窗入口初始化（问题 03 回归：不依赖其他测试遗留缓存）
 	dialog._share_outcome_runner = func(_p: String, _t: String) -> Dictionary:
 		await tree.process_frame
 		return {"ok": false, "status": "canceled", "message": ""}
-	dialog.show()
+	dialog.popup_centered_clamped()
+	await tree.process_frame
+	check_eq(
+		Export.processed_images.size(),
+		1,
+		"popup_centered_clamped initializes Export.processed_images independently",
+	)
 	var cancel_ok: bool = await dialog.export()
 	check_true(not cancel_ok, "canceled share must return false")
 	check_eq(
@@ -259,13 +290,24 @@ func test_p1_12_single_and_batch_share_distinguish_completed_canceled_failed() -
 	)
 	check_true(dialog.visible, "ExportDialog remains open for retry after share cancel")
 
-	# 2) 原生分享失败：export() 返回 false，status=failed
+	# 2) 原生分享失败：export() 返回 false，通过 ExportDialog 子错误窗展示且不与全局弹窗冲突（问题 07）
 	dialog._share_outcome_runner = func(_p: String, _t: String) -> Dictionary:
 		await tree.process_frame
 		return {"ok": false, "status": "failed", "message": "Share failed"}
 	var fail_ok: bool = await dialog.export()
 	check_true(not fail_ok, "failed share must return false")
 	check_eq(dialog.last_export_outcome.get("status"), "failed", "ExportDialog records failed status")
+	check_true(
+		is_instance_valid(dialog._error_dialog) and dialog._error_dialog.visible,
+		"failed share shows ExportDialog child error dialog",
+	)
+	check_true(
+		not Global.error_dialog.visible,
+		"failed share does not conflict with root Global.error_dialog",
+	)
+	if is_instance_valid(dialog._error_dialog):
+		dialog._error_dialog.hide()
+	check_true(dialog.visible, "ExportDialog stays operable after dismissing child error dialog")
 
 	# 3) 用户完成分享：export() 返回 true 并关闭对话框
 	dialog._share_outcome_runner = func(_p: String, _t: String) -> Dictionary:
@@ -461,6 +503,93 @@ func test_p2_06_palette_touch_swap_insert_copy_and_undo() -> void:
 	check_true(test_pal.get_color(1).is_equal_approx(Color.RED), "Copy overwrites slot 1 with A")
 	project.undo_redo.undo()
 	check_true(test_pal.get_color(1).is_equal_approx(Color.GREEN), "Undo Copy restores slot 1 to B")
+	panel.set_swatch_drop_mode(PalettePanel.SwatchDropMode.SWAP)
+
+
+func test_p2_06_cross_palette_undo_redo_preserves_other_palette() -> void:
+	var project := _create_active_project("P206CrossPalette")
+	await tree.process_frame
+	if is_instance_valid(Palettes.current_palette):
+		_saved_palette_name = Palettes.current_palette.name
+
+	var pal_a := Palette.new("P206_CrossA", 4, 1, "a")
+	pal_a.is_project_palette = true
+	pal_a.add_color(Color.RED, 0)
+	pal_a.add_color(Color.BLUE, 1)
+	Palettes.add_palette_as_project_palette(pal_a)
+	_created_palettes.append(pal_a)
+
+	var pal_b := Palette.new("P206_CrossB", 4, 1, "b")
+	pal_b.is_project_palette = true
+	pal_b.add_color(Color.GREEN, 0)
+	pal_b.add_color(Color.WHITE, 1)
+	Palettes.add_palette_as_project_palette(pal_b)
+	_created_palettes.append(pal_b)
+
+	var panel := tree.current_scene.find_child("Palettes", true, false) as PalettePanel
+	if panel == null and is_instance_valid(Global.control):
+		panel = Global.control.find_child("Palettes", true, false) as PalettePanel
+	check_true(panel != null, "PalettePanel found for cross-palette test")
+	if panel == null:
+		return
+	panel.setup_palettes_selector()
+
+	# Swap: A 交换 (0,1)，切到 B 后 undo/redo 必须只影响 A，绝对不能改动 B
+	Palettes.select_palette(pal_a.name)
+	panel.set_swatch_drop_mode(PalettePanel.SwatchDropMode.SWAP)
+	panel._on_PaletteGrid_swatch_dropped(0, 1)
+	check_true(pal_a.get_color(0).is_equal_approx(Color.BLUE), "A[0] swapped to blue")
+	check_true(pal_a.get_color(1).is_equal_approx(Color.RED), "A[1] swapped to red")
+
+	Palettes.select_palette(pal_b.name)
+	project.undo_redo.undo()
+	check_true(pal_a.get_color(0).is_equal_approx(Color.RED), "Undo Swap while on B restores A[0]")
+	check_true(pal_a.get_color(1).is_equal_approx(Color.BLUE), "Undo Swap while on B restores A[1]")
+	check_true(pal_b.get_color(0).is_equal_approx(Color.GREEN), "B[0] stays green after Swap undo")
+	check_true(pal_b.get_color(1).is_equal_approx(Color.WHITE), "B[1] stays white after Swap undo")
+
+	project.undo_redo.redo()
+	check_true(pal_a.get_color(0).is_equal_approx(Color.BLUE), "Redo Swap while on B updates A[0]")
+	check_true(pal_a.get_color(1).is_equal_approx(Color.RED), "Redo Swap while on B updates A[1]")
+	check_true(pal_b.get_color(0).is_equal_approx(Color.GREEN), "B[0] stays green after Swap redo")
+	check_true(pal_b.get_color(1).is_equal_approx(Color.WHITE), "B[1] stays white after Swap redo")
+
+	# Insert: 在 A 插入 (0->1) 并切到 B 执行 undo/redo
+	Palettes.select_palette(pal_a.name)
+	panel.set_swatch_drop_mode(PalettePanel.SwatchDropMode.INSERT)
+	panel._on_PaletteGrid_swatch_dropped(0, 1)
+	Palettes.select_palette(pal_b.name)
+	project.undo_redo.undo()
+	check_true(pal_a.get_color(0).is_equal_approx(Color.BLUE), "Undo Insert while on B restores A[0]")
+	check_true(pal_b.get_color(0).is_equal_approx(Color.GREEN), "B[0] stays green after Insert undo")
+	project.undo_redo.redo()
+	check_true(pal_a.get_color(1).is_equal_approx(Color.BLUE), "Redo Insert while on B places blue at A[1]")
+	check_true(pal_b.get_color(0).is_equal_approx(Color.GREEN), "B[0] stays green after Insert redo")
+
+	# Copy: 在 A 复制到空槽 (1->3) 并切到 B 执行 undo/redo（此时 A[1]=BLUE, A[2]=RED, A[3]=null? wait: after Insert(0->1) on [BLUE, RED] -> A[0]=null, A[1]=BLUE, A[2]=RED）
+	Palettes.select_palette(pal_a.name)
+	panel.set_swatch_drop_mode(PalettePanel.SwatchDropMode.COPY)
+	panel._on_PaletteGrid_swatch_dropped(1, 3)
+	check_true(pal_a.get_color(3).is_equal_approx(Color.BLUE), "A[3] copied from A[1]")
+	Palettes.select_palette(pal_b.name)
+	project.undo_redo.undo()
+	check_true(pal_a.get_color(3) == null, "Undo Copy to empty slot while on B clears A[3]")
+	check_true(pal_b.get_color(0).is_equal_approx(Color.GREEN), "B[0] stays green after Copy undo")
+	project.undo_redo.redo()
+	check_true(pal_a.get_color(3).is_equal_approx(Color.BLUE), "Redo Copy to empty slot while on B writes A[3]")
+	check_true(pal_b.get_color(0).is_equal_approx(Color.GREEN), "B[0] stays green after Copy redo")
+
+	# 再测 Copy 覆盖已有槽 (1->2) 并切到 B 执行 undo/redo
+	Palettes.select_palette(pal_a.name)
+	panel._on_PaletteGrid_swatch_dropped(1, 2)
+	check_true(pal_a.get_color(2).is_equal_approx(Color.BLUE), "A[2] overwritten by A[1]")
+	Palettes.select_palette(pal_b.name)
+	project.undo_redo.undo()
+	check_true(pal_a.get_color(2).is_equal_approx(Color.RED), "Undo Copy overwrite while on B restores A[2]")
+	check_true(pal_b.get_color(0).is_equal_approx(Color.GREEN), "B[0] stays green after Copy overwrite undo")
+	project.undo_redo.redo()
+	check_true(pal_a.get_color(2).is_equal_approx(Color.BLUE), "Redo Copy overwrite while on B updates A[2]")
+	check_true(pal_b.get_color(0).is_equal_approx(Color.GREEN), "B[0] stays green after Copy overwrite redo")
 	panel.set_swatch_drop_mode(PalettePanel.SwatchDropMode.SWAP)
 
 

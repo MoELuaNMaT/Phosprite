@@ -102,7 +102,9 @@ var tools: Dictionary[String, Tool] = {
 		"polygon_select",
 		"res://src/Tools/SelectionTools/PolygonSelect.tscn",
 		[],
-		"Double-click to connect the last point to the starting point"
+		"Double-click to connect the last point to the starting point",
+		[],
+		"Tap to add vertices; double-tap to close the selection"
 	),
 	"ColorSelect":
 	Tool.new(
@@ -171,7 +173,8 @@ var tools: Dictionary[String, Tool] = {
 		"res://src/Tools/DesignTools/Pencil.tscn",
 		[Global.LayerTypes.PIXEL, Global.LayerTypes.TILEMAP, Global.LayerTypes.THREE_D],
 		"Hold %s to make a line",
-		["draw_create_line"]
+		["draw_create_line"],
+		"Drag to draw pixels"
 	),
 	"Eraser":
 	Tool.new(
@@ -181,7 +184,8 @@ var tools: Dictionary[String, Tool] = {
 		"res://src/Tools/DesignTools/Eraser.tscn",
 		[Global.LayerTypes.PIXEL, Global.LayerTypes.TILEMAP],
 		"Hold %s to make a line",
-		["draw_create_line"]
+		["draw_create_line"],
+		"Drag to erase pixels"
 	),
 	"Bucket":
 	Tool.new(
@@ -219,7 +223,8 @@ var tools: Dictionary[String, Tool] = {
 			"""Hold %s to snap the angle of the line
 Hold %s to center the shape on the click origin
 Hold %s to displace the shape's origin""",
-			["shape_perfect", "shape_center", "shape_displace"]
+			["shape_perfect", "shape_center", "shape_displace"],
+			"Drag to draw a line; use tool options for angle snap or drawing from center"
 		)
 	),
 	"CurveTool":
@@ -236,7 +241,8 @@ Press %s/%s to add new points
 Double-click to finish drawing the curve
 Press and drag to control the curvature
 Press %s to remove the last added point""",
-			["activate_left_tool", "activate_right_tool", "change_tool_mode"]
+			["activate_left_tool", "activate_right_tool", "change_tool_mode"],
+			"Draws bezier curves\nTap to add points, drag to adjust curvature, double-tap to finish"
 		)
 	),
 	"RectangleTool":
@@ -251,7 +257,8 @@ Press %s to remove the last added point""",
 			"""Hold %s to create a 1:1 shape
 Hold %s to center the shape on the click origin
 Hold %s to displace the shape's origin""",
-			["shape_perfect", "shape_center", "shape_displace"]
+			["shape_perfect", "shape_center", "shape_displace"],
+			"Drag to draw a rectangle; use tool options for 1:1 or drawing from center"
 		)
 	),
 	"EllipseTool":
@@ -266,7 +273,8 @@ Hold %s to displace the shape's origin""",
 			"""Hold %s to create a 1:1 shape
 Hold %s to center the shape on the click origin
 Hold %s to displace the shape's origin""",
-			["shape_perfect", "shape_center", "shape_displace"]
+			["shape_perfect", "shape_center", "shape_displace"],
+			"Drag to draw an ellipse; use tool options for 1:1 or drawing from center"
 		)
 	),
 	"IsometricBoxTool":
@@ -289,7 +297,8 @@ Press %s to edit the last added basis""",
 				"shape_perfect",
 				"shape_displace",
 				"change_tool_mode"
-			]
+			],
+			"Draws an isometric box\nTap to place basis points and drag to shape the box"
 		)
 	),
 	"3DShapeEdit":
@@ -340,6 +349,7 @@ class Tool:
 	var shortcut := ""
 	var extra_hint := ""
 	var extra_shortcuts: PackedStringArray = []
+	var touch_extra_hint := ""
 	var layer_types: PackedInt32Array = []
 	var button_node: BaseButton
 	var icon: Texture2D:
@@ -370,7 +380,8 @@ class Tool:
 		_scene_path: String,
 		_layer_types: PackedInt32Array = [],
 		_extra_hint := "",
-		_extra_shortcuts: PackedStringArray = []
+		_extra_shortcuts: PackedStringArray = [],
+		_touch_extra_hint := ""
 	) -> void:
 		name = _name
 		display_name = _display_name
@@ -379,6 +390,7 @@ class Tool:
 		layer_types = _layer_types
 		extra_hint = _extra_hint
 		extra_shortcuts = _extra_shortcuts
+		touch_extra_hint = _touch_extra_hint
 
 	func instantiate_scene() -> Node:
 		if not is_instance_valid(scene):
@@ -386,28 +398,34 @@ class Tool:
 		return scene.instantiate()
 
 	func generate_hint_tooltip() -> String:
+		if Global.single_tool_mode:
+			var lines: PackedStringArray = [tr(display_name)]
+			if InputMap.has_action("left_" + shortcut + "_tool"):
+				var left_events := InputMap.action_get_events("left_" + shortcut + "_tool")
+				if left_events.size() > 0:
+					lines.append(tr("Shortcut: %s") % left_events[0].as_text())
+			if not touch_extra_hint.is_empty():
+				lines.append("")
+				lines.append(tr(touch_extra_hint))
+			elif extra_shortcuts.is_empty() and not extra_hint.is_empty():
+				lines.append("")
+				lines.append(tr(extra_hint))
+			return "\n".join(lines)
+
 		var hint := display_name
 		var shortcuts := []
 		var left_text := ""
 		var right_text := ""
-		var left_shortcut := ""
-		var right_shortcut := ""
-		var has_left := false
-		var has_right := false
 		if InputMap.has_action("left_" + shortcut + "_tool"):
 			var left_list := InputMap.action_get_events("left_" + shortcut + "_tool")
 			if left_list.size() > 0:
-				left_shortcut = left_list[0].as_text()
-				shortcuts.append("__PHOSPRITE_LEFT_TOOL__" if Global.single_tool_mode else left_shortcut)
+				shortcuts.append(left_list[0].as_text())
 				left_text = "\n%s for left mouse button"
-				has_left = true
 		if InputMap.has_action("right_" + shortcut + "_tool"):
 			var right_list := InputMap.action_get_events("right_" + shortcut + "_tool")
 			if right_list.size() > 0:
-				right_shortcut = right_list[0].as_text()
-				shortcuts.append("__PHOSPRITE_RIGHT_TOOL__" if Global.single_tool_mode else right_shortcut)
+				shortcuts.append(right_list[0].as_text())
 				right_text = "\n%s for right mouse button"
-				has_right = true
 
 		if !shortcuts.is_empty():
 			hint += "\n" + left_text + right_text
@@ -415,55 +433,15 @@ class Tool:
 		if !extra_hint.is_empty():
 			hint += "\n\n" + extra_hint
 
-		var extra_shortcuts_mapped := []
-		var right_extra_markers: Array[String] = []
 		for i in extra_shortcuts.size():
 			var action: String = extra_shortcuts[i]
 			var key_string := "None"
 			var events := InputMap.action_get_events(action)
 			if events.size() > 0:
 				key_string = events[0].as_text()
-			if Global.single_tool_mode:
-				var marker := "__PHOSPRITE_EXTRA_%d__" % i
-				extra_shortcuts_mapped.append(marker)
-				if action == "activate_right_tool":
-					right_extra_markers.append(marker)
-			else:
-				extra_shortcuts_mapped.append(key_string)
+			shortcuts.append(key_string)
 
-		shortcuts.append_array(extra_shortcuts_mapped)
-
-		var formatted: String = tr(hint) if shortcuts.is_empty() else (tr(hint) % shortcuts)
-		if not Global.single_tool_mode:
-			return formatted
-
-		# 单工具模式下剥离左右键标签，保留原有整段多语言翻译
-		var raw_extra_values := []
-		for action: String in extra_shortcuts:
-			var key_string := "None"
-			var events := InputMap.action_get_events(action)
-			if events.size() > 0:
-				key_string = events[0].as_text()
-			raw_extra_values.append(key_string)
-
-		var clean_lines: PackedStringArray = []
-		for raw_line in formatted.split("\n"):
-			var line := raw_line
-			if has_right and line.contains("__PHOSPRITE_RIGHT_TOOL__"):
-				continue
-			if has_left and line.contains("__PHOSPRITE_LEFT_TOOL__"):
-				line = tr("Shortcut: %s") % left_shortcut
-			for right_marker in right_extra_markers:
-				if line.contains(right_marker):
-					line = line.replace("/" + right_marker, "").replace(right_marker + "/", "")
-					line = line.replace(right_marker, "")
-			for i in raw_extra_values.size():
-				line = line.replace("__PHOSPRITE_EXTRA_%d__" % i, str(raw_extra_values[i]))
-			clean_lines.append(line)
-
-		while not clean_lines.is_empty() and clean_lines[clean_lines.size() - 1].is_empty():
-			clean_lines.remove_at(clean_lines.size() - 1)
-		return "\n".join(clean_lines)
+		return tr(hint) if shortcuts.is_empty() else (tr(hint) % shortcuts)
 
 
 class Slot:

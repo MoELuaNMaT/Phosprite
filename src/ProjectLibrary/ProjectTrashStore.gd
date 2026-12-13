@@ -73,7 +73,8 @@ func purge_expired(now_unix := -1) -> int:
 	var now := _resolve_now(now_unix)
 	var items := _read_index()
 	var kept: Array[Dictionary] = []
-	var to_purge: Array[Dictionary] = []
+	var candidates: Array[Dictionary] = []
+	var candidate_expired: Array[bool] = []
 	var purged := 0
 	var dirty := false
 	for item in items:
@@ -82,18 +83,22 @@ func purge_expired(now_unix := -1) -> int:
 		var expired := (now - deleted_at) >= RETENTION_SECONDS
 		var missing := trash_path.is_empty() or not FileAccess.file_exists(trash_path)
 		if expired or missing:
-			to_purge.append(item)
-			dirty = true
-			if expired:
-				purged += 1
+			candidates.append(item)
+			candidate_expired.append(expired)
 		else:
 			kept.append(item)
-	for idx in to_purge.size():
+	for idx in candidates.size():
 		var remaining: Array[Dictionary] = kept.duplicate()
-		remaining.append_array(to_purge.slice(idx + 1))
-		_purge_entry_files(to_purge[idx], remaining)
+		remaining.append_array(candidates.slice(idx + 1))
+		if _purge_entry_files(candidates[idx], remaining):
+			dirty = true
+			if candidate_expired[idx]:
+				purged += 1
+		else:
+			kept.append(candidates[idx])
 	if dirty:
-		_write_index(kept)
+		if _save_index(kept) != OK:
+			return 0
 	return purged
 
 

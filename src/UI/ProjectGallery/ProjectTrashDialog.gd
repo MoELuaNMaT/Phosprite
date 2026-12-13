@@ -15,6 +15,7 @@ var _list_container: VBoxContainer
 var _empty_label: Label
 var _empty_trash_button: Button
 var _confirm_dialog: ConfirmationDialog
+var _error_dialog: AcceptDialog
 var _pending_action := &""
 var _pending_trash_id := ""
 var _items_cache: Array[Dictionary] = []
@@ -94,8 +95,22 @@ func _build_ui() -> void:
 	_confirm_dialog.canceled.connect(_on_permanent_cancel)
 	add_child(_confirm_dialog)
 
+	_error_dialog = AcceptDialog.new()
+	_error_dialog.title = tr("Error")
+	_error_dialog.ok_button_text = tr("OK")
+	_error_dialog.dialog_hide_on_ok = true
+	add_child(_error_dialog)
+
 	confirmed.connect(func() -> void: Global.dialog_open(false))
 	canceled.connect(func() -> void: Global.dialog_open(false))
+
+
+func show_error(message: String) -> void:
+	if not is_instance_valid(_error_dialog):
+		Global.popup_error(message)
+		return
+	_error_dialog.dialog_text = message
+	_error_dialog.popup_centered_clamped()
 
 
 func _refresh_rows() -> void:
