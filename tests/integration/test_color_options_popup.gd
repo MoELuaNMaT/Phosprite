@@ -106,29 +106,20 @@ func test_popup_preserves_palette_size_and_anchors_below_settings_button() -> vo
 		editor.right_color_button.get_parent() == editor.expand_button.get_parent(),
 		"right color and settings are in the same stable control row",
 	)
-	check_true(
-		(
-			editor.color_switch.visible
-			and editor.color_switch.get_parent() == editor.expand_button.get_parent()
-		),
-		"color switch is visible in the main color control row",
+	check_eq(
+		editor.right_color_button.get_index(),
+		editor.left_color_button.get_index() + 1,
+		"right color immediately follows left color without a middle swap button",
 	)
-	check_true(
-		(
-			is_instance_valid(editor.color_defaults)
-			and editor.color_defaults.visible
-			and editor.color_defaults.get_parent() == editor.expand_button.get_parent()
-		),
-		"color defaults reset button is visible in the main color control row",
-	)
-	check_true(
-		(
-			is_instance_valid(editor.copy_average)
-			and editor.copy_average.visible
-			and editor.copy_average.get_parent() == editor.expand_button.get_parent()
-		),
-		"copy average color button is visible in the main color control row",
-	)
+	for removed_button: Control in [editor.color_switch, editor.color_defaults, editor.copy_average]:
+		check_true(
+			not is_instance_valid(removed_button)
+			or (
+				not removed_button.is_visible_in_tree()
+				and removed_button.get_parent() != editor.expand_button.get_parent()
+			),
+			"removed extra color button must stay hidden outside the main color control row",
+		)
 	for button_and_swatch in [
 		[editor.left_color_button, editor.left_color_rect],
 		[editor.right_color_button, editor.right_color_rect],

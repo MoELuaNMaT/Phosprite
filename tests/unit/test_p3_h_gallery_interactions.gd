@@ -15,44 +15,86 @@ func teardown() -> void:
 func test_tap_is_immediate_and_long_press_is_exclusive() -> void:
 	var resolver := Resolver.new()
 	var path := TEST_ROOT.path_join("gesture.pxo")
+	var path_b := TEST_ROOT.path_join("gesture_b.pxo")
 
-	check_eq(resolver.pointer_down(path, Vector2(10, 10), 0).size(), 0, "down must not open")
-	var single := resolver.pointer_up(path, Vector2(10, 10), 50)
-	check_eq(single.size(), 1, "single tap must resolve immediately on release")
-	if single.size() == 1:
+	# 1. defer_single_tap = false: 第一下立即生效，280ms 窗口内第二下只出 DOUBLE_TAP（不反选）。
+	check_eq(resolver.pointer_down(path, Vector2(10, 10), 0, false).size(), 0, "down must not open")
+	var immediate := resolver.pointer_up(path, Vector2(10, 10), 50)
+	check_eq(immediate.size(), 1, "immediate tap must resolve on first release")
+	if immediate.size() == 1:
+		check_eq(immediate[0]["kind"], Resolver.ActionKind.SINGLE_TAP, "first tap must be single")
+
+	resolver.pointer_down(path, Vector2(12, 12), 150, false)
+	var dbl_after_immediate := resolver.pointer_up(path, Vector2(12, 12), 200)
+	check_eq(dbl_after_immediate.size(), 1, "second tap inside window must emit one action")
+	if dbl_after_immediate.size() == 1:
 		check_eq(
-			single[0]["kind"], Resolver.ActionKind.SINGLE_TAP, "resolved action must be single"
+			dbl_after_immediate[0]["kind"],
+			Resolver.ActionKind.DOUBLE_TAP,
+			"second tap inside window must resolve as double tap without toggling selection",
 		)
-	check_eq(resolver.poll(350).size(), 0, "single tap must not leave a delayed action queued")
+	check_eq(resolver.poll(600).size(), 0, "double tap must leave no queued single tap")
 
+	# 超过 280ms 窗口后的再次点击作为新的单击。
 	resolver.reset()
-	resolver.pointer_down(path, Vector2(20, 20), 1000)
+	resolver.pointer_down(path, Vector2(20, 20), 1000, false)
 	var first := resolver.pointer_up(path, Vector2(20, 20), 1050)
-	resolver.pointer_down(path, Vector2(22, 22), 1100)
-	var second := resolver.pointer_up(path, Vector2(22, 22), 1150)
-	check_eq(first.size(), 1, "first quick tap must resolve independently")
-	check_eq(second.size(), 1, "second quick tap must also resolve independently")
-	if first.size() == 1:
-		check_eq(first[0]["kind"], Resolver.ActionKind.SINGLE_TAP, "first quick tap stays single")
+	resolver.pointer_down(path, Vector2(22, 22), 1400, false)
+	var second := resolver.pointer_up(path, Vector2(22, 22), 1450)
+	check_eq(first.size(), 1, "first tap must resolve immediately")
+	check_eq(second.size(), 1, "tap after window expiry must resolve as a new single tap")
 	if second.size() == 1:
-		check_eq(second[0]["kind"], Resolver.ActionKind.SINGLE_TAP, "no double-tap mode may remain")
+		check_eq(second[0]["kind"], Resolver.ActionKind.SINGLE_TAP, "expired window must reset")
+
+	# 2. defer_single_tap = true: 挂起等待 280ms；窗口内双击彻底屏蔽单击，超时后结算单击。
+	resolver.reset()
+	resolver.pointer_down(path, Vector2(30, 30), 2000, true)
+	check_eq(
+		resolver.pointer_up(path, Vector2(30, 30), 2040).size(),
+		0,
+		"deferred single tap must wait for the double-tap window",
+	)
+	check_eq(
+		resolver.poll(2040 + Resolver.DOUBLE_TAP_WINDOW_MSEC).size(),
+		0,
+		"deferred single tap must not fire before window boundary",
+	)
+	var delayed_single := resolver.poll(2040 + Resolver.DOUBLE_TAP_WINDOW_MSEC + 1)
+	check_eq(delayed_single.size(), 1, "deferred single tap must fire after window expiry")
+	if delayed_single.size() == 1:
+		check_eq(delayed_single[0]["kind"], Resolver.ActionKind.SINGLE_TAP, "delayed action is single")
 
 	resolver.reset()
-	resolver.pointer_down(path, Vector2(30, 30), 3000)
+	resolver.pointer_down(path, Vector2(30, 30), 3000, true)
+	check_eq(resolver.pointer_up(path, Vector2(30, 30), 3040).size(), 0, "first deferred tap waits")
+	resolver.pointer_down(path, Vector2(34, 32), 3120, true)
+	var dbl := resolver.pointer_up(path, Vector2(34, 32), 3160)
+	check_eq(dbl.size(), 1, "second tap inside window must resolve as double tap")
+	if dbl.size() == 1:
+		check_eq(dbl[0]["kind"], Resolver.ActionKind.DOUBLE_TAP, "action must be double tap")
+	check_eq(resolver.poll(4000).size(), 0, "double tap must cancel the deferred single tap")
+
+	# 3. 跨目标切换：flush_pending_on_other_target = true 时立即结算旧目标；false 时取消旧目标。
+	resolver.reset()
+	resolver.flush_pending_on_other_target = true
+	resolver.pointer_down(path, Vector2(10, 10), 5000, true)
+	resolver.pointer_up(path, Vector2(10, 10), 5040)
+	var flushed := resolver.pointer_down(path_b, Vector2(50, 50), 5100, true)
+	check_eq(flushed.size(), 1, "multiselect rapid tapping must flush previous target")
+	if flushed.size() == 1:
+		check_eq(flushed[0]["path"], path, "flushed tap belongs to previous target")
+
+	resolver.reset()
+	resolver.flush_pending_on_other_target = false
+	resolver.pointer_down(path, Vector2(10, 10), 6000, true)
+	resolver.pointer_up(path, Vector2(10, 10), 6040)
 	check_eq(
-		resolver.poll(3000 + Resolver.LONG_PRESS_MSEC - 1).size(),
+		resolver.pointer_down(path_b, Vector2(50, 50), 6100, true).size(),
 		0,
-		"long press must wait the full threshold"
+		"gallery normal mode must cancel previous pending open when switching cards",
 	)
-	var long_press := resolver.poll(3000 + Resolver.LONG_PRESS_MSEC)
-	check_eq(long_press.size(), 1, "iPadOS hold threshold must resolve long press")
-	if long_press.size() == 1:
-		check_eq(long_press[0]["kind"], Resolver.ActionKind.LONG_PRESS, "action must be long press")
-	check_eq(
-		resolver.pointer_up(path, Vector2(30, 30), 4050).size(),
-		0,
-		"long release must not open the project after the context gesture",
-	)
+	resolver.pointer_cancel(path_b)
+	check_eq(resolver.poll(7000).size(), 0, "pointer_cancel must clear pending state")
 
 
 func test_gallery_card_suppresses_synthetic_mouse_after_touch() -> void:
@@ -139,28 +181,41 @@ func test_project_library_rename_duplicate_and_delete_contract() -> void:
 
 
 func test_p3_h_gallery_source_uses_explicit_multiselect_and_long_press_menus() -> void:
-	var gallery_src := FileAccess.get_file_as_string(
-		"res://src/UI/ProjectGallery/ProjectGallery.gd"
+	var gallery_src := (
+		FileAccess
+		. get_file_as_string("res://src/UI/ProjectGallery/ProjectGallery.gd")
+		. replace("\r\n", "\n")
 	)
-	var card_scene := FileAccess.get_file_as_string(
-		"res://src/UI/ProjectGallery/ProjectGalleryCard.tscn"
+	var card_scene := (
+		FileAccess
+		. get_file_as_string("res://src/UI/ProjectGallery/ProjectGalleryCard.tscn")
+		. replace("\r\n", "\n")
 	)
-	var card_src := FileAccess.get_file_as_string(
-		"res://src/UI/ProjectGallery/ProjectGalleryCard.gd"
+	var card_src := (
+		FileAccess
+		. get_file_as_string("res://src/UI/ProjectGallery/ProjectGalleryCard.gd")
+		. replace("\r\n", "\n")
 	)
-	var gallery_scene := FileAccess.get_file_as_string(
-		"res://src/UI/ProjectGallery/ProjectGallery.tscn"
+	var gallery_scene := (
+		FileAccess
+		. get_file_as_string("res://src/UI/ProjectGallery/ProjectGallery.tscn")
+		. replace("\r\n", "\n")
 	)
-	var resolver_src := FileAccess.get_file_as_string(
-		"res://src/UI/ProjectGallery/ProjectCardGestureResolver.gd"
+	var resolver_src := (
+		FileAccess
+		. get_file_as_string("res://src/UI/ProjectGallery/ProjectCardGestureResolver.gd")
+		. replace("\r\n", "\n")
 	)
-	var main_src := FileAccess.get_file_as_string("res://src/Main.gd")
-	var top_menu_src := FileAccess.get_file_as_string(
-		"res://src/UI/TopMenuContainer/TopMenuContainer.gd"
+	var main_src := FileAccess.get_file_as_string("res://src/Main.gd").replace("\r\n", "\n")
+	var top_menu_src := (
+		FileAccess
+		. get_file_as_string("res://src/UI/TopMenuContainer/TopMenuContainer.gd")
+		. replace("\r\n", "\n")
 	)
-	check_true(
-		not gallery_src.contains("ActionKind.DOUBLE_TAP"),
-		"Gallery must not retain a double-tap action path",
+	check_has(
+		gallery_src,
+		"GestureResolverScript.ActionKind.DOUBLE_TAP",
+		"Gallery must route context menus through double tap",
 	)
 	check_has(
 		gallery_src,
@@ -169,18 +224,28 @@ func test_p3_h_gallery_source_uses_explicit_multiselect_and_long_press_menus() -
 	)
 	check_has(
 		gallery_src,
-		"func _on_resolved_long_press(path: String, position: Vector2) -> void:",
-		"long press must own the context-menu gesture",
+		"func _on_resolved_double_tap(path: String, position: Vector2) -> void:",
+		"double tap must own the context-menu gesture",
+	)
+	check_has(
+		gallery_src,
+		"var defer_single_tap := (not multiselect_mode) or _selected_paths.has(_normalized_path(path))",
+		"Gallery must defer single tap in normal mode or when tapping already-selected cards in multiselect",
+	)
+	check_has(
+		gallery_src,
+		"_gesture_resolver.flush_pending_on_other_target = enabled",
+		"Gallery must only flush pending taps across cards while multiselect is active",
 	)
 	check_has(
 		gallery_src,
 		'call_deferred("_show_project_action_menu", path, position)',
-		"normal-mode long press must open the single-project action menu",
+		"normal-mode double tap must open the single-project action menu",
 	)
 	check_has(
 		gallery_src,
 		'call_deferred("_show_batch_action_menu", position, path)',
-		"multiselect long press must keep access to batch actions",
+		"multiselect double tap must keep access to batch actions",
 	)
 	check_has(
 		gallery_src,
@@ -200,14 +265,15 @@ func test_p3_h_gallery_source_uses_explicit_multiselect_and_long_press_menus() -
 		'multiselect_button.text = tr("Exit Multi-Select") if enabled else tr("Multi-Select")',
 		"the same top-right control must switch between enter and exit labels",
 	)
-	check_true(
-		not resolver_src.contains("DOUBLE_TAP_WINDOW_MSEC"),
-		"gesture resolver must not delay single taps for a double-tap window",
+	check_has(
+		resolver_src,
+		"const DOUBLE_TAP_WINDOW_MSEC := 280",
+		"gesture resolver must expose the 280ms double-tap window",
 	)
 	check_has(
 		resolver_src,
 		"actions.append(_action(ActionKind.SINGLE_TAP, path, position))",
-		"single tap must resolve directly from pointer_up",
+		"gesture resolver must support immediate and deferred single taps",
 	)
 	check_has(
 		card_scene,

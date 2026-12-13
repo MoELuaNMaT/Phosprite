@@ -100,18 +100,61 @@ func test_direct_touch_selects_one_cel_or_frame_without_an_old_mode_state() -> v
 
 
 func test_stationary_long_press_opens_existing_cel_and_frame_context_menus() -> void:
-	var src := FileAccess.get_file_as_string(MANAGER_SOURCE)
-	check_eq(MANAGER.IOS_TOUCH_CONTEXT_HOLD_MSEC, 650, "stationary menu hold is 650 ms")
+	var src := FileAccess.get_file_as_string(MANAGER_SOURCE).replace("\r\n", "\n")
+	check_eq(MANAGER.IOS_TOUCH_DOUBLE_TAP_MSEC, 280, "double-tap menu window is 280 ms")
+	check_true(not src.contains("IOS_TOUCH_CONTEXT_HOLD_MSEC"), "long press no longer opens menus")
 	check_has(src, 'target.get_node_or_null("PopupMenu")', "reuse existing Cel/Frame menu")
-	check_has(src, "popup.popup_on_parent", "hold opens native context menu")
+	check_has(src, "popup.popup_on_parent", "double tap opens native context menu")
 	check_has(src, "_prepare_frame_popup", "Frame menu refreshes disabled actions")
-	check_has(src, 'candidate["menu_opened"] = true', "only open menu once per hold")
+	check_has(src, "GESTURE_RESOLVER.ActionKind.DOUBLE_TAP:", "double tap opens menu exclusively")
 	check_has(
-		src, 'or bool(candidate.get("swipe_selected", false)):', "swipe release cannot select"
+		src,
+		"_should_defer_touch_single_tap(kind, target)",
+		"selected items in multiselect defer single tap to shield double tap",
 	)
-	check_true(not src.contains("IOS_TOUCH_DOUBLE_TAP_MSEC"), "double tap no longer opens menu")
-	check_true(not src.contains("_register_tap("), "remove double-tap recognizer")
-	check_has(src, "_apply_touch_selection(kind, target)", "repeated taps remain single taps")
+	check_has(
+		src, 'if bool(candidate.get("swipe_selected", false)):', "swipe release cannot select"
+	)
+	check_has(src, "_apply_touch_selection(kind, target)", "single taps resolve through selection")
+
+	# 验证多选态条件延迟策略：未选中项 0ms 立即选 + 双击不反选；已选中项 280ms 延迟 + 双击不取消。
+	var mgr := MANAGER.new()
+	var prev_project: Project = Global.current_project
+	var project := Project.new([], "e1_defer_test", Vector2i(4, 4))
+	var layer := PixelLayer.new(project, "L0")
+	layer.index = 0
+	project.layers = [layer]
+	project.frames = [Frame.new([layer.new_empty_cel()]), Frame.new([layer.new_empty_cel()])]
+	project.selected_cels = [[0, 0]]
+	Global.current_project = project
+
+	var cel_script := load("res://src/UI/Timeline/CelButton.gd") as GDScript
+	var c0: Control = cel_script.new()
+	c0.set("frame", 0)
+	c0.set("layer", 0)
+	var c1: Control = cel_script.new()
+	c1.set("frame", 1)
+	c1.set("layer", 0)
+
+	mgr._selection_mode = MANAGER.TouchSelectionMode.CEL
+	check_true(
+		mgr._should_defer_touch_single_tap(MANAGER.TouchTargetKind.CEL, c0),
+		"already-selected cel in multiselect must defer single tap",
+	)
+	check_true(
+		not mgr._should_defer_touch_single_tap(MANAGER.TouchTargetKind.CEL, c1),
+		"unselected cel in multiselect must select immediately without delay",
+	)
+	mgr._selection_mode = MANAGER.TouchSelectionMode.NONE
+	check_true(
+		not mgr._should_defer_touch_single_tap(MANAGER.TouchTargetKind.CEL, c0),
+		"normal single-select cel must respond immediately without delay",
+	)
+
+	c0.free()
+	c1.free()
+	mgr.free()
+	Global.current_project = prev_project
 
 
 func test_touch_selection_suppresses_synthetic_mouse_but_preserves_physical_pointer() -> void:
@@ -151,12 +194,12 @@ func test_frame_header_down_swipe_selects_and_deselects_whole_frames() -> void:
 		"touch jitter under 28px does not select",
 	)
 	check_true(
-		MANAGER._is_frame_selection_swipe(Vector2(2, 32), 500),
-		"slow downward swipes beat the 450ms reorder threshold",
+		MANAGER._is_frame_selection_swipe(Vector2(2, 32), 300),
+		"downward swipes before 350ms reorder threshold select",
 	)
 	check_true(
-		not MANAGER._is_frame_selection_swipe(Vector2(2, 32), 650),
-		"stationary 650ms hold stays reserved for context menus",
+		not MANAGER._is_frame_selection_swipe(Vector2(2, 32), 350),
+		"stationary 350ms hold transitions to reorder ownership",
 	)
 
 	var frame_one := MANAGER._toggled_frame_cels([[0, 2]], 1, 3, true)

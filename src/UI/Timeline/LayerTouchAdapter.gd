@@ -2,12 +2,13 @@ class_name LayerTouchAdapter
 extends Node
 
 const TOUCH_MODAL_GUARD := preload("res://src/InputAdapter/TouchModalGuard.gd")
+const GESTURE_RESOLVER := preload("res://src/UI/ProjectGallery/ProjectCardGestureResolver.gd")
 const IOS_TOUCH_TAP_SLOP_PX := 12.0
 const IOS_LAYER_SWIPE_DISTANCE_PX := 28.0
 const IOS_LAYER_SWIPE_DIRECTION_RATIO := 1.35
 const LAYER_SWIPE_MULTI_META := &"phosprite_animation_layer_swipe_multiselect"
-const IOS_TOUCH_CONTEXT_HOLD_MSEC := 650
-const IOS_TOUCH_REORDER_HOLD_MSEC := 450
+const IOS_TOUCH_DOUBLE_TAP_MSEC := 280
+const IOS_TOUCH_REORDER_HOLD_MSEC := 350
 const IOS_TOUCH_MOUSE_FILTER_META := &"phosprite_layer_touch_mouse_filter"
 const AUTO_SCROLL_MIN_SPEED := 90.0
 const AUTO_SCROLL_MAX_SPEED := 520.0
@@ -21,6 +22,7 @@ var _layer_button: LayerButton
 var _main_button: Button
 var _popup_menu: PopupMenu
 var _ios_touch_candidates: Dictionary = {}
+var _tap_resolver := GESTURE_RESOLVER.new()
 var _ios_touch_ui_mode := false
 var _active_reorder_touch := -1
 var _managed_scroll := 0.0
@@ -34,6 +36,7 @@ var _swipe_feedback_home_x := 0.0
 
 
 func _ready() -> void:
+	_tap_resolver.double_tap_window_msec = IOS_TOUCH_DOUBLE_TAP_MSEC
 	_bind_host_visibility()
 	if OS.get_name() != "iOS":
 		set_process_input(false)
@@ -72,6 +75,7 @@ func _on_host_visibility_changed() -> void:
 
 func _abort_hidden_touch_state() -> void:
 	_ios_touch_candidates.clear()
+	_tap_resolver.reset()
 	_stop_swipe_feedback()
 	_finish_reorder()
 	if _ios_touch_ui_mode:
@@ -106,6 +110,8 @@ func _process(delta: float) -> void:
 	if not is_instance_valid(_layer_button) or not _layer_button.is_visible_in_tree():
 		_abort_hidden_touch_state()
 		return
+	var now := Time.get_ticks_msec()
+	_consume_tap_actions(_tap_resolver.poll(now))
 	if _active_reorder_touch >= 0:
 		if not _ios_touch_candidates.has(_active_reorder_touch):
 			_finish_reorder()
@@ -113,33 +119,28 @@ func _process(delta: float) -> void:
 		var moving: Dictionary = _ios_touch_candidates[_active_reorder_touch]
 		_update_reorder_feedback(moving.get("position", Vector2.ZERO), delta)
 		return
-	var now := Time.get_ticks_msec()
-	for touch_index in _ios_touch_candidates:
+	for touch_index in _ios_touch_candidates.keys():
 		var candidate: Dictionary = _ios_touch_candidates[touch_index]
 		if (
 			bool(candidate.get("cancelled", false))
-			or bool(candidate.get("menu_opened", false))
+			or bool(candidate.get("reordering", false))
 			or bool(candidate.get("swipe_selected", false))
 		):
 			continue
-		if now - int(candidate.get("pressed_msec", now)) < IOS_TOUCH_CONTEXT_HOLD_MSEC:
+		if now - int(candidate.get("pressed_msec", now)) < IOS_TOUCH_REORDER_HOLD_MSEC:
 			continue
 		var origin: Vector2 = candidate.get("origin", Vector2.ZERO)
 		var position: Vector2 = candidate.get("position", origin)
 		if origin.distance_to(position) > IOS_TOUCH_TAP_SLOP_PX:
 			continue
-		var already_selected := false
-		for cel in Global.current_project.selected_cels:
-			if int(cel[1]) == _layer_button.layer_index:
-				already_selected = true
-				break
-		if not already_selected:
-			_select_layer_for_touch()
-		candidate["menu_opened"] = true
-		_ios_touch_candidates[touch_index] = candidate
-		_popup_menu.popup_on_parent(Rect2(position, Vector2.ONE))
+		_tap_resolver.reset()
+		_begin_reorder(touch_index, position)
 		break
-	if _ios_touch_candidates.is_empty():
+	if (
+		_ios_touch_candidates.is_empty()
+		and _active_reorder_touch < 0
+		and not _tap_resolver.has_pending_single_tap()
+	):
 		set_process(false)
 
 
@@ -171,16 +172,22 @@ func _active_rename_owns_touch(event: InputEventScreenTouch) -> bool:
 
 
 func _handle_ios_layer_touch(event: InputEventScreenTouch) -> bool:
+	var layer_key := str(_layer_button.layer_index)
 	if event.canceled:
 		var was_reordering := false
 		if _ios_touch_candidates.has(event.index):
 			var canceled_candidate: Dictionary = _ios_touch_candidates[event.index]
 			was_reordering = bool(canceled_candidate.get("reordering", false))
 			_ios_touch_candidates.erase(event.index)
+		_tap_resolver.pointer_cancel(layer_key)
 		if was_reordering or event.index == _active_reorder_touch:
 			_finish_reorder()
 			get_viewport().set_input_as_handled()
-		set_process(not _ios_touch_candidates.is_empty())
+		set_process(
+			not _ios_touch_candidates.is_empty()
+			or _active_reorder_touch >= 0
+			or _tap_resolver.has_pending_single_tap()
+		)
 		return was_reordering
 
 	if event.pressed:
@@ -191,15 +198,19 @@ func _handle_ios_layer_touch(event: InputEventScreenTouch) -> bool:
 		if not _is_touch_inside_visible_layer_row(event.position):
 			return false
 		_enter_ios_touch_layer_ui()
+		var now := Time.get_ticks_msec()
 		_ios_touch_candidates[event.index] = {
 			"origin": event.position,
 			"position": event.position,
-			"pressed_msec": Time.get_ticks_msec(),
+			"pressed_msec": now,
 			"cancelled": false,
 			"reordering": false,
-			"menu_opened": false,
 			"swipe_selected": false,
 		}
+		var defer_single_tap := _should_defer_layer_single_tap()
+		_consume_tap_actions(
+			_tap_resolver.pointer_down(layer_key, event.position, now, defer_single_tap)
+		)
 		set_process(true)
 		return true
 
@@ -212,27 +223,44 @@ func _handle_ios_layer_touch(event: InputEventScreenTouch) -> bool:
 		_update_reorder_feedback(event.position, 0.0)
 		_commit_reorder_if_valid()
 		_ios_touch_candidates.erase(event.index)
+		_tap_resolver.pointer_cancel(layer_key)
 		_finish_reorder()
-		set_process(not _ios_touch_candidates.is_empty())
+		set_process(
+			not _ios_touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap()
+		)
 		get_viewport().set_input_as_handled()
 		return true
 
 	_ios_touch_candidates.erase(event.index)
-	set_process(not _ios_touch_candidates.is_empty())
-	if bool(candidate.get("menu_opened", false)) or bool(candidate.get("swipe_selected", false)):
+	if bool(candidate.get("swipe_selected", false)):
+		_tap_resolver.pointer_cancel(layer_key)
+		set_process(
+			not _ios_touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap()
+		)
 		get_viewport().set_input_as_handled()
 		return true
 	if bool(candidate.get("cancelled", false)):
+		_tap_resolver.pointer_cancel(layer_key)
+		set_process(
+			not _ios_touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap()
+		)
 		return true
 	var origin: Vector2 = candidate.get("origin", event.position)
 	if origin.distance_to(event.position) > IOS_TOUCH_TAP_SLOP_PX:
+		_tap_resolver.pointer_cancel(layer_key)
+		set_process(
+			not _ios_touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap()
+		)
 		return true
 
-	_select_layer_for_touch()
-	# A tap always exits swipe multi-selection and focuses just this layer.
-	var project: Project = Global.current_project
-	if is_instance_valid(project) and project.has_meta(LAYER_SWIPE_MULTI_META):
-		project.remove_meta(LAYER_SWIPE_MULTI_META)
+	_consume_tap_actions(
+		_tap_resolver.pointer_up(layer_key, event.position, Time.get_ticks_msec())
+	)
+	set_process(
+		not _ios_touch_candidates.is_empty()
+		or _active_reorder_touch >= 0
+		or _tap_resolver.has_pending_single_tap()
+	)
 	get_viewport().set_input_as_handled()
 	return true
 
@@ -240,17 +268,16 @@ func _handle_ios_layer_touch(event: InputEventScreenTouch) -> bool:
 func _handle_ios_layer_drag(event: InputEventScreenDrag) -> bool:
 	if not _ios_touch_candidates.has(event.index):
 		return false
+	var layer_key := str(_layer_button.layer_index)
 	var candidate: Dictionary = _ios_touch_candidates[event.index]
 	if bool(candidate.get("cancelled", false)):
 		return false
 	if _is_opacity_slider_active():
 		candidate["cancelled"] = true
 		_ios_touch_candidates[event.index] = candidate
+		_tap_resolver.pointer_cancel(layer_key)
 		return false
 	if bool(candidate.get("swipe_selected", false)):
-		get_viewport().set_input_as_handled()
-		return true
-	if bool(candidate.get("menu_opened", false)):
 		get_viewport().set_input_as_handled()
 		return true
 	candidate["position"] = event.position
@@ -269,6 +296,7 @@ func _handle_ios_layer_drag(event: InputEventScreenDrag) -> bool:
 	if _is_layer_selection_swipe(delta, held_msec):
 		candidate["swipe_selected"] = true
 		_ios_touch_candidates[event.index] = candidate
+		_tap_resolver.pointer_cancel(layer_key)
 		_toggle_swipe_layer_selection()
 		# Feedback is visual only: slide the name button briefly, then spring
 		# back. Do not reorder or translate the actual layer container.
@@ -280,6 +308,7 @@ func _handle_ios_layer_drag(event: InputEventScreenDrag) -> bool:
 		and (origin.distance_to(event.position) > IOS_TOUCH_TAP_SLOP_PX)
 	):
 		_ios_touch_candidates[event.index] = candidate
+		_tap_resolver.reset()
 		_begin_reorder(event.index, event.position)
 		get_viewport().set_input_as_handled()
 		return true
@@ -292,6 +321,7 @@ func _handle_ios_layer_drag(event: InputEventScreenDrag) -> bool:
 			return true
 		candidate["cancelled"] = true
 		_ios_touch_candidates[event.index] = candidate
+		_tap_resolver.pointer_cancel(layer_key)
 		# Before reorder ownership, vertical movement belongs to the Timeline ScrollContainer.
 		return false
 	_ios_touch_candidates[event.index] = candidate
@@ -299,11 +329,10 @@ func _handle_ios_layer_drag(event: InputEventScreenDrag) -> bool:
 
 
 static func _is_layer_selection_swipe(delta: Vector2, held_msec: int) -> bool:
-	# Horizontal layer selection must take priority even if a deliberate swipe
-	# crosses the 450 ms reorder threshold. Only a stationary 650 ms hold or
-	# a predominantly vertical hold-and-move gesture should start reordering.
+	# Horizontal layer selection takes priority before the 350 ms reorder hold.
+	# Stationary holds (and held drags) start reordering instead.
 	return (
-		held_msec < IOS_TOUCH_CONTEXT_HOLD_MSEC
+		held_msec < IOS_TOUCH_REORDER_HOLD_MSEC
 		and absf(delta.x) >= IOS_LAYER_SWIPE_DISTANCE_PX
 		and absf(delta.x) >= absf(delta.y) * IOS_LAYER_SWIPE_DIRECTION_RATIO
 	)
@@ -479,7 +508,9 @@ func _finish_reorder() -> void:
 	_reorder_data.clear()
 	_drop_target = null
 	_drop_local_position = Vector2.ZERO
-	set_process(false)
+	set_process(
+		not _ios_touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap()
+	)
 	_clear_drop_highlight()
 	_clear_reorder_preview()
 	_clear_source_outline()
@@ -556,6 +587,53 @@ func _is_touch_inside_visible_layer_row(screen_position: Vector2) -> bool:
 func _select_layer_for_touch() -> void:
 	Global.transform_content_confirmed.emit()
 	_layer_button._select_current_layer()
+
+
+func _is_this_layer_selected() -> bool:
+	var project: Project = Global.current_project
+	if not is_instance_valid(project) or not is_instance_valid(_layer_button):
+		return false
+	for cel in project.selected_cels:
+		if int(cel[1]) == _layer_button.layer_index:
+			return true
+	return false
+
+
+func _selected_layer_count() -> int:
+	var project: Project = Global.current_project
+	if not is_instance_valid(project):
+		return 0
+	var unique_layers := {}
+	for cel in project.selected_cels:
+		unique_layers[int(cel[1])] = true
+	return unique_layers.size()
+
+
+func _should_defer_layer_single_tap() -> bool:
+	var project: Project = Global.current_project
+	if not is_instance_valid(project):
+		return false
+	var multi_active := project.has_meta(LAYER_SWIPE_MULTI_META) or _selected_layer_count() > 1
+	return multi_active and _is_this_layer_selected()
+
+
+func _consume_tap_actions(actions: Array[Dictionary]) -> void:
+	for action: Dictionary in actions:
+		var kind := int(action.get("kind", -1))
+		var pos: Vector2 = action.get("position", Vector2.ZERO)
+		match kind:
+			GESTURE_RESOLVER.ActionKind.SINGLE_TAP:
+				_select_layer_for_touch()
+				# A tap always exits swipe multi-selection and focuses just this layer.
+				var project: Project = Global.current_project
+				if is_instance_valid(project) and project.has_meta(LAYER_SWIPE_MULTI_META):
+					project.remove_meta(LAYER_SWIPE_MULTI_META)
+			GESTURE_RESOLVER.ActionKind.DOUBLE_TAP:
+				_tap_resolver.reset()
+				if not _is_this_layer_selected():
+					_select_layer_for_touch()
+				if is_instance_valid(_popup_menu):
+					_popup_menu.popup_on_parent(Rect2(pos, Vector2.ONE))
 
 
 func _animate_swipe_feedback(direction: float) -> void:
@@ -635,6 +713,7 @@ func _restore_pointer_layer_ui() -> void:
 	# Do not remove the native-drag suppression marker mid-gesture.
 	if not _ios_touch_candidates.is_empty():
 		return
+	_tap_resolver.reset()
 	_stop_swipe_feedback()
 	if not _ios_touch_ui_mode:
 		return

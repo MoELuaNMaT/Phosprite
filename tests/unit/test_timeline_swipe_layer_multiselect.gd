@@ -28,16 +28,16 @@ func test_animation_layer_swipes_require_horizontal_direction_and_no_hold() -> v
 		"short pointer jitter cannot toggle layers",
 	)
 	check_true(
-		ANIMATION_GESTURES._is_layer_selection_swipe(Vector2(35, 10), 500),
-		"slow horizontal deselection must not become group reorder after 450ms",
+		ANIMATION_GESTURES._is_layer_selection_swipe(Vector2(35, 10), 300),
+		"horizontal swipe before 350ms reorder hold selects layer",
 	)
 	check_true(
-		not ANIMATION_GESTURES._is_layer_selection_swipe(Vector2(35, 10), 650),
-		"stationary long-press context ownership takes priority at 650ms",
+		not ANIMATION_GESTURES._is_layer_selection_swipe(Vector2(35, 10), 350),
+		"350ms hold belongs to reorder rather than swipe selection",
 	)
 	check_true(
-		not ANIMATION_GESTURES._is_layer_selection_swipe(Vector2(10, 35), 500),
-		"held vertical movement remains eligible for intentional layer reorder",
+		not ANIMATION_GESTURES._is_layer_selection_swipe(Vector2(10, 35), 300),
+		"vertical movement belongs to scroll or reorder",
 	)
 
 
@@ -89,7 +89,12 @@ func test_animation_swipe_selection_uses_shared_layer_model_and_resets_on_tap() 
 		source, "project.remove_meta(LAYER_SWIPE_MULTI_META)", "a normal tap exits swipe selection"
 	)
 	check_has(source, "Global.cel_switched.emit()", "empty selection updates the button visuals")
-	check_has(source, 'candidate.get("menu_opened", false)', "long-press popups remain active")
+	check_has(
+		source, "GESTURE_RESOLVER.ActionKind.DOUBLE_TAP:", "double-tap context popups remain active"
+	)
+	check_has(
+		source, "_should_defer_layer_single_tap()", "multi-selected layers defer single tap"
+	)
 	check_has(source, "_build_layer_drag_data", "existing hold-and-drag behavior remains")
 
 

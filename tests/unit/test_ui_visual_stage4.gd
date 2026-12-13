@@ -83,5 +83,5 @@ func test_stage4_preserves_36px_existing_timeline_cells() -> void:
 	check_has(scene, "custom_minimum_size = Vector2(36, 36)", "frame cells stay 36 by 36")
 	var layer_touch := FileAccess.get_file_as_string("res://src/UI/Timeline/LayerTouchAdapter.gd")
 	check_has(
-		layer_touch, "IOS_TOUCH_REORDER_HOLD_MSEC := 450", "layer reorder gesture stays 450ms"
+		layer_touch, "IOS_TOUCH_REORDER_HOLD_MSEC := 350", "layer reorder gesture uses 350ms"
 	)

@@ -22,16 +22,26 @@ func test_layer_direct_touch_single_tap_selects_existing_layer_path() -> void:
 
 
 func test_layer_double_touch_selects_then_opens_existing_context_menu() -> void:
-	var src := FileAccess.get_file_as_string(LAYER_TOUCH_SOURCE)
+	var src := FileAccess.get_file_as_string(LAYER_TOUCH_SOURCE).replace("\r\n", "\n")
 	check_eq(
 		LAYER_TOUCH_ADAPTER.IOS_TOUCH_DOUBLE_TAP_MSEC,
-		350,
-		"Layer double touch must use the established bounded double-tap window"
+		280,
+		"Layer double touch must use the 280ms double-tap window"
 	)
 	check_eq(
 		LAYER_TOUCH_ADAPTER.IOS_TOUCH_TAP_SLOP_PX,
 		12.0,
 		"Layer double touch must use the established touch slop"
+	)
+	check_has(
+		src,
+		"_should_defer_layer_single_tap()",
+		"multi-selected layers must defer single tap so double tap never exits selection"
+	)
+	check_has(
+		src,
+		"GESTURE_RESOLVER.ActionKind.DOUBLE_TAP:",
+		"double touch must dispatch through the shared gesture resolver"
 	)
 	check_has(
 		src,

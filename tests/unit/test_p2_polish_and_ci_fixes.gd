@@ -192,7 +192,11 @@ func test_p2_03_isometric_box_one_shot_signal_and_grid_single_pass_vertices() ->
 
 
 func test_p2_04_gallery_card_touch_index_480ms_long_press_and_inertial_scroll_stop() -> void:
-	check_eq(Resolver.LONG_PRESS_MSEC, 480, "Gallery long-press threshold uses 480ms iPadOS timing")
+	check_eq(
+		Resolver.DOUBLE_TAP_WINDOW_MSEC,
+		280,
+		"Gallery context menu uses 280ms double-tap window",
+	)
 	check_true(
 		GalleryScript.should_consume_tap_to_stop_scroll(260.0),
 		"fast coasting scroll consumes tap to stop momentum without opening card",

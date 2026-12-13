@@ -25,7 +25,6 @@ const GESTURE_RESOLVER := preload("res://src/UI/ProjectGallery/ProjectCardGestur
 const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
 const PhospriteTokens := preload("res://src/UI/DesignSystem/PhospriteTokens.gd")
 const QIcons := preload("res://src/UI/DesignSystem/PhospriteQIcons.gd")
-const CONTEXT_HOLD_MSEC := 650
 const REORDER_PREVIEW_OPACITY := 0.88
 const AUTO_SCROLL_MIN_SPEED := 90.0
 const AUTO_SCROLL_MAX_SPEED := 520.0
@@ -68,7 +67,6 @@ var _reorder_preview: Control = null
 func _ready() -> void:
 	if DisplayServer.is_touchscreen_available() or OS.get_name() == "iOS":
 		add_layer_button.mouse_filter = Control.MOUSE_FILTER_PASS
-	_gesture_resolver.long_press_msec = CONTEXT_HOLD_MSEC
 	_setup_context_menu()
 	layer_opacity_slider.value_changed.connect(_on_layer_opacity_changed)
 	layer_visibility_button.pressed.connect(_on_layer_visibility_pressed)
@@ -179,6 +177,7 @@ func set_project(project: Project) -> void:
 func refresh() -> void:
 	if not is_instance_valid(layer_row):
 		return
+	_gesture_resolver.reset()
 	_finish_card_reorder()
 	_cards_by_layer.clear()
 	_brackets_by_layer.clear()
@@ -526,9 +525,19 @@ func _on_add_layer_pressed() -> void:
 		Global.animation_timeline.add_default_pixel_layer()
 
 
+func _should_defer_card_single_tap(layer_index: int) -> bool:
+	if not _is_valid_card_layer(layer_index):
+		return false
+	var multi_active := multiselect_mode or _selected_layer_indices().size() > 1
+	return multi_active and _is_layer_selected(layer_index)
+
+
 func _on_card_pointer_down(layer_index: int, position: Vector2, timestamp_msec: int) -> void:
+	var defer_single_tap := _should_defer_card_single_tap(layer_index)
 	_consume_gesture_actions(
-		_gesture_resolver.pointer_down(str(layer_index), position, timestamp_msec)
+		_gesture_resolver.pointer_down(
+			str(layer_index), position, timestamp_msec, defer_single_tap
+		)
 	)
 
 
@@ -744,6 +753,7 @@ func _setup_context_menu() -> void:
 func _show_card_context_menu(layer_index: int, position: Vector2) -> void:
 	if not _is_valid_context_layer(layer_index):
 		return
+	_gesture_resolver.reset()
 	_context_layer_index = layer_index
 	# Preserve an existing multi-selection; otherwise target the card under the finger.
 	if not _is_layer_selected(layer_index):
@@ -927,15 +937,27 @@ func _on_context_action(action: int) -> void:
 
 func _consume_gesture_actions(actions: Array[Dictionary]) -> void:
 	for action: Dictionary in actions:
-		var layer_index := int(str(action.get("path", "-1")))
+		var raw_path := str(action.get("path", ""))
+		var kind := int(action.get("kind", -1))
+		var position: Vector2 = action.get("position", Vector2.ZERO)
+		if raw_path.begins_with("folder:"):
+			var folder_index := int(raw_path.trim_prefix("folder:"))
+			if not _is_valid_context_layer(folder_index):
+				continue
+			match kind:
+				GESTURE_RESOLVER.ActionKind.SINGLE_TAP:
+					_on_group_select_requested(folder_index)
+				GESTURE_RESOLVER.ActionKind.DOUBLE_TAP:
+					_show_card_context_menu(folder_index, position)
+			continue
+		var layer_index := int(raw_path)
 		if not _is_valid_card_layer(layer_index):
 			continue
-		var kind := int(action.get("kind", -1))
 		match kind:
 			GESTURE_RESOLVER.ActionKind.SINGLE_TAP:
 				_on_resolved_single_tap(layer_index)
-			GESTURE_RESOLVER.ActionKind.LONG_PRESS:
-				_show_card_context_menu(layer_index, action.get("position", Vector2.ZERO))
+			GESTURE_RESOLVER.ActionKind.DOUBLE_TAP:
+				_show_card_context_menu(layer_index, position)
 
 
 func _on_resolved_single_tap(layer_index: int) -> void:
@@ -1281,7 +1303,11 @@ func _create_group_folder_card(project: Project, group: GroupLayer) -> PanelCont
 	card.name = &"GroupFolderCard"
 	card.custom_minimum_size = Vector2(104.0, 122.0)
 	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.mouse_filter = (
+		Control.MOUSE_FILTER_PASS
+		if DisplayServer.is_touchscreen_available() or OS.get_name() == "iOS"
+		else Control.MOUSE_FILTER_STOP
+	)
 	card.modulate.a = 1.0 if group.visible else 0.55
 	var layer_index := group.index
 	var selected := (
@@ -1366,20 +1392,7 @@ func _create_group_folder_card(project: Project, group: GroupLayer) -> PanelCont
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(name_label)
 
-	var hold_timer := Timer.new()
-	hold_timer.name = &"FolderHoldTimer"
-	hold_timer.one_shot = true
-	hold_timer.wait_time = float(CONTEXT_HOLD_MSEC) / 1000.0
-	hold_timer.timeout.connect(
-		func():
-			card.set_meta(&"phosprite_folder_hold_fired", true)
-			var hold_pos: Vector2 = card.get_meta(
-				&"phosprite_folder_press_pos", card.get_global_rect().get_center()
-			)
-			_show_card_context_menu(layer_index, hold_pos)
-	)
-	card.add_child(hold_timer)
-	card.gui_input.connect(_on_group_card_gui_input.bind(card, hold_timer, layer_index))
+	card.gui_input.connect(_on_group_card_gui_input.bind(card, layer_index))
 	return card
 
 
@@ -1398,42 +1411,81 @@ func _apply_folder_card_style(card: Control, selected: bool) -> void:
 	card.add_theme_stylebox_override(&"panel", style)
 
 
-func _on_group_card_gui_input(
-	event: InputEvent, card: Control, hold_timer: Timer, layer_index: int
-) -> void:
+func _on_group_card_gui_input(event: InputEvent, card: Control, layer_index: int) -> void:
+	var folder_key := "folder:%d" % layer_index
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		card.set_meta(&"phosprite_folder_last_touch_msec", Time.get_ticks_msec())
+		card.set_meta(&"phosprite_folder_last_touch_pos", touch.position)
+		if touch.canceled:
+			card.set_meta(&"phosprite_folder_pointer_active", false)
+			_gesture_resolver.pointer_cancel(folder_key)
+			return
+		var global_pos := card.get_global_transform_with_canvas() * touch.position
+		if touch.pressed:
+			card.set_meta(&"phosprite_folder_pointer_active", true)
+			card.set_meta(&"phosprite_folder_origin", touch.position)
+			_consume_gesture_actions(
+				_gesture_resolver.pointer_down(folder_key, global_pos, Time.get_ticks_msec(), false)
+			)
+		elif bool(card.get_meta(&"phosprite_folder_pointer_active", false)):
+			card.set_meta(&"phosprite_folder_pointer_active", false)
+			_consume_gesture_actions(
+				_gesture_resolver.pointer_up(folder_key, global_pos, Time.get_ticks_msec())
+			)
+		return
+	if event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		card.set_meta(&"phosprite_folder_last_touch_msec", Time.get_ticks_msec())
+		card.set_meta(&"phosprite_folder_last_touch_pos", drag.position)
+		if bool(card.get_meta(&"phosprite_folder_pointer_active", false)):
+			var origin: Vector2 = card.get_meta(&"phosprite_folder_origin", drag.position)
+			if drag.position.distance_to(origin) > SingleFrameLayerCard.DRAG_CANCEL_DISTANCE:
+				card.set_meta(&"phosprite_folder_pointer_active", false)
+				_gesture_resolver.pointer_cancel(folder_key)
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			hold_timer.stop()
+			card.set_meta(&"phosprite_folder_pointer_active", false)
+			_gesture_resolver.pointer_cancel(folder_key)
 			_show_card_context_menu(layer_index, get_global_mouse_position())
 			get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.pressed:
-				card.set_meta(&"phosprite_folder_hold_fired", false)
-				card.set_meta(&"phosprite_folder_press_pos", mb.global_position)
-				if mb.double_click:
-					hold_timer.stop()
-					_on_group_toggle_expand_requested(layer_index)
-				else:
-					hold_timer.start()
-			else:
-				hold_timer.stop()
-				if not bool(card.get_meta(&"phosprite_folder_hold_fired", false)):
-					_on_group_select_requested(layer_index)
-	elif event is InputEventScreenTouch:
-		var touch := event as InputEventScreenTouch
-		if touch.pressed:
-			card.set_meta(&"phosprite_folder_hold_fired", false)
-			card.set_meta(&"phosprite_folder_press_pos", touch.position)
-			hold_timer.start()
-		else:
-			hold_timer.stop()
-			var start_pos: Vector2 = card.get_meta(&"phosprite_folder_press_pos", touch.position)
-			if (
-				not bool(card.get_meta(&"phosprite_folder_hold_fired", false))
-				and start_pos.distance_to(touch.position) <= 16.0
+			var last_touch_msec := int(card.get_meta(&"phosprite_folder_last_touch_msec", -1))
+			var last_touch_pos: Vector2 = card.get_meta(
+				&"phosprite_folder_last_touch_pos", Vector2.ZERO
+			)
+			if SingleFrameLayerCard._should_suppress_mouse_after_touch(
+				Time.get_ticks_msec(), last_touch_msec, mb.position, last_touch_pos
 			):
-				_on_group_select_requested(layer_index)
+				get_viewport().set_input_as_handled()
+				return
+			var global_pos := card.get_global_transform_with_canvas() * mb.position
+			if mb.pressed:
+				card.set_meta(&"phosprite_folder_pointer_active", true)
+				card.set_meta(&"phosprite_folder_origin", mb.position)
+				_consume_gesture_actions(
+					_gesture_resolver.pointer_down(
+						folder_key, global_pos, Time.get_ticks_msec(), false
+					)
+				)
+			elif bool(card.get_meta(&"phosprite_folder_pointer_active", false)):
+				card.set_meta(&"phosprite_folder_pointer_active", false)
+				_consume_gesture_actions(
+					_gesture_resolver.pointer_up(folder_key, global_pos, Time.get_ticks_msec())
+				)
+		return
+	if event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if (
+			(mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
+			and bool(card.get_meta(&"phosprite_folder_pointer_active", false))
+		):
+			var origin: Vector2 = card.get_meta(&"phosprite_folder_origin", mm.position)
+			if mm.position.distance_to(origin) > SingleFrameLayerCard.DRAG_CANCEL_DISTANCE:
+				card.set_meta(&"phosprite_folder_pointer_active", false)
+				_gesture_resolver.pointer_cancel(folder_key)
 
 
 func _on_group_select_requested(layer_index: int) -> void:

@@ -5,8 +5,10 @@ signal select_requested(layer_index: int)
 signal toggle_expand_requested(layer_index: int)
 signal context_requested(layer_index: int, screen_position: Vector2)
 
+const GESTURE_RESOLVER := preload("res://src/UI/ProjectGallery/ProjectCardGestureResolver.gd")
+const CARD_SCRIPT := preload("res://src/UI/Timeline/SingleFrameLayerCard.gd")
 const BRACKET_HEIGHT := 28.0
-const LONG_PRESS_MSEC := 600
+const TAP_CANCEL_DISTANCE_PX := 16.0
 
 var group_layer: GroupLayer
 var layer_index := -1
@@ -15,9 +17,11 @@ var _expanded := true
 var _header_pill: PanelContainer
 var _expand_button: Button
 var _name_button: Button
-var _long_press_timer: Timer
-var _press_screen_pos := Vector2.ZERO
-var _long_press_fired := false
+var _gesture_resolver := GESTURE_RESOLVER.new()
+var _pointer_active := false
+var _pointer_origin := Vector2.ZERO
+var _last_touch_msec := -1
+var _last_touch_position := Vector2.ZERO
 
 @onready var line := %BracketLine as Line2D
 @onready var label := %FolderName as Label
@@ -56,6 +60,8 @@ func _exit_tree() -> void:
 
 
 func _disconnect_layer() -> void:
+	_pointer_active = false
+	_gesture_resolver.reset()
 	if not is_instance_valid(group_layer):
 		group_layer = null
 		layer_index = -1
@@ -152,12 +158,6 @@ func _ensure_interactive_header() -> void:
 	_name_button.gui_input.connect(_on_name_gui_input)
 	row.add_child(_name_button)
 
-	_long_press_timer = Timer.new()
-	_long_press_timer.one_shot = true
-	_long_press_timer.wait_time = float(LONG_PRESS_MSEC) / 1000.0
-	_long_press_timer.timeout.connect(_on_long_press_timeout)
-	_header_pill.add_child(_long_press_timer)
-
 	add_child(_header_pill)
 	_update_pill_style()
 
@@ -197,40 +197,85 @@ func _on_expand_pressed() -> void:
 func _on_name_gui_input(event: InputEvent) -> void:
 	if layer_index < 0:
 		return
+	var key := str(layer_index)
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		_last_touch_msec = Time.get_ticks_msec()
+		_last_touch_position = touch.position
+		if touch.canceled:
+			_pointer_active = false
+			_gesture_resolver.pointer_cancel(key)
+			return
+		var global_pos := _name_global_pos(touch.position)
+		if touch.pressed:
+			_pointer_active = true
+			_pointer_origin = touch.position
+			_consume_bracket_actions(
+				_gesture_resolver.pointer_down(key, global_pos, Time.get_ticks_msec(), false)
+			)
+		elif _pointer_active:
+			_pointer_active = false
+			_consume_bracket_actions(
+				_gesture_resolver.pointer_up(key, global_pos, Time.get_ticks_msec())
+			)
+		return
+	if event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		_last_touch_msec = Time.get_ticks_msec()
+		_last_touch_position = drag.position
+		if _pointer_active and drag.position.distance_to(_pointer_origin) > TAP_CANCEL_DISTANCE_PX:
+			_pointer_active = false
+			_gesture_resolver.pointer_cancel(key)
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			if is_instance_valid(_long_press_timer):
-				_long_press_timer.stop()
+			_pointer_active = false
+			_gesture_resolver.pointer_cancel(key)
 			context_requested.emit(layer_index, get_global_mouse_position())
 			get_viewport().set_input_as_handled()
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			if CARD_SCRIPT._should_suppress_mouse_after_touch(
+				Time.get_ticks_msec(), _last_touch_msec, mb.position, _last_touch_position
+			):
+				get_viewport().set_input_as_handled()
+				return
+			var global_pos := _name_global_pos(mb.position)
 			if mb.pressed:
-				_long_press_fired = false
-				_press_screen_pos = mb.global_position
-				if is_instance_valid(_long_press_timer):
-					_long_press_timer.start()
-			else:
-				if is_instance_valid(_long_press_timer):
-					_long_press_timer.stop()
-				if not _long_press_fired:
-					select_requested.emit(layer_index)
-	elif event is InputEventScreenTouch:
-		var touch := event as InputEventScreenTouch
-		if touch.pressed:
-			_long_press_fired = false
-			_press_screen_pos = touch.position
-			if is_instance_valid(_long_press_timer):
-				_long_press_timer.start()
-		else:
-			if is_instance_valid(_long_press_timer):
-				_long_press_timer.stop()
-			if not _long_press_fired and _press_screen_pos.distance_to(touch.position) <= 16.0:
-				select_requested.emit(layer_index)
-
-
-func _on_long_press_timeout() -> void:
-	if layer_index < 0:
+				_pointer_active = true
+				_pointer_origin = mb.position
+				_consume_bracket_actions(
+					_gesture_resolver.pointer_down(key, global_pos, Time.get_ticks_msec(), false)
+				)
+			elif _pointer_active:
+				_pointer_active = false
+				_consume_bracket_actions(
+					_gesture_resolver.pointer_up(key, global_pos, Time.get_ticks_msec())
+				)
 		return
-	_long_press_fired = true
-	context_requested.emit(layer_index, _press_screen_pos)
+	if event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if (
+			(mm.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0
+			and _pointer_active
+			and mm.position.distance_to(_pointer_origin) > TAP_CANCEL_DISTANCE_PX
+		):
+			_pointer_active = false
+			_gesture_resolver.pointer_cancel(key)
+
+
+func _name_global_pos(local_position: Vector2) -> Vector2:
+	if is_instance_valid(_name_button):
+		return _name_button.get_global_transform_with_canvas() * local_position
+	return get_global_transform_with_canvas() * local_position
+
+
+func _consume_bracket_actions(actions: Array[Dictionary]) -> void:
+	for action: Dictionary in actions:
+		var kind := int(action.get("kind", -1))
+		match kind:
+			GESTURE_RESOLVER.ActionKind.SINGLE_TAP:
+				select_requested.emit(layer_index)
+			GESTURE_RESOLVER.ActionKind.DOUBLE_TAP:
+				_gesture_resolver.reset()
+				context_requested.emit(layer_index, action.get("position", Vector2.ZERO))

@@ -16,7 +16,7 @@ const PixelDraw := preload("res://src/UI/DesignSystem/PhospriteDraw.gd")
 const DRAG_CANCEL_DISTANCE := 24.0
 const SWIPE_DOWN_DISTANCE := 28.0
 const SWIPE_DOWN_DIRECTION_RATIO := 1.35
-const REORDER_HOLD_MSEC := 450
+const REORDER_HOLD_MSEC := 350
 const REORDER_SLOP_PX := 12.0
 const SYNTHETIC_MOUSE_SUPPRESSION_MSEC := 500
 const SELECTED_OUTLINE_COLOR := Color(0.36, 0.72, 1.0, 0.98)
@@ -31,6 +31,7 @@ var _pointer_active := false
 var _reordering := false
 var _selection_outline_visible := false
 var _pointer_origin := Vector2.ZERO
+var _pointer_current_pos := Vector2.ZERO
 var _pointer_pressed_msec := -1
 var _last_touch_msec := -1
 var _last_touch_position := Vector2.ZERO
@@ -45,6 +46,7 @@ func _ready() -> void:
 	# Selection is drawn from Project.selected_cels, never the transient Button
 	# pressed state. Otherwise pressing a selected card briefly hides its frame.
 	toggle_mode = false
+	set_process(false)
 	gui_input.connect(_on_gui_input)
 	if not Global.cel_switched.is_connected(_sync_selected):
 		Global.cel_switched.connect(_sync_selected)
@@ -97,6 +99,25 @@ func setup(project: Project, new_layer_index: int, new_frame_index: int) -> void
 	_sync_selected()
 
 
+func _process(_delta: float) -> void:
+	if not _pointer_active or _reordering or _pointer_pressed_msec < 0:
+		set_process(false)
+		return
+	if not is_visible_in_tree():
+		_cancel_active_gestures()
+		return
+	if (
+		Time.get_ticks_msec() - _pointer_pressed_msec >= REORDER_HOLD_MSEC
+		and _pointer_current_pos.distance_to(_pointer_origin) <= REORDER_SLOP_PX
+	):
+		_pointer_active = false
+		_reordering = true
+		_pointer_pressed_msec = -1
+		set_process(false)
+		pointer_cancel.emit(layer_index)
+		reorder_started.emit(layer_index, _to_global_position(_pointer_current_pos))
+
+
 func _disconnect_bound_data() -> void:
 	if is_instance_valid(_layer) and _layer.name_changed.is_connected(_on_layer_name_changed):
 		_layer.name_changed.disconnect(_on_layer_name_changed)
@@ -108,9 +129,11 @@ func _disconnect_bound_data() -> void:
 	_pointer_active = false
 	_reordering = false
 	_pointer_pressed_msec = -1
+	set_process(false)
 
 
 func _cancel_active_gestures() -> void:
+	set_process(false)
 	if _pointer_active:
 		_pointer_active = false
 		_pointer_pressed_msec = -1
@@ -196,11 +219,14 @@ func _begin_pointer(local_position: Vector2) -> void:
 	_pointer_active = true
 	_reordering = false
 	_pointer_origin = local_position
+	_pointer_current_pos = local_position
 	_pointer_pressed_msec = Time.get_ticks_msec()
+	set_process(true)
 	pointer_down.emit(layer_index, _to_global_position(local_position), _pointer_pressed_msec)
 
 
 func _finish_pointer(local_position: Vector2) -> bool:
+	set_process(false)
 	if _reordering:
 		_reordering = false
 		_pointer_pressed_msec = -1
@@ -215,6 +241,7 @@ func _finish_pointer(local_position: Vector2) -> bool:
 
 
 func _maybe_cancel_pointer(local_position: Vector2) -> bool:
+	_pointer_current_pos = local_position
 	if _reordering:
 		reorder_updated.emit(layer_index, _to_global_position(local_position))
 		return true
@@ -227,6 +254,7 @@ func _maybe_cancel_pointer(local_position: Vector2) -> bool:
 	if _is_downward_selection_swipe(delta) and held_msec < REORDER_HOLD_MSEC:
 		_pointer_active = false
 		_pointer_pressed_msec = -1
+		set_process(false)
 		pointer_cancel.emit(layer_index)
 		swipe_selection.emit(layer_index)
 		return true
@@ -237,6 +265,7 @@ func _maybe_cancel_pointer(local_position: Vector2) -> bool:
 	):
 		_pointer_active = false
 		_reordering = true
+		set_process(false)
 		pointer_cancel.emit(layer_index)
 		reorder_started.emit(layer_index, _to_global_position(local_position))
 		return true
@@ -247,6 +276,7 @@ func _maybe_cancel_pointer(local_position: Vector2) -> bool:
 		return false
 	_pointer_active = false
 	_pointer_pressed_msec = -1
+	set_process(false)
 	pointer_cancel.emit(layer_index)
 	return false
 

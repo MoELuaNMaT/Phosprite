@@ -116,11 +116,16 @@ func test_wave2_palette_and_color_picker_source_contracts() -> void:
 	)
 
 	var picker_src := FileAccess.get_file_as_string(COLOR_PICKER_PATH).replace("\r\n", "\n")
-	check_has(
-		picker_src,
-		"color_switch.reparent(sampler_cont)",
-		"ColorPicker should restore foreground/background swap in visible sampler row"
+	check_true(
+		not picker_src.contains("color_switch.reparent(sampler_cont)"),
+		"ColorPicker should not place swap button between foreground and background colors",
 	)
-	check_has(picker_src, '&"defaults"', "ColorPicker should route black/white reset on touch")
-	check_has(picker_src, '&"average"', "ColorPicker should route average color copy on touch")
+	check_true(
+		not picker_src.contains("color_defaults.reparent(sampler_cont)"),
+		"ColorPicker should not place black/white reset button in visible sampler row",
+	)
+	check_true(
+		not picker_src.contains("copy_average.reparent(sampler_cont)"),
+		"ColorPicker should not place average color button in visible sampler row",
+	)
 	check_has(picker_src, "hex_visible = true", "ColorPicker numeric popup should expose Hex input")

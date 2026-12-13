@@ -156,29 +156,11 @@ func _ready() -> void:
 		button.custom_minimum_size = Vector2(32.0, 28.0)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	if is_instance_valid(color_switch):
-		color_switch.reparent(sampler_cont)
-		color_switch.visible = true
-		color_switch.custom_minimum_size = Vector2(22.0, 28.0)
-		color_switch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		color_switch.ignore_texture_size = true
-		color_switch.stretch_mode = TextureButton.STRETCH_KEEP_CENTERED
-	if is_instance_valid(color_defaults):
-		color_defaults.reparent(sampler_cont)
-		_configure_color_defaults_button()
-	if is_instance_valid(copy_average):
-		copy_average.reparent(sampler_cont)
-		_configure_copy_average_button()
+	for hidden_button: Control in [color_switch, color_defaults, copy_average]:
+		if is_instance_valid(hidden_button):
+			hidden_button.visible = false
 	sampler_cont.move_child(left_color_button, 1)
-	if is_instance_valid(color_switch):
-		sampler_cont.move_child(color_switch, 2)
-		sampler_cont.move_child(right_color_button, 3)
-		if is_instance_valid(color_defaults):
-			sampler_cont.move_child(color_defaults, 4)
-		if is_instance_valid(copy_average):
-			sampler_cont.move_child(copy_average, 5)
-	else:
-		sampler_cont.move_child(right_color_button, 2)
+	sampler_cont.move_child(right_color_button, 2)
 	# ColorRect nodes were designed for the old 42x32 buttons. Anchor them to
 	# the live button bounds instead of keeping their old absolute 38x28 rects.
 	_configure_tool_color_swatch(left_color_button, left_color_rect)
@@ -263,50 +245,6 @@ func _configure_tool_color_swatch(button: Button, swatch: ColorRect) -> void:
 	swatch.offset_bottom = -2.0
 	swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ensure_active_color_highlight(button)
-
-
-func _configure_color_defaults_button() -> void:
-	if not is_instance_valid(color_defaults):
-		return
-	color_defaults.visible = true
-	color_defaults.custom_minimum_size = Vector2(22.0, 28.0)
-	color_defaults.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var black_rect := color_defaults.get_node_or_null(^"ColorRectBlack") as ColorRect
-	if is_instance_valid(black_rect):
-		black_rect.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		black_rect.anchor_left = 0.15
-		black_rect.anchor_top = 0.18
-		black_rect.anchor_right = 0.48
-		black_rect.anchor_bottom = 0.82
-		black_rect.offset_left = 0.0
-		black_rect.offset_top = 0.0
-		black_rect.offset_right = 0.0
-		black_rect.offset_bottom = 0.0
-	var white_rect := color_defaults.get_node_or_null(^"ColorRectWhite") as ColorRect
-	if is_instance_valid(white_rect):
-		white_rect.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		white_rect.anchor_left = 0.52
-		white_rect.anchor_top = 0.18
-		white_rect.anchor_right = 0.85
-		white_rect.anchor_bottom = 0.82
-		white_rect.offset_left = 0.0
-		white_rect.offset_top = 0.0
-		white_rect.offset_right = 0.0
-		white_rect.offset_bottom = 0.0
-
-
-func _configure_copy_average_button() -> void:
-	if not is_instance_valid(copy_average):
-		return
-	copy_average.visible = true
-	copy_average.custom_minimum_size = Vector2(22.0, 28.0)
-	copy_average.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	if is_instance_valid(average_color):
-		average_color.set_anchors_preset(Control.PRESET_FULL_RECT)
-		average_color.offset_left = 4.0
-		average_color.offset_top = 4.0
-		average_color.offset_right = -4.0
-		average_color.offset_bottom = -4.0
 
 
 func _ensure_active_color_highlight(button: Button) -> Control:
@@ -754,24 +692,6 @@ func _color_control_action_at(screen_position: Vector2) -> StringName:
 	):
 		return &"right"
 	if (
-		is_instance_valid(color_switch)
-		and color_switch.is_visible_in_tree()
-		and color_switch.get_global_rect().has_point(screen_position)
-	):
-		return &"swap"
-	if (
-		is_instance_valid(color_defaults)
-		and color_defaults.is_visible_in_tree()
-		and color_defaults.get_global_rect().has_point(screen_position)
-	):
-		return &"defaults"
-	if (
-		is_instance_valid(copy_average)
-		and copy_average.is_visible_in_tree()
-		and copy_average.get_global_rect().has_point(screen_position)
-	):
-		return &"average"
-	if (
 		is_instance_valid(_screen_sampler_button)
 		and _screen_sampler_button.is_visible_in_tree()
 		and _screen_sampler_button.get_global_rect().has_point(screen_position)
@@ -792,13 +712,6 @@ func _activate_touch_color_action(action: StringName) -> void:
 			left_color_button.set_pressed_no_signal(false)
 			right_color_button.set_pressed_no_signal(true)
 			_on_left_color_button_toggled(false)
-		&"swap":
-			_on_ColorSwitch_pressed()
-		&"defaults":
-			_on_ColorDefaults_pressed()
-		&"average":
-			if is_instance_valid(average_color):
-				Tools.assign_color(average_color.color, Tools.picking_color_for)
 		&"sampler":
 			_on_ios_screen_sampler_pressed()
 
@@ -820,7 +733,7 @@ func _touch_color_controls() -> Array[Control]:
 		for child in color_buttons.find_children("*", "Control", true, false):
 			if child is Control:
 				controls.append(child as Control)
-	for control: Control in [color_switch, color_defaults, copy_average, _screen_sampler_button]:
+	for control: Control in [_screen_sampler_button]:
 		if is_instance_valid(control) and not controls.has(control):
 			controls.append(control)
 	return controls
@@ -832,9 +745,6 @@ func _touch_interactive_color_controls() -> Array[Control]:
 		expand_button,
 		left_color_button,
 		right_color_button,
-		color_switch,
-		color_defaults,
-		copy_average,
 		_screen_sampler_button,
 	]:
 		if is_instance_valid(control):
@@ -1030,7 +940,7 @@ func _refresh_warm_cartridge_chrome() -> void:
 	if not is_node_ready():
 		return
 	var mode := Stage4.active_mode()
-	for btn in [left_color_button, right_color_button, expand_button, color_defaults, copy_average]:
+	for btn in [left_color_button, right_color_button, expand_button]:
 		if is_instance_valid(btn):
 			Stage4.style_button(btn, mode)
 	_sync_active_color_buttons()

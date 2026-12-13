@@ -8,8 +8,8 @@ const LAYER_MAIN_SOURCE := "res://src/UI/Timeline/LayerMainButton.gd"
 func test_layer_touch_reorder_uses_approved_hold_and_slop() -> void:
 	check_eq(
 		LAYER_TOUCH_ADAPTER.IOS_TOUCH_REORDER_HOLD_MSEC,
-		450,
-		"Layer reorder must use the approved long-press threshold",
+		350,
+		"Layer reorder must use the 350ms long-press threshold",
 	)
 	check_eq(
 		LAYER_TOUCH_ADAPTER.IOS_TOUCH_TAP_SLOP_PX,

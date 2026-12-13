@@ -333,7 +333,7 @@ func test_single_frame_cards_show_fixed_square_checkerboard_thumbnails() -> void
 
 
 func test_single_frame_strip_is_bound_to_explicit_project_before_rendering() -> void:
-	var source := FileAccess.get_file_as_string(STRIP_SOURCE)
+	var source := FileAccess.get_file_as_string(STRIP_SOURCE).replace("\r\n", "\n")
 	check_has(
 		source,
 		"func set_project(project: Project) -> void:",
@@ -376,9 +376,9 @@ func test_single_frame_layer_selection_never_changes_the_current_frame() -> void
 
 
 func test_single_frame_visibility_uses_eye_button_and_not_double_tap() -> void:
-	var strip_source := FileAccess.get_file_as_string(STRIP_SOURCE)
-	var card_source := FileAccess.get_file_as_string(CARD_SOURCE)
-	var scene := FileAccess.get_file_as_string(STRIP_SCENE)
+	var strip_source := FileAccess.get_file_as_string(STRIP_SOURCE).replace("\r\n", "\n")
+	var card_source := FileAccess.get_file_as_string(CARD_SOURCE).replace("\r\n", "\n")
+	var scene := FileAccess.get_file_as_string(STRIP_SCENE).replace("\r\n", "\n")
 	check_has(scene, '[node name="OpacityEye" type="Button"', "eye must accept direct taps")
 	check_has(
 		scene, '[node name="OpacityEyeIcon" type="TextureRect"', "eye texture must remain visible"
@@ -439,11 +439,8 @@ func test_single_frame_visibility_uses_eye_button_and_not_double_tap() -> void:
 		"single tap detects active multi-selection so it can exit and refocus",
 	)
 	check_true(
-		(
-			not strip_source.contains("_register_double_tap")
-			and not strip_source.contains("DOUBLE_TAP_MSEC")
-		),
-		"double-tap detection must be completely removed",
+		not strip_source.contains("toggle_layer_visibility"),
+		"double-tap must open context menu rather than toggling visibility",
 	)
 	check_true(
 		not card_source.contains("func toggle_layer_visibility()"),
@@ -452,12 +449,31 @@ func test_single_frame_visibility_uses_eye_button_and_not_double_tap() -> void:
 
 
 func test_single_frame_long_press_opens_layer_menu_with_multiselect_action() -> void:
-	var source := FileAccess.get_file_as_string(STRIP_SOURCE)
-	var card_source := FileAccess.get_file_as_string(CARD_SOURCE)
-	var scene := FileAccess.get_file_as_string(STRIP_SCENE)
+	var source := FileAccess.get_file_as_string(STRIP_SOURCE).replace("\r\n", "\n")
+	var card_source := FileAccess.get_file_as_string(CARD_SOURCE).replace("\r\n", "\n")
+	var scene := FileAccess.get_file_as_string(STRIP_SCENE).replace("\r\n", "\n")
 	check_has(source, "ProjectCardGestureResolver.gd", "reuse established gesture resolver")
-	check_has(source, "long_press_msec = CONTEXT_HOLD_MSEC", "single frame sets 650 ms hold")
-	check_has(source, "_show_card_context_menu(layer_index", "long press opens context menu")
+	check_has(
+		source,
+		"GESTURE_RESOLVER.ActionKind.DOUBLE_TAP:",
+		"single frame opens context menu via double tap",
+	)
+	check_has(
+		source,
+		"_should_defer_card_single_tap(layer_index)",
+		"single frame defers tap only when tapping an already-selected card in multiselect",
+	)
+	check_has(source, "_show_card_context_menu(layer_index", "double tap opens context menu")
+	check_eq(
+		SingleFrameLayerCard.REORDER_HOLD_MSEC,
+		350,
+		"single-frame layer card reorder hold is 350ms",
+	)
+	check_has(
+		card_source,
+		"reorder_started.emit(layer_index, _to_global_position(_pointer_current_pos))",
+		"single-frame layer card lifts in-place for reorder after 350ms hold",
+	)
 	check_has(scene, 'name="LayerContextMenu"', "single frame provides a context menu")
 	check_has(source, "Clipping mask (layer to right)", "clipping uses right-hand lower layer")
 	check_true(not source.contains('tr("Move layer left (up)")'), "gesture owns upward movement")
@@ -471,7 +487,22 @@ func test_single_frame_long_press_opens_layer_menu_with_multiselect_action() -> 
 	check_has(
 		source, "if project.selected_cels.is_empty():", "swipe can clear the last selected layer"
 	)
-	check_has(card_source, "pointer_cancel.emit(layer_index)", "drag slop cancels hold for scroll")
+	check_has(card_source, "pointer_cancel.emit(layer_index)", "drag slop cancels tap for scroll")
+
+	# 真实 SingleFrameLayerCard 静止长按 >= 350ms 原地浮起测试（无需先移出 12px）
+	var card := preload("res://src/UI/Timeline/SingleFrameLayerCard.tscn").instantiate() as SingleFrameLayerCard
+	card.layer_index = 2
+	tree.root.add_child(card)
+	await tree.process_frame
+	var started_layers: Array[int] = []
+	card.reorder_started.connect(func(idx: int, _pos: Vector2) -> void: started_layers.append(idx))
+	card._begin_pointer(Vector2(20.0, 20.0))
+	card._pointer_pressed_msec = Time.get_ticks_msec() - SingleFrameLayerCard.REORDER_HOLD_MSEC - 5
+	card._process(0.016)
+	check_eq(started_layers, [2], "stationary 350ms hold must start card reorder in-place")
+	check_true(card._reordering, "card must enter reordering state after in-place lift")
+	card.queue_free()
+	await tree.process_frame
 
 
 func test_single_frame_multiselect_removes_sidebar_and_keeps_batch_actions() -> void:

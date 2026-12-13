@@ -190,6 +190,24 @@ func test_single_frame_group_bracket_and_collapsed_folder_cards() -> void:
 		bracket._on_name_gui_input(right_click)
 		check_eq(context_layers, [1], "Right-clicking FolderSelectButton emits context_requested")
 
+		bracket._gesture_resolver.reset()
+		var tap := InputEventScreenTouch.new()
+		tap.index = 0
+		tap.position = Vector2(8.0, 8.0)
+		tap.pressed = true
+		bracket._on_name_gui_input(tap)
+		tap.pressed = false
+		bracket._on_name_gui_input(tap)
+		tap.pressed = true
+		bracket._on_name_gui_input(tap)
+		tap.pressed = false
+		bracket._on_name_gui_input(tap)
+		check_eq(
+			context_layers,
+			[1, 1],
+			"Double-tapping FolderSelectButton emits context_requested without timer long-press",
+		)
+
 	bracket.queue_free()
 
 	var strip := STRIP_SCENE.instantiate() as SingleFrameLayerStrip

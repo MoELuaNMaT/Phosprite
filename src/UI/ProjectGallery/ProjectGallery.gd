@@ -122,6 +122,7 @@ func _notification(what: int) -> void:
 
 func _ready() -> void:
 	_capture_stage2_legacy()
+	_gesture_resolver.flush_pending_on_other_target = false
 	_ensure_trash_controls()
 	_ensure_undo_toast()
 	_ensure_batch_progress_overlay()
@@ -679,6 +680,7 @@ func set_multiselect_mode(enabled: bool) -> void:
 	multiselect_mode = enabled
 	# Preserve the explicit accessibility label before Stage-2 treatment.
 	multiselect_button.text = tr("Exit Multi-Select") if enabled else tr("Multi-Select")
+	_gesture_resolver.flush_pending_on_other_target = enabled
 	_gesture_resolver.reset()
 	_hide_popovers()
 	if not enabled:
@@ -986,8 +988,8 @@ func _consume_gesture_actions(actions: Array[Dictionary]) -> void:
 		match kind:
 			GestureResolverScript.ActionKind.SINGLE_TAP:
 				_on_resolved_single_tap(path)
-			GestureResolverScript.ActionKind.LONG_PRESS:
-				_on_resolved_long_press(path, position)
+			GestureResolverScript.ActionKind.DOUBLE_TAP:
+				_on_resolved_double_tap(path, position)
 
 
 func _on_resolved_single_tap(path: String) -> void:
@@ -997,10 +999,10 @@ func _on_resolved_single_tap(path: String) -> void:
 	project_open_requested.emit(path)
 
 
-func _on_resolved_long_press(path: String, position: Vector2) -> void:
-	# Long press owns the context-menu gesture. Cancel the originating card's
-	# transient Button press before showing a PopupMenu so no pressed outline can
-	# remain latched if the popup consumes the eventual finger release.
+func _on_resolved_double_tap(path: String, position: Vector2) -> void:
+	# Double tap owns the context-menu gesture. Cancel the originating card's
+	# transient press state before showing a PopupMenu so no highlight can
+	# remain latched after the popup consumes input.
 	_gesture_resolver.pointer_cancel(path)
 	var card := _find_card(path)
 	if card != null:
@@ -1118,8 +1120,16 @@ func _on_card_pointer_down(path: String, position: Vector2, timestamp_msec: int)
 	if should_consume_tap_to_stop_scroll(_scroll_velocity_px_per_sec):
 		_scroll_velocity_px_per_sec = 0.0
 		_gesture_resolver.pointer_cancel(path)
+		var card := _find_card(path)
+		if card != null:
+			card.clear_transient_press_state()
 		return
-	_consume_gesture_actions(_gesture_resolver.pointer_down(path, position, timestamp_msec))
+	# 普通态单击会跳转打开项目，或处于多选态点击已选中卡片时，需延迟 280ms 互斥屏蔽；
+	# 多选态点击未选中卡片时立即选中并在窗口内接住双击。
+	var defer_single_tap := (not multiselect_mode) or _selected_paths.has(_normalized_path(path))
+	_consume_gesture_actions(
+		_gesture_resolver.pointer_down(path, position, timestamp_msec, defer_single_tap)
+	)
 
 
 func _on_card_pointer_up(path: String, position: Vector2, timestamp_msec: int) -> void:
