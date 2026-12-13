@@ -1,7 +1,7 @@
 class_name PhospriteQIcons
 extends RefCounted
 
-## Unified Q-version (Chibi / Puffy) pixel icon loader with integer scaling.
+## Monochrome pixel icon loader with integer scaling.
 ## Standard icons: 20x20 PNG (16x16 safe box + 2px padding) -> 32x32 (2x) or 16x16 (1x).
 ## Compact icons:  16x16 PNG (12x12 safe box + 2px padding) -> 24x24 (2x) or 12x12 (1x).
 
@@ -30,6 +30,7 @@ const TOOL_PATHS := {
 	&"EllipseTool": "res://assets/graphics/q_icons/tools/ellipse.png",
 	&"IsometricBoxTool": "res://assets/graphics/q_icons/tools/isometric_box.png",
 	&"Gradient": "res://assets/graphics/q_icons/tools/gradient.png",
+	&"TilesPropertyPainter": "res://assets/graphics/q_icons/tools/tiles_property_painter.png",
 }
 
 const STANDARD_PATHS := {
@@ -71,6 +72,24 @@ const STANDARD_PATHS := {
 	&"merge_down": "res://assets/graphics/q_icons/timeline/merge_down.png",
 	&"move_up": "res://assets/graphics/q_icons/timeline/move_up.png",
 	&"move_down": "res://assets/graphics/q_icons/timeline/move_down.png",
+	&"keyframe_view_off": "res://assets/graphics/q_icons/timeline/keyframe_view_off.png",
+	&"keyframe_view_on": "res://assets/graphics/q_icons/timeline/keyframe_view_on.png",
+	&"move_frame_left": "res://assets/graphics/q_icons/timeline/move_frame_left.png",
+	&"move_frame_right": "res://assets/graphics/q_icons/timeline/move_frame_right.png",
+	&"timeline_settings": "res://assets/graphics/q_icons/timeline/settings.png",
+	&"new_layer": "res://assets/graphics/q_icons/timeline/new_layer.png",
+	&"remove_layer": "res://assets/graphics/q_icons/timeline/remove_layer.png",
+	&"copy_layer": "res://assets/graphics/q_icons/timeline/copy_layer.png",
+	&"new_group": "res://assets/graphics/q_icons/timeline/new_group.png",
+	&"layer_lock_open": "res://assets/graphics/q_icons/timeline/layer_lock_open.png",
+	&"group_collapsed": "res://assets/graphics/q_icons/timeline/group_collapsed.png",
+	&"group_expanded": "res://assets/graphics/q_icons/timeline/group_expanded.png",
+	&"layer_type": "res://assets/graphics/q_icons/timeline/layer_type.png",
+	&"eye_open": "res://assets/graphics/q_icons/timeline/eye_open.png",
+	&"eye_closed": "res://assets/graphics/q_icons/timeline/eye_closed.png",
+	&"lock_closed": "res://assets/graphics/q_icons/timeline/lock_closed.png",
+	&"cel_linked": "res://assets/graphics/q_icons/timeline/cel_linked.png",
+	&"cel_unlinked": "res://assets/graphics/q_icons/timeline/cel_unlinked.png",
 }
 
 const COMPACT_PATHS := {
@@ -81,12 +100,7 @@ const COMPACT_PATHS := {
 	&"remove_color": "res://assets/graphics/q_icons/palette/remove_color.png",
 	&"sort_colors": "res://assets/graphics/q_icons/palette/sort_colors.png",
 	&"lock_grid": "res://assets/graphics/q_icons/palette/lock_grid.png",
-	&"eye_open": "res://assets/graphics/q_icons/timeline/eye_open.png",
-	&"eye_closed": "res://assets/graphics/q_icons/timeline/eye_closed.png",
-	&"lock_closed": "res://assets/graphics/q_icons/timeline/lock_closed.png",
 	&"lock_open": "res://assets/graphics/q_icons/timeline/lock_open.png",
-	&"cel_linked": "res://assets/graphics/q_icons/timeline/cel_linked.png",
-	&"cel_unlinked": "res://assets/graphics/q_icons/timeline/cel_unlinked.png",
 	&"layer_pixel": "res://assets/graphics/q_icons/timeline/layer_pixel.png",
 	&"layer_group": "res://assets/graphics/q_icons/timeline/layer_group.png",
 	&"layer_tilemap": "res://assets/graphics/q_icons/timeline/layer_tilemap.png",

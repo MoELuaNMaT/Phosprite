@@ -247,3 +247,58 @@ static func draw_scrubby_pill(_item: CanvasItem, _bounds: Rect2, mode: StringNam
 	if mode == Tokens.LEGACY:
 		return
 	# Ultra-clean borderless vertical numeric control (no clunky slab box around "1 px" / "100 %")
+
+
+## 统一顶部轻提示 HUD（双指撤销/三指重做、图形 1:1 锁定等）为项目像素风样式，
+## 并显式继承 Global.control.theme，避免 CanvasLayer 阻断字体继承导致中文显示为方框乱码。
+static func style_hud_toast(panel: PanelContainer, label: Label) -> void:
+	if not is_instance_valid(panel):
+		return
+	var ui_theme: Theme = (
+		Global.control.theme
+		if is_instance_valid(Global.control) and Global.control.theme != null
+		else ThemeDB.get_default_theme()
+	)
+	panel.theme = ui_theme
+	var mode := active_mode()
+	if mode != Tokens.LEGACY:
+		var style: StyleBox = Stage2.make_panel(
+			mode, Tokens.TIER_M, &"elevated_surface", true, &"outline_ink", &"pixel_shadow"
+		)
+		if style != null:
+			var toast_style := style.duplicate() as StyleBox
+			var unit := clampi(Global.pixel_ui_unit, 1, 3)
+			var shadow_offset := float(PixelStyle.SHADOW_OFFSET * unit)
+			toast_style.content_margin_left = 12.0
+			toast_style.content_margin_top = 6.0
+			toast_style.content_margin_right = 12.0 + shadow_offset
+			toast_style.content_margin_bottom = 6.0 + shadow_offset
+			panel.add_theme_stylebox_override(&"panel", toast_style)
+		panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		if is_instance_valid(label):
+			label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			label.add_theme_color_override(&"font_color", Tokens.color(mode, &"text_primary"))
+			label.add_theme_font_size_override(
+				&"font_size", Tokens.scaled_font_size(Tokens.FONT_TITLE, Global.font_size)
+			)
+		return
+
+	var fallback := StyleBoxFlat.new()
+	fallback.bg_color = Color(Global.theme_base_color.darkened(0.08), 0.96)
+	fallback.border_color = Global.theme_accent_color
+	fallback.set_border_width_all(2)
+	fallback.set_corner_radius_all(0)
+	fallback.anti_aliasing = false
+	fallback.content_margin_left = 12.0
+	fallback.content_margin_right = 12.0
+	fallback.content_margin_top = 6.0
+	fallback.content_margin_bottom = 6.0
+	panel.add_theme_stylebox_override(&"panel", fallback)
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	if is_instance_valid(label):
+		label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		var text_color := ui_theme.get_color(&"font_color", &"Label")
+		label.add_theme_color_override(&"font_color", text_color)
+		label.add_theme_font_size_override(
+			&"font_size", Tokens.scaled_font_size(Tokens.FONT_TITLE, Global.font_size)
+		)

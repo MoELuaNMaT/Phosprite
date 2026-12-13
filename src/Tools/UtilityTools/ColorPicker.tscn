@@ -81,8 +81,16 @@ tooltip_text = "Current Layer — sample active layer"
 text = ""
 clip_text = true
 
+[node name="AutoReturnCheckBox" type="CheckBox" parent="ColorPicker" index="5"]
+layout_mode = 2
+tooltip_text = "Automatically switch back to the previous tool after picking a color"
+mouse_default_cursor_shape = 2
+button_pressed = true
+text = "Return to previous tool"
+
 [connection signal="item_selected" from="ColorPicker/Options" to="." method="_on_Options_item_selected"]
 [connection signal="item_selected" from="ColorPicker/ExtractFrom" to="." method="_on_ExtractFrom_item_selected"]
 
 [connection signal="pressed" from="ColorPicker/ExtractModeButtons/TopColor" to="." method="_on_extract_mode_button_pressed" binds= [0]]
 [connection signal="pressed" from="ColorPicker/ExtractModeButtons/CurrentLayer" to="." method="_on_extract_mode_button_pressed" binds= [1]]
+[connection signal="toggled" from="ColorPicker/AutoReturnCheckBox" to="." method="_on_auto_return_toggled"]

@@ -20,6 +20,7 @@ const IOS_TOUCH_TOOLTIP_META := &"phosprite_palette_touch_tooltip"
 const EXTRA_EMPTY_ROWS := 8
 const MIN_EXTRA_EMPTY_SLOTS := 48
 const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
+const TOUCH_UI_BEHAVIOR := preload("res://src/InputAdapter/TouchUIBehavior.gd")
 
 var swatches: Array[PaletteSwatch] = []
 var current_palette: Palette = null
@@ -41,6 +42,7 @@ var _ios_last_tap_msec := -1
 var _ios_last_tap_palette_index := -1
 var _ios_last_tap_position := Vector2.INF
 var _ios_last_tap_nonempty := false
+var _last_touch_msec := -1
 
 
 func _ready() -> void:
@@ -119,11 +121,22 @@ func _input(event: InputEvent) -> void:
 			_cancel_ios_touch_state()
 		return
 	if event is InputEventScreenTouch:
+		_last_touch_msec = Time.get_ticks_msec()
 		_handle_ios_palette_touch(event as InputEventScreenTouch)
 	elif event is InputEventScreenDrag:
+		_last_touch_msec = Time.get_ticks_msec()
 		_handle_ios_palette_drag(event as InputEventScreenDrag)
 	elif (event is InputEventMouseMotion or event is InputEventMouseButton) and event.device != -1:
-		_restore_pointer_palette_ui()
+		if (
+			TOUCH_UI_BEHAVIOR
+			. should_restore_pointer_mode(
+				event.device,
+				not _ios_touch_candidates.is_empty(),
+				Time.get_ticks_msec(),
+				_last_touch_msec,
+			)
+		):
+			_restore_pointer_palette_ui()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -632,6 +645,8 @@ func _enter_ios_touch_palette_ui() -> void:
 
 
 func _restore_pointer_palette_ui() -> void:
+	if not _ios_touch_candidates.is_empty():
+		return
 	if not _ios_touch_ui_mode:
 		return
 	_ios_touch_ui_mode = false

@@ -9,6 +9,10 @@ var _extract_mode_picker
 var _prev_mode := 0
 var _color_slot := 0
 var _mode := 0
+var _auto_return_to_previous_tool := true
+var _picked_in_stroke := false
+
+@onready var auto_return_checkbox := $ColorPicker/AutoReturnCheckBox as CheckBox
 
 
 func _ready() -> void:
@@ -84,19 +88,32 @@ func _set_extract_mode(index: int) -> void:
 	save_config()
 
 
+func _on_auto_return_toggled(toggled_on: bool) -> void:
+	_auto_return_to_previous_tool = toggled_on
+	update_config()
+	save_config()
+
+
 func get_config() -> Dictionary:
 	var color_slot := 0 if OS.get_name() == "iOS" else _color_slot
-	return {"color_slot": color_slot, "mode": _mode}
+	return {
+		"color_slot": color_slot,
+		"mode": _mode,
+		"auto_return": _auto_return_to_previous_tool,
+	}
 
 
 func set_config(config: Dictionary) -> void:
 	_color_slot = 0 if OS.get_name() == "iOS" else config.get("color_slot", _color_slot)
 	_mode = clampi(int(config.get("mode", _mode)), TOP_COLOR, CURRENT_LAYER)
+	_auto_return_to_previous_tool = bool(config.get("auto_return", _auto_return_to_previous_tool))
 
 
 func update_config() -> void:
 	$ColorPicker/Options.selected = _color_slot
 	$ColorPicker/ExtractFrom.selected = _mode
+	if is_instance_valid(auto_return_checkbox):
+		auto_return_checkbox.set_pressed_no_signal(_auto_return_to_previous_tool)
 	_sync_extract_mode_buttons()
 	_apply_canvas_layer_preview()
 
@@ -140,6 +157,7 @@ func _on_project_switched() -> void:
 
 func draw_start(pos: Vector2i) -> void:
 	super.draw_start(pos)
+	_picked_in_stroke = true
 	_pick_color(pos)
 
 
@@ -150,6 +168,10 @@ func draw_move(pos: Vector2i) -> void:
 
 func draw_end(pos: Vector2i) -> void:
 	super.draw_end(pos)
+	var should_revert := _picked_in_stroke and _auto_return_to_previous_tool
+	_picked_in_stroke = false
+	if should_revert and tool_slot != null:
+		Tools.revert_to_previous_tool.call_deferred(tool_slot.button)
 
 
 func _pick_color(pos: Vector2i) -> void:

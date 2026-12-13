@@ -14,8 +14,12 @@ const LONG_PRESS_COLOR_INDICATOR := preload("res://src/UI/Canvas/LongPressColorI
 const TOUCH_TRANSFORM_HANDLE_ROUTER := preload(
 	"res://src/InputAdapter/TouchTransformHandleRouter.gd"
 )
+const STAGE4_CHROME := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
 const POINTER_IDENTITY_SINGLETON := &"PhospritePointerIdentity"
 const CANVAS_TOUCH_BLOCKER_GROUP := &"CanvasTouchBlockers"
+const POINTER_INGESTED_META := &"_phosprite_pointer_ingested"
+const NATIVE_CANCELED_META := &"_phosprite_native_canceled"
+const NATIVE_ALL_CLEARED_META := &"_phosprite_native_all_cleared"
 const PREFERENCE_SECTION := "preferences"
 const FINGER_POLICY_KEY := "finger_policy"
 const TWO_FINGER_UNDO_REDO_KEY := "ios_two_finger_undo_redo_enabled"
@@ -34,6 +38,9 @@ const TWO_FINGER_TAP_SLOP_PX := 24.0
 const THREE_FINGER_TAP_MAX_MS := 450
 const THREE_FINGER_TAP_SLOP_PX := 24.0
 const NAVIGATION_TAP_BREAKOUT_PX := 8.0
+const NAVIGATION_PINCH_TAP_BREAKOUT_PX := 16.0
+const TWO_FINGER_CHORD_JOIN_GRACE_MS := 140
+const TWO_FINGER_CHORD_PRE_DRAG_SLOP_PX := 10.0
 const PENCIL_COOLDOWN_MSEC := 500
 const IMMEDIATE_FINGER_TOOLS: Array[StringName] = [
 	&"ColorPicker",
@@ -63,6 +70,7 @@ static var _touch_color_sampler_requested := false
 static var _shared_pencil_touch_id := -1
 static var _shared_last_pencil_msec := -1
 static var _shared_touch_meta: Dictionary = {}
+static var _shared_active_touches: Dictionary = {}
 static var _shared_pointer_identity_bridge_override: Object
 
 var _touches: Dictionary = {}
@@ -125,12 +133,90 @@ static func is_in_pencil_cooldown(now_msec: int, cooldown_msec: int = PENCIL_COO
 	return now_msec - _shared_last_pencil_msec <= cooldown_msec
 
 
-static func peek_touch_pointer_info(touch_id: int) -> Dictionary:
-	var bridge: Object = null
+static func get_shared_active_touch_count() -> int:
+	return _shared_active_touches.size()
+
+
+static func _get_shared_pointer_identity_bridge() -> Object:
 	if is_instance_valid(_shared_pointer_identity_bridge_override):
-		bridge = _shared_pointer_identity_bridge_override
-	elif Engine.has_singleton(POINTER_IDENTITY_SINGLETON):
-		bridge = Engine.get_singleton(POINTER_IDENTITY_SINGLETON)
+		return _shared_pointer_identity_bridge_override
+	if Engine.has_singleton(POINTER_IDENTITY_SINGLETON):
+		return Engine.get_singleton(POINTER_IDENTITY_SINGLETON)
+	return null
+
+
+static func _release_shared_pointer_meta_static(touch_id: int) -> void:
+	_shared_touch_meta.erase(touch_id)
+	if _shared_pencil_touch_id == touch_id:
+		_shared_pencil_touch_id = -1
+		_shared_last_pencil_msec = Time.get_ticks_msec()
+
+
+## 由最前端 TouchPointerTracker 在每个 ScreenTouch 抵达任意业务节点之前调用一次，
+## 统一消费原生 pointer identity 队列与取消标志并同步全局活跃触点表。
+static func ingest_global_screen_touch(event: InputEventScreenTouch) -> void:
+	if event == null or bool(event.get_meta(POINTER_INGESTED_META, false)):
+		return
+	event.set_meta(POINTER_INGESTED_META, true)
+	var bridge := _get_shared_pointer_identity_bridge()
+	var native_canceled := false
+	var all_cleared := false
+	if not event.pressed or event.canceled:
+		if bridge != null and bridge.has_method(&"consume_canceled_touch"):
+			native_canceled = bool(bridge.call(&"consume_canceled_touch", event.index))
+		if (
+			event.canceled
+			or (not event.pressed and event.position == Vector2(-1, -1))
+			or native_canceled
+		):
+			if bridge != null and bridge.has_method(&"consume_all_touches_cleared"):
+				all_cleared = bool(bridge.call(&"consume_all_touches_cleared"))
+		event.set_meta(NATIVE_CANCELED_META, native_canceled)
+		event.set_meta(NATIVE_ALL_CLEARED_META, all_cleared)
+
+	var is_canceled := (
+		event.canceled
+		or (not event.pressed and event.position == Vector2(-1, -1))
+		or native_canceled
+	)
+	if is_canceled:
+		if all_cleared or (not event.pressed and event.position == Vector2(-1, -1)):
+			_shared_active_touches.clear()
+			_shared_touch_meta.clear()
+			if _shared_pencil_touch_id != -1:
+				_shared_pencil_touch_id = -1
+				_shared_last_pencil_msec = Time.get_ticks_msec()
+		else:
+			_shared_active_touches.erase(event.index)
+			_release_shared_pointer_meta_static(event.index)
+		return
+
+	if event.pressed:
+		var dict := {}
+		if bridge != null and bridge.has_method(&"consume_begin_info"):
+			var result: Variant = bridge.call(&"consume_begin_info", event.index)
+			if result is Dictionary:
+				dict = result as Dictionary
+		if not dict.is_empty():
+			_shared_touch_meta[event.index] = dict.duplicate()
+			if int(dict.get("kind", PointerKind.UNKNOWN)) == PointerKind.PENCIL:
+				_shared_pencil_touch_id = event.index
+				_shared_last_pencil_msec = Time.get_ticks_msec()
+			elif _shared_pencil_touch_id == event.index:
+				_shared_pencil_touch_id = -1
+		else:
+			_shared_touch_meta.erase(event.index)
+			if _shared_pencil_touch_id == event.index:
+				_shared_pencil_touch_id = -1
+		_shared_active_touches[event.index] = true
+		return
+
+	_shared_active_touches.erase(event.index)
+	_release_shared_pointer_meta_static(event.index)
+
+
+static func peek_touch_pointer_info(touch_id: int) -> Dictionary:
+	var bridge := _get_shared_pointer_identity_bridge()
 	if bridge != null and bridge.has_method(&"peek_begin_info"):
 		var result: Variant = bridge.call(&"peek_begin_info", touch_id)
 		if result is Dictionary and not (result as Dictionary).is_empty():
@@ -140,8 +226,8 @@ static func peek_touch_pointer_info(touch_id: int) -> Dictionary:
 				_shared_pencil_touch_id = touch_id
 				_shared_last_pencil_msec = Time.get_ticks_msec()
 			elif _shared_pencil_touch_id == touch_id:
+				# 仅清除陈旧的 Pencil 占用标记，严禁刷新收笔时间戳，避免把新手指误判在冷却期内。
 				_shared_pencil_touch_id = -1
-				_shared_last_pencil_msec = Time.get_ticks_msec()
 			return live_info
 	if _shared_touch_meta.has(touch_id):
 		return (_shared_touch_meta[touch_id] as Dictionary).duplicate()
@@ -224,7 +310,7 @@ static func navigation_tap_breakout_exceeded(
 ) -> bool:
 	return (
 		baseline_centroid.distance_to(current_centroid) >= NAVIGATION_TAP_BREAKOUT_PX
-		or absf(current_distance - baseline_distance) >= NAVIGATION_TAP_BREAKOUT_PX
+		or absf(current_distance - baseline_distance) >= NAVIGATION_PINCH_TAP_BREAKOUT_PX
 	)
 
 
@@ -398,6 +484,7 @@ func reset(canvas: Node2D) -> void:
 		_shared_last_pencil_msec = _now_ms()
 	_shared_pencil_touch_id = -1
 	_shared_touch_meta.clear()
+	_shared_active_touches.clear()
 	_touch_color_sampler_requested = false
 	_touches.clear()
 	_reset_chord_state()
@@ -602,7 +689,11 @@ func _viewport_position_allows_active_tool_motion(
 func _is_touch_canceled(event: InputEventScreenTouch) -> bool:
 	if event.pressed and not event.canceled:
 		return false
-	var native_canceled := _consume_native_canceled_touch(event.index)
+	var native_canceled := (
+		bool(event.get_meta(NATIVE_CANCELED_META, false))
+		if event.has_meta(NATIVE_CANCELED_META)
+		else _consume_native_canceled_touch(event.index)
+	)
 	return (
 		event.canceled
 		or (not event.pressed and event.position == Vector2(-1, -1))
@@ -611,6 +702,7 @@ func _is_touch_canceled(event: InputEventScreenTouch) -> bool:
 
 
 func _release_shared_pointer_meta(touch_id: int) -> void:
+	_shared_active_touches.erase(touch_id)
 	_shared_touch_meta.erase(touch_id)
 	if _shared_pencil_touch_id == touch_id:
 		_shared_pencil_touch_id = -1
@@ -624,7 +716,11 @@ func _handle_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 		_release_shared_pointer_meta(event.index)
 	if _is_touch_canceled(event):
 		_release_shared_pointer_meta(event.index)
-		var all_cleared := _consume_native_all_touches_cleared()
+		var all_cleared := (
+			bool(event.get_meta(NATIVE_ALL_CLEARED_META, false))
+			if event.has_meta(NATIVE_ALL_CLEARED_META)
+			else _consume_native_all_touches_cleared()
+		)
 		_cancel_touch(canvas, event.index, all_cleared)
 		return
 	if event.pressed:
@@ -638,14 +734,19 @@ func _begin_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 	# over Workspace panels. Consume the native pointer identity first so its queue
 	# stays aligned, but only acquire canvas ownership when the contact actually
 	# begins inside the visible Main Canvas viewport.
-	var info := _consume_pointer_info(event.index)
+	var info := (
+		(_shared_touch_meta.get(event.index, {}) as Dictionary).duplicate()
+		if bool(event.get_meta(POINTER_INGESTED_META, false))
+		else _consume_pointer_info(event.index)
+	)
 	# Menu taps must not create a drawing gesture; GUI receives the same touch.
 	if (
 		is_instance_valid(canvas.selection)
 		and canvas.selection.is_selection_menu_point(event.position)
 	):
 		return
-	if is_instance_valid(canvas.crop_rect) and canvas.crop_rect.is_crop_menu_point(event.position):
+	var crop_rect: Variant = canvas.get("crop_rect")
+	if is_instance_valid(crop_rect) and crop_rect.is_crop_menu_point(event.position):
 		return
 	if Tools.is_active_tool_overlay_point(event.position):
 		return
@@ -732,6 +833,15 @@ func _begin_touch(canvas: Node2D, event: InputEventScreenTouch) -> void:
 			_touch_color_sampler_requested or _primary_tool_name() == &"ColorPicker"
 		)
 		var hits_handle := _hits_active_transform_handle(canvas, event.position)
+		if (
+			bool(event.get_meta(POINTER_INGESTED_META, false))
+			and _shared_active_touches.size() >= 2
+			and not hits_handle
+			and not is_explicit_color_pick
+		):
+			# 已有另一根手指按在画布外 UI 区域时，新落指不启动单指绘制，防止跨区双指误落笔。
+			_try_begin_navigation()
+			return
 		if should_reject_palm_edit_in_pencil_cooldown(
 			_finger_policy, is_in_pencil_cooldown(_now_ms()), hits_handle, is_explicit_color_pick
 		):
@@ -836,6 +946,7 @@ func _cancel_touch(canvas: Node2D, touch_id: int, clear_all_touches: bool) -> vo
 	_touches.clear()
 	_reset_chord_state()
 	_shared_touch_meta.clear()
+	_shared_active_touches.clear()
 	if _pencil_touch_id != -1:
 		_pencil_touch_id = -1
 	if _shared_pencil_touch_id != -1:
@@ -1063,10 +1174,17 @@ func _end_content(canvas: Node2D, touch_id: int, screen_position: Vector2) -> vo
 	var state: Dictionary = _touches.get(touch_id, {})
 	if bool(state.get("direct_color_pick", false)):
 		_sample_active_color(canvas, screen_position, int(state["color_pick_mode"]))
+		var should_revert := (
+			not bool(state.get("one_shot_color_pick", false))
+			and _primary_tool_name() == &"ColorPicker"
+			and _primary_color_picker_auto_return()
+		)
 		if bool(state.get("one_shot_color_pick", false)):
 			_touch_color_sampler_requested = false
 		_content_touch_id = -1
 		canvas.set_adapter_tool_preview_active(false)
+		if should_revert:
+			Tools.revert_to_previous_tool.call_deferred(MOUSE_BUTTON_LEFT)
 		return
 	if bool(state.get("long_press_pick", false)):
 		# The release position is authoritative even if UIKit did not deliver a final drag event.
@@ -1230,6 +1348,16 @@ func _primary_color_picker_mode() -> int:
 	return int(config.get("mode", COLOR_SAMPLING.TOP_COLOR))
 
 
+func _primary_color_picker_auto_return() -> bool:
+	if not Tools._slots.has(MOUSE_BUTTON_LEFT):
+		return false
+	var slot = Tools._slots[MOUSE_BUTTON_LEFT]
+	if not is_instance_valid(slot.tool_node):
+		return false
+	var config: Dictionary = slot.tool_node.get_config()
+	return bool(config.get("auto_return", true))
+
+
 func _primary_tool_name() -> StringName:
 	if not Tools._slots.has(MOUSE_BUTTON_LEFT):
 		return &""
@@ -1260,8 +1388,23 @@ func _try_promote_direct_content_to_navigation(canvas: Node2D) -> bool:
 		or Tools.active_button != -1
 		or _has_active_transform_handle(canvas)
 	)
+	var first_started_ms := int(content_state.get("touch_started_ms", -1))
+	var join_elapsed_ms := _now_ms() - first_started_ms
+	var first_origin := Vector2(content_state.get("content_origin", Vector2.ZERO))
+	var first_pos := Vector2(content_state.get("position", first_origin))
+	var is_instant_chord_join := (
+		not was_long_press_picking
+		and not was_direct_color_pick
+		and not _has_active_transform_handle(canvas)
+		and first_started_ms >= 0
+		and join_elapsed_ms >= 0
+		and join_elapsed_ms <= TWO_FINGER_CHORD_JOIN_GRACE_MS
+		and first_origin.distance_to(first_pos) <= TWO_FINGER_CHORD_PRE_DRAG_SLOP_PX
+	)
 	var suppress_tap_shortcuts := (
-		had_active_stroke or was_long_press_picking or was_direct_color_pick
+		was_long_press_picking
+		or was_direct_color_pick
+		or (had_active_stroke and not is_instant_chord_join)
 	)
 	if suppress_tap_shortcuts:
 		_chord_had_active_content = true
@@ -1392,23 +1535,16 @@ func _finish_two_finger_tap_release(
 	var should_undo := _two_finger_tap_valid and _two_finger_undo_redo_enabled
 	_clear_two_finger_tap_candidate()
 	if should_undo and Global.current_project != null:
-		var current_project: Project = Global.current_project
-		var had_undo := (
-			is_instance_valid(current_project.undo_redo) and current_project.undo_redo.has_undo()
-		)
-		var action_name := current_project.undo_redo.get_current_action_name() if had_undo else ""
+		var current_project: Variant = Global.current_project
+		var undo_redo: UndoRedo = current_project.get("undo_redo") as UndoRedo
+		var had_undo := is_instance_valid(undo_redo) and undo_redo.has_undo()
+		var action_name := str(undo_redo.get_current_action_name()) if had_undo else ""
 		Global.current_project.commit_undo()
 		if had_undo:
 			var hud_text: String = (
-				str(TranslationServer.translate("已撤销"))
+				str(TranslationServer.translate("Undo"))
 				if action_name.is_empty()
-				else (
-					"%s：%s"
-					% [
-						str(TranslationServer.translate("已撤销")),
-						str(TranslationServer.translate(action_name)),
-					]
-				)
+				else Global.format_undo_redo_notification(true, action_name)
 			)
 			show_gesture_hud(canvas, hud_text)
 
@@ -1501,27 +1637,16 @@ func _finish_three_finger_tap_release(
 	var should_redo := _three_finger_tap_valid and _two_finger_undo_redo_enabled
 	_clear_three_finger_tap_candidate()
 	if should_redo and Global.current_project != null:
-		var current_project: Project = Global.current_project
-		var had_redo := (
-			is_instance_valid(current_project.undo_redo) and current_project.undo_redo.has_redo()
-		)
-		var action_name := ""
+		var current_project: Variant = Global.current_project
+		var undo_redo: UndoRedo = current_project.get("undo_redo") as UndoRedo
+		var had_redo := is_instance_valid(undo_redo) and undo_redo.has_redo()
+		Global.current_project.commit_redo()
 		if had_redo:
-			var next_idx := current_project.undo_redo.get_current_action() + 1
-			if next_idx >= 0 and next_idx < current_project.undo_redo.get_action_count():
-				action_name = current_project.undo_redo.get_action_name(next_idx)
-		current_project.commit_redo()
-		if had_redo:
+			var action_name := str(undo_redo.get_current_action_name())
 			var hud_text: String = (
-				str(TranslationServer.translate("已重做"))
+				str(TranslationServer.translate("Redo"))
 				if action_name.is_empty()
-				else (
-					"%s：%s"
-					% [
-						str(TranslationServer.translate("已重做")),
-						str(TranslationServer.translate(action_name)),
-					]
-				)
+				else Global.format_undo_redo_notification(false, action_name)
 			)
 			show_gesture_hud(canvas, hud_text)
 
@@ -1556,22 +1681,11 @@ func show_gesture_hud(
 		anchor.add_child(center)
 		_gesture_hud_panel = PanelContainer.new()
 		_gesture_hud_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.10, 0.11, 0.15, 0.88)
-		style.border_color = Color(0.45, 0.72, 1.0, 0.8)
-		style.set_border_width_all(1)
-		style.set_corner_radius_all(14)
-		style.content_margin_left = 14.0
-		style.content_margin_right = 14.0
-		style.content_margin_top = 5.0
-		style.content_margin_bottom = 5.0
-		_gesture_hud_panel.add_theme_stylebox_override(&"panel", style)
 		center.add_child(_gesture_hud_panel)
 		_gesture_hud_label = Label.new()
 		_gesture_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_gesture_hud_label.add_theme_font_size_override(&"font_size", 13)
-		_gesture_hud_label.add_theme_color_override(&"font_color", Color.WHITE)
 		_gesture_hud_panel.add_child(_gesture_hud_label)
+	STAGE4_CHROME.style_hud_toast(_gesture_hud_panel, _gesture_hud_label)
 	_gesture_hud_generation += 1
 	var generation := _gesture_hud_generation
 	_gesture_hud_label.text = text
@@ -1760,10 +1874,10 @@ func _soft_tap_breakout_geometry(current_centroid: Vector2, current_distance: fl
 		)
 	var distance_diff := current_distance - _navigation_baseline_distance
 	var adjusted_distance := _navigation_baseline_distance
-	if absf(distance_diff) > NAVIGATION_TAP_BREAKOUT_PX:
+	if absf(distance_diff) > NAVIGATION_PINCH_TAP_BREAKOUT_PX:
 		adjusted_distance = (
 			_navigation_baseline_distance
-			+ signf(distance_diff) * (absf(distance_diff) - NAVIGATION_TAP_BREAKOUT_PX)
+			+ signf(distance_diff) * (absf(distance_diff) - NAVIGATION_PINCH_TAP_BREAKOUT_PX)
 		)
 	return {
 		"centroid": adjusted_centroid,

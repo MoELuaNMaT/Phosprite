@@ -4,6 +4,7 @@ enum TouchTargetKind { NONE, CEL, FRAME }
 enum TouchSelectionMode { NONE, CEL, FRAME }
 
 const TOUCH_MODAL_GUARD := preload("res://src/InputAdapter/TouchModalGuard.gd")
+const TOUCH_UI_BEHAVIOR := preload("res://src/InputAdapter/TouchUIBehavior.gd")
 const GESTURE_RESOLVER := preload("res://src/UI/ProjectGallery/ProjectCardGestureResolver.gd")
 const IOS_TOUCH_TAP_SLOP_PX := 12.0
 const IOS_TOUCH_DOUBLE_TAP_MSEC := 280
@@ -51,6 +52,7 @@ var _updating_frame_swipe := false
 var _selection_mode := TouchSelectionMode.NONE
 var _updating_selection_mode := false
 var _cancel_selection_button: Button
+var _last_touch_msec := -1
 
 
 func _ready() -> void:
@@ -70,18 +72,29 @@ func _exit_tree() -> void:
 	_sync_cancel_button_visibility()
 	_clear_swipe_frame_mode()
 	_reset_tap_resolver()
-	_restore_pointer_timeline_ui()
+	_force_restore_pointer_timeline_ui()
 
 
 func _input(event: InputEvent) -> void:
 	if not _is_ready_for_touch():
 		return
 	if event is InputEventScreenTouch:
+		_last_touch_msec = Time.get_ticks_msec()
 		_handle_screen_touch(event as InputEventScreenTouch)
 	elif event is InputEventScreenDrag:
+		_last_touch_msec = Time.get_ticks_msec()
 		_handle_screen_drag(event as InputEventScreenDrag)
 	elif (event is InputEventMouseMotion or event is InputEventMouseButton) and event.device != -1:
-		_restore_pointer_timeline_ui()
+		if (
+			TOUCH_UI_BEHAVIOR
+			. should_restore_pointer_mode(
+				event.device,
+				not _touch_candidates.is_empty() or _active_reorder_touch >= 0,
+				Time.get_ticks_msec(),
+				_last_touch_msec,
+			)
+		):
+			_restore_pointer_timeline_ui()
 
 
 func _process(delta: float) -> void:
@@ -140,25 +153,42 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 	if event.canceled:
 		var was_owned_gesture := false
 		var canceled_key := ""
-		if _touch_candidates.has(event.index):
-			var canceled_candidate: Dictionary = _touch_candidates[event.index]
-			canceled_key = str(canceled_candidate.get("key", ""))
-			was_owned_gesture = (
-				bool(canceled_candidate.get("reordering", false))
-				or bool(canceled_candidate.get("swipe_selected", false))
-			)
-			_touch_candidates.erase(event.index)
-		if not canceled_key.is_empty():
-			_tap_resolver.pointer_cancel(canceled_key)
-		if event.index == _active_reorder_touch:
-			_finish_reorder()
-			was_owned_gesture = true
+		var all_cleared := (
+			bool(event.get_meta(&"_phosprite_native_all_cleared", false))
+			or (not event.pressed and event.position == Vector2(-1, -1))
+		)
+		if all_cleared:
+			for candidate_variant in _touch_candidates.values():
+				var cand := candidate_variant as Dictionary
+				if bool(cand.get("reordering", false)) or bool(cand.get("swipe_selected", false)):
+					was_owned_gesture = true
+			_touch_candidates.clear()
+			_reset_tap_resolver()
+			if _active_reorder_touch >= 0:
+				_finish_reorder()
+				was_owned_gesture = true
+		else:
+			if _touch_candidates.has(event.index):
+				var canceled_candidate: Dictionary = _touch_candidates[event.index]
+				canceled_key = str(canceled_candidate.get("key", ""))
+				was_owned_gesture = (
+					bool(canceled_candidate.get("reordering", false))
+					or bool(canceled_candidate.get("swipe_selected", false))
+				)
+				_touch_candidates.erase(event.index)
+			if not canceled_key.is_empty():
+				_tap_resolver.pointer_cancel(canceled_key)
+			if event.index == _active_reorder_touch:
+				_finish_reorder()
+				was_owned_gesture = true
 		if was_owned_gesture:
 			get_viewport().set_input_as_handled()
 		set_process(
-			not _touch_candidates.is_empty()
-			or _active_reorder_touch >= 0
-			or _tap_resolver.has_pending_single_tap()
+			(
+				not _touch_candidates.is_empty()
+				or _active_reorder_touch >= 0
+				or _tap_resolver.has_pending_single_tap()
+			)
 		)
 		return was_owned_gesture
 
@@ -208,9 +238,7 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 		if not candidate_key.is_empty():
 			_tap_resolver.pointer_cancel(candidate_key)
 		_finish_reorder()
-		set_process(
-			not _touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap()
-		)
+		set_process(not _touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap())
 		get_viewport().set_input_as_handled()
 		return true
 
@@ -218,39 +246,33 @@ func _handle_screen_touch(event: InputEventScreenTouch) -> bool:
 	if bool(candidate.get("swipe_selected", false)):
 		if not candidate_key.is_empty():
 			_tap_resolver.pointer_cancel(candidate_key)
-		set_process(
-			not _touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap()
-		)
+		set_process(not _touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap())
 		get_viewport().set_input_as_handled()
 		return true
 	if bool(candidate.get("cancelled", false)):
 		if not candidate_key.is_empty():
 			_tap_resolver.pointer_cancel(candidate_key)
-		set_process(
-			not _touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap()
-		)
+		set_process(not _touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap())
 		return false
 	var origin: Vector2 = candidate.get("origin", event.position)
 	if origin.distance_to(event.position) > IOS_TOUCH_TAP_SLOP_PX:
 		if not candidate_key.is_empty():
 			_tap_resolver.pointer_cancel(candidate_key)
-		set_process(
-			not _touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap()
-		)
+		set_process(not _touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap())
 		return false
 	var target := candidate.get("target") as Control
 	if not is_instance_valid(target) or candidate_key.is_empty():
-		set_process(
-			not _touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap()
-		)
+		set_process(not _touch_candidates.is_empty() or _tap_resolver.has_pending_single_tap())
 		return false
 	_consume_tap_actions(
 		_tap_resolver.pointer_up(candidate_key, event.position, Time.get_ticks_msec())
 	)
 	set_process(
-		not _touch_candidates.is_empty()
-		or _active_reorder_touch >= 0
-		or _tap_resolver.has_pending_single_tap()
+		(
+			not _touch_candidates.is_empty()
+			or _active_reorder_touch >= 0
+			or _tap_resolver.has_pending_single_tap()
+		)
 	)
 	get_viewport().set_input_as_handled()
 	return true
@@ -1111,6 +1133,12 @@ func _consume_tap_actions(actions: Array[Dictionary]) -> void:
 
 
 func _restore_pointer_timeline_ui() -> void:
+	if not _touch_candidates.is_empty() or _active_reorder_touch >= 0:
+		return
+	_force_restore_pointer_timeline_ui()
+
+
+func _force_restore_pointer_timeline_ui() -> void:
 	_touch_candidates.clear()
 	_reset_tap_resolver()
 	_finish_reorder()
@@ -1128,7 +1156,7 @@ func _on_project_about_to_switch() -> void:
 	_sync_cancel_button_visibility()
 	_clear_swipe_frame_mode()
 	_reset_tap_resolver()
-	_restore_pointer_timeline_ui()
+	_force_restore_pointer_timeline_ui()
 
 
 func _is_ready_for_touch() -> bool:

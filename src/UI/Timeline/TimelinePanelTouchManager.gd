@@ -218,7 +218,8 @@ func _configure_compact_layer_toolbar() -> void:
 
 	_group_layer_button = Button.new()
 	_group_layer_button.name = "AddGroupLayer"
-	_group_layer_button.icon = GROUP_LAYER_ICON
+	_refresh_group_layer_icon()
+	Themes.theme_switched.connect(_refresh_group_layer_icon)
 	_group_layer_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_group_layer_button.tooltip_text = tr("Add Group Layer")
 	_group_layer_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -267,6 +268,14 @@ func _configure_compact_layer_toolbar() -> void:
 		_effects_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_layer_buttons.move_child(_effects_button, _blend_modes.get_index() + 1)
 	_animation_buttons.add_theme_constant_override("separation", IOS_TOOLBAR_SEPARATION)
+
+
+func _refresh_group_layer_icon() -> void:
+	_group_layer_button.icon = (
+		GROUP_LAYER_ICON
+		if PhospriteStage4Chrome.active_mode() == PhospriteTokens.LEGACY
+		else PhospriteQIcons.standard_icon_1x(&"new_group")
+	)
 
 
 func _on_add_group_layer_pressed() -> void:

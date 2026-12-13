@@ -202,7 +202,11 @@ func _focus_main_canvas_at_checker_pos(checker_pos: Vector2) -> bool:
 func _handle_preview_touch(event: InputEventScreenTouch) -> void:
 	if is_touch_canceled(event):
 		_last_single_tap_msec = -1
-		if not event.pressed and event.position == Vector2(-1, -1):
+		var all_cleared := (
+			bool(event.get_meta(&"_phosprite_native_all_cleared", false))
+			or (not event.pressed and event.position == Vector2(-1, -1))
+		)
+		if all_cleared:
 			if _preview_touches.is_empty():
 				return
 			_preview_touches.clear()

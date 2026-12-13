@@ -28,12 +28,13 @@ This file is the single source of truth for all PhoSprite iPad UI and dynamic UX
 | `accent_primary` | `#E85D3F` | `#F06D4F` | Active keycap, playhead, primary CTA |
 | `accent_secondary` | `#3A6EA5` | `#5B93CC` | Lock indicators, secondary highlights |
 
-## 4. Single-Source Open-Source Assets
-- **Iconography**: 100% sourced from [`halfmage/pixelarticons`](https://github.com/halfmage/pixelarticons) (MIT License, 24×24 pixel grid, pure-white monochrome PNGs in `assets/graphics/q_icons/`, dynamically tinted via semantic tokens).
+## 4. UI Assets
+- **Editor icons**: The project, settings and display controls, built-in tools and animation timeline use original monochrome pixel art in `assets/graphics/q_icons/`. Draw on a 16×16 grid with a 14×14 active area and 2px primary strokes. Export white pixels on transparency with 2px additional padding on each side (20×20 PNG). Both icon loaders crop this padding before integer scaling and theme tinting. Frame, layer, navigation and reorder actions have distinct symbols.
+- **Other icons**: Keep the attribution for the remaining [`halfmage/pixelarticons`](https://github.com/halfmage/pixelarticons) assets (MIT License). Compact 12×12 symbols use 16×16 PNGs with the same padding.
 - **Typography**: [`TakWolf/fusion-pixel-font`](https://github.com/TakWolf/fusion-pixel-font) (`FusionPixel12pxProportional.ttf`, SIL OFL 1.1) paired with bundled `NotoSansCJKsc-Regular.otf` fallback for zero tofu across all 40+ locales.
 
 ## 5. Dynamic UX Interaction Physics (adapted from `open-claude-ui`)
 - **Timing Constants**: `70ms` Haptic Snap (keycap press/tool switch), `120ms` Geometric Bite (toggles/segmented pills), `240ms` Damped Spring (popups/splitters).
 - **4px Pointer Deadzone**: Suppresses accidental drags when tapping swatches, timeline cels, or gallery cards on iPad.
 - **Double-Tap 54/46 Spring Snap**: Double-tapping UI 4's Preview/Palette split handle smoothly resets to default proportions.
-- **TopBar Symmetry**: Editor top-left `Gallery`, `Settings`, and `Effects` buttons are strictly uniform `36×36` icon-only keycaps (`8px` spacing).
+- **TopBar Symmetry**: Editor top-left `Gallery`, `Settings`, and `Canvas View` buttons are strictly uniform `36×36` icon-only keycaps (`8px` spacing).

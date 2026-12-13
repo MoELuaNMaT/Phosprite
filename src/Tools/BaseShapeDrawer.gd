@@ -1,6 +1,7 @@
 extends BaseDrawTool
 
 const CANVAS_INPUT_ADAPTER := preload("res://src/InputAdapter/CanvasInputAdapter.gd")
+const STAGE4_CHROME := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
 const TOUCH_PERFECT_HOLD_SECONDS := 1.0
 const TOUCH_PERFECT_UNLOCK_ASPECT_DIFF_PX := 28.0
 const TOUCH_PERFECT_UNLOCK_RATIO := 1.35
@@ -373,22 +374,11 @@ func _show_perfect_hud(text: String, duration := 1.2) -> void:
 		anchor.add_child(center)
 		_perfect_hud_panel = PanelContainer.new()
 		_perfect_hud_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var style := StyleBoxFlat.new()
-		style.bg_color = Color(0.11, 0.13, 0.18, 0.90)
-		style.border_color = Color(0.95, 0.72, 0.28, 0.85)
-		style.set_border_width_all(1)
-		style.set_corner_radius_all(12)
-		style.content_margin_left = 12.0
-		style.content_margin_right = 12.0
-		style.content_margin_top = 4.0
-		style.content_margin_bottom = 4.0
-		_perfect_hud_panel.add_theme_stylebox_override(&"panel", style)
 		center.add_child(_perfect_hud_panel)
 		_perfect_hud_label = Label.new()
 		_perfect_hud_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_perfect_hud_label.add_theme_font_size_override(&"font_size", 12)
-		_perfect_hud_label.add_theme_color_override(&"font_color", Color.WHITE)
 		_perfect_hud_panel.add_child(_perfect_hud_label)
+	STAGE4_CHROME.style_hud_toast(_perfect_hud_panel, _perfect_hud_label)
 	_perfect_hud_generation += 1
 	var generation := _perfect_hud_generation
 	_perfect_hud_label.text = text

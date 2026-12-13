@@ -5435,3 +5435,9 @@ msgid ""
 msgstr ""
 "绘制等距立方体\n"
 "轻点放置基准点并拖动调整形状"
+
+msgid "Return to previous tool"
+msgstr "取色后返回"
+
+msgid "Automatically switch back to the previous tool after picking a color"
+msgstr "取色完成后自动切回上一个使用的工具"

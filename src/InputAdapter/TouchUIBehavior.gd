@@ -60,9 +60,13 @@ func _input(event: InputEvent) -> void:
 		var touch := event as InputEventScreenTouch
 		var touch_canceled := is_touch_canceled(touch)
 		_last_touch_event_msec = Time.get_ticks_msec()
+		var all_cleared := (
+			bool(touch.get_meta(&"_phosprite_native_all_cleared", false))
+			or (not touch.pressed and touch.position == Vector2(-1, -1))
+		)
 		if touch.pressed and not touch_canceled:
 			_active_touches[touch.index] = true
-		elif not touch.pressed and touch.position == Vector2(-1, -1):
+		elif all_cleared:
 			_active_touches.clear()
 		else:
 			_active_touches.erase(touch.index)

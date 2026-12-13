@@ -26,6 +26,7 @@ const APP_SHELL_CONTROLLER := preload("res://src/AppShell/AppShellController.gd"
 const IOS_DOCUMENT_BRIDGE := preload("res://src/PlatformServices/IOSDocumentBridge.gd")
 const PROJECT_EXPORT_COORDINATOR := preload("res://src/ProjectLibrary/ProjectExportCoordinator.gd")
 const TOUCH_UI_BEHAVIOR := preload("res://src/InputAdapter/TouchUIBehavior.gd")
+const TOUCH_POINTER_TRACKER := preload("res://src/InputAdapter/TouchPointerTracker.gd")
 
 var opensprite_file_selected := false
 var redone := false
@@ -46,7 +47,9 @@ var app_shell_controller: AppShellController
 var ios_document_bridge: IOSDocumentBridge
 var project_export_coordinator: ProjectExportCoordinator
 var touch_ui_behavior: TouchUIBehavior
+var touch_pointer_tracker: TouchPointerTracker
 var is_editor_mounted := false
+var _owns_touch_pointer_tracker := false
 var _last_session_last_project := ""
 var _splash_dialog: AcceptDialog
 var _editor_nodes_attached := false
@@ -250,6 +253,20 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	var root_window := get_tree().root
+	var existing_tracker := (
+		root_window.get_node_or_null(^"PhospriteTouchPointerTracker") as TouchPointerTracker
+		if is_instance_valid(root_window)
+		else null
+	)
+	if is_instance_valid(existing_tracker):
+		touch_pointer_tracker = existing_tracker
+	elif is_instance_valid(root_window):
+		touch_pointer_tracker = TOUCH_POINTER_TRACKER.new()
+		touch_pointer_tracker.name = &"PhospriteTouchPointerTracker"
+		root_window.add_child.call_deferred(touch_pointer_tracker)
+		_owns_touch_pointer_tracker = true
+		touch_pointer_tracker.setup.call_deferred()
 	touch_ui_behavior = TOUCH_UI_BEHAVIOR.new()
 	touch_ui_behavior.name = &"TouchUIBehavior"
 	add_child(touch_ui_behavior)
@@ -1427,6 +1444,10 @@ func _quit() -> void:
 
 
 func _exit_tree() -> void:
+	if _owns_touch_pointer_tracker and is_instance_valid(touch_pointer_tracker):
+		touch_pointer_tracker.queue_free()
+		touch_pointer_tracker = null
+		_owns_touch_pointer_tracker = false
 	if (
 		is_instance_valid(project_save_coordinator)
 		and Global.project_switch_guard == project_save_coordinator.can_switch_project

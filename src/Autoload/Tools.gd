@@ -59,6 +59,10 @@ var prev_tool_names: Dictionary[int, String] = {
 	MOUSE_BUTTON_LEFT: "",
 	MOUSE_BUTTON_RIGHT: "",
 }
+var _last_assigned_tool_names: Dictionary[int, String] = {
+	MOUSE_BUTTON_LEFT: "",
+	MOUSE_BUTTON_RIGHT: "",
+}
 
 # Dynamics
 var dynamics_enabled := false
@@ -705,6 +709,8 @@ func assign_tool(tool_name: String, button: int, allow_refresh := false) -> void
 	if slot.tool_node != null:
 		if slot.tool_node.name == tool_name and not allow_refresh:
 			return
+		if slot.tool_node.name != tool_name:
+			_last_assigned_tool_names[button] = slot.tool_node.name
 		# A touch can reach the palette before a previous canvas stroke has fully
 		# released. Never destroy an active tool node and let _exit_tree() guess how
 		# to finish it; cancel the active interaction explicitly first.
@@ -733,6 +739,21 @@ func quick_assign_tool_revert(button: int, allow_refresh := false) -> void:
 	if not prev_tool_names[button].is_empty():
 		assign_tool(prev_tool_names[button], button, allow_refresh)
 	prev_tool_names[button] = ""
+
+
+func get_previous_tool_name(button: int) -> String:
+	return _last_assigned_tool_names.get(button, "")
+
+
+func revert_to_previous_tool(button: int) -> bool:
+	var prev_name := get_previous_tool_name(button)
+	if prev_name.is_empty() or not tools.has(prev_name) or not _slots.has(button):
+		return false
+	var slot := _slots[button]
+	if is_instance_valid(slot.tool_node) and slot.tool_node.name == prev_name:
+		return false
+	assign_tool(prev_name, button)
+	return true
 
 
 func default_color() -> void:

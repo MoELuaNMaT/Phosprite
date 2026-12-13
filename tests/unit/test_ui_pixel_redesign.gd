@@ -5,6 +5,7 @@ const PixelStyle := preload("res://src/UI/DesignSystem/PhospritePixelStyle.gd")
 const Stage2 := preload("res://src/UI/DesignSystem/PhospriteStage2Chrome.gd")
 const Stage4 := preload("res://src/UI/DesignSystem/PhospriteStage4Chrome.gd")
 const QIcons := preload("res://src/UI/DesignSystem/PhospriteQIcons.gd")
+const TimelineIcons := preload("res://src/UI/DesignSystem/PhospriteStage4Timeline.gd")
 const ThemeBridge := preload("res://src/UI/DesignSystem/PhospriteThemeBridge.gd")
 const CanvasPolicy := preload("res://src/UI/Canvas/CanvasVisualPolicy.gd")
 const Builtins := preload("res://src/UI/Workspace/WorkspaceBuiltinModules.gd")
@@ -22,11 +23,13 @@ class ThemeCounterButton:
 			theme_notifications += 1
 
 
-func test_all_79_q_icons_import_and_scale_nearest() -> void:
+func test_q_icons_import_and_scale_nearest() -> void:
 	var total := (
 		QIcons.TOOL_PATHS.size() + QIcons.STANDARD_PATHS.size() + QIcons.COMPACT_PATHS.size()
 	)
-	check_eq(total, 79, "Q icon registry covers all 79 manifest icons")
+	check_eq(total, 93, "Q icon registry includes the editor set and existing UI assets")
+	check_eq(QIcons.TOOL_PATHS.size(), 25, "All built-in tool icons are registered")
+	check_true(QIcons.tool_icon_1x(&"TilesPropertyPainter") != null, "Tile property tool icon")
 	check_true(QIcons.tool_icon(&"Gradient") != null, "Gradient tool resolves directly")
 	check_true(QIcons.tool_icon(&"GradientTool") != null, "GradientTool alias also resolves")
 
@@ -51,6 +54,33 @@ func test_all_79_q_icons_import_and_scale_nearest() -> void:
 		if tex != null and tex_1x != null:
 			check_eq(tex.get_size(), Vector2(24, 24), "compact icon 2x scaled to 24x24")
 			check_eq(tex_1x.get_size(), Vector2(12, 12), "compact icon 1x stays 12x12")
+
+
+func test_timeline_icons_preserve_action_direction_and_state() -> void:
+	var button := Button.new()
+	var image := TextureRect.new()
+	image.name = "TextureRect"
+	button.add_child(image)
+	var actions := {
+		"AddLayer": &"new_layer",
+		"AddFrame": &"new_item",
+		"PreviousFrame": &"prev_frame",
+		"MoveFrameLeft": &"move_frame_left",
+	}
+	for action in actions:
+		button.name = action
+		image.flip_h = action == "MoveFrameLeft"
+		TimelineIcons._apply_button_q_icon(button, Tokens.SUNNY)
+		check_eq(image.texture, QIcons.standard_icon_1x(actions[action]), action)
+		check_true(not image.flip_h, "%s must not mirror the artwork" % action)
+		TimelineIcons._apply_button_q_icon(button, Tokens.LEGACY)
+		check_eq(image.flip_h, action == "MoveFrameLeft", "Legacy arrow orientation is restored")
+	button.name = "PlayForward"
+	button.toggle_mode = true
+	button.set_pressed_no_signal(true)
+	TimelineIcons._apply_button_q_icon(button, Tokens.TWILIGHT)
+	check_eq(image.texture, QIcons.standard_icon_1x(&"pause"), "Keep pause after theme change")
+	button.free()
 
 
 func test_theme_bridge_applies_pixel_styleboxes_without_nested_panel_borders() -> void:

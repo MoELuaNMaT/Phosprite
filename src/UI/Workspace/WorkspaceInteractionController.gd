@@ -188,7 +188,10 @@ func _has_captured_interaction() -> bool:
 
 func _track_touch_and_cancel_unsafe_timeline(event: InputEventScreenTouch) -> bool:
 	var touch_canceled := is_touch_canceled(event)
-	var all_touches_cleared := not event.pressed and event.position == Vector2(-1, -1)
+	var native_all_cleared := bool(event.get_meta(InputAdapter.NATIVE_ALL_CLEARED_META, false))
+	var all_touches_cleared := (
+		native_all_cleared or (not event.pressed and event.position == Vector2(-1, -1))
+	)
 	if event.pressed and not touch_canceled:
 		_active_touch_indices[event.index] = true
 	elif all_touches_cleared:
@@ -231,7 +234,10 @@ func _cancel_timeline_touch_resize() -> void:
 
 
 func _cancel_captured_touch_interaction(event: InputEventScreenTouch) -> void:
-	var all_touches_cleared := not event.pressed and event.position == Vector2(-1, -1)
+	var all_touches_cleared := (
+		bool(event.get_meta(InputAdapter.NATIVE_ALL_CLEARED_META, false))
+		or (not event.pressed and event.position == Vector2(-1, -1))
+	)
 	if (
 		_resize_module_id != &""
 		and _resize_touch_index >= 0

@@ -11,9 +11,10 @@ const PAN_MULTIPLIER := 5
 
 var drag_speed := 0.0
 var drag_accum := 0.0
+var drag_accum_y := 0.0
 var drag_from := 0.0
 var last_drag_accum := 0.0
-var deadzone := 0.0
+var deadzone := 6.0
 var time_since_motion := 0.0
 var drag_touching := false
 var drag_touching_deaccel := false
@@ -96,10 +97,18 @@ func _notification(what: int) -> void:
 					_cancel_drag()
 
 			else:
-				if time_since_motion == 0.0 or time_since_motion > 0.1:
-					var diff := drag_accum - last_drag_accum
-					last_drag_accum = drag_accum
-					drag_speed = diff / get_process_delta_time()
+				if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+					_cancel_drag()
+				else:
+					var frame_delta := get_process_delta_time()
+					time_since_motion += frame_delta
+					if time_since_motion > 0.1:
+						drag_speed = 0.0
+						last_drag_accum = drag_accum
+					else:
+						var diff := drag_accum - last_drag_accum
+						last_drag_accum = drag_accum
+						drag_speed = diff / maxf(frame_delta, 0.001)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -151,6 +160,7 @@ func _touchscreen_scroll(event: InputEvent) -> void:
 
 			drag_speed = 0.0
 			drag_accum = 0.0
+			drag_accum_y = 0.0
 			last_drag_accum = 0.0
 			drag_from = prev_h_scroll
 			drag_touching = true
@@ -158,7 +168,6 @@ func _touchscreen_scroll(event: InputEvent) -> void:
 			beyond_deadzone = false
 			time_since_motion = 0.0
 			set_process_internal(true)
-			time_since_motion = 0.0
 		else:
 			if drag_touching:
 				if drag_speed == 0.0:
@@ -173,6 +182,12 @@ func _touchscreen_scroll(event: InputEvent) -> void:
 		if drag_touching and not drag_touching_deaccel:
 			var motion := mm.relative.x
 			drag_accum -= motion
+			drag_accum_y -= mm.relative.y
+
+			if not beyond_deadzone:
+				if absf(drag_accum_y) > deadzone and absf(drag_accum_y) > absf(drag_accum) * 1.25:
+					_cancel_drag()
+					return
 
 			if beyond_deadzone or (absf(drag_accum) > deadzone):
 				if not beyond_deadzone:
@@ -202,6 +217,7 @@ func _cancel_drag() -> void:
 	drag_touching = false
 	drag_speed = 0.0
 	drag_accum = 0.0
+	drag_accum_y = 0.0
 	last_drag_accum = 0.0
 	drag_from = 0.0
 

@@ -14,20 +14,20 @@ const LEGACY_STR_META := &"phosprite_legacy_timeline_str"
 const Q_ACTIVE_META := &"phosprite_q_icon_active"
 
 const BUTTON_ICON_MAP := {
-	"AddLayer": &"new_item",
-	"RemoveLayer": &"remove_item",
+	"AddLayer": &"new_layer",
+	"RemoveLayer": &"remove_layer",
 	"MoveUpLayer": &"move_up",
 	"MoveDownLayer": &"move_down",
-	"CloneLayer": &"copy_item",
+	"CloneLayer": &"copy_layer",
 	"MergeDownLayer": &"merge_down",
 	"LayerFX": &"effects",
 	"EffectsIconButton": &"effects",
-	"KeyframeTimelineButton": &"more_tools",
+	"TimelineSettingsButton": &"timeline_settings",
 	"AddFrame": &"new_item",
 	"DeleteFrame": &"remove_item",
 	"CopyFrame": &"copy_item",
-	"MoveFrameLeft": &"prev_frame",
-	"MoveFrameRight": &"next_frame",
+	"MoveFrameLeft": &"move_frame_left",
+	"MoveFrameRight": &"move_frame_right",
 	"FirstFrame": &"step_first",
 	"PreviousFrame": &"prev_frame",
 	"PlayBackwards": &"play_backwards",
@@ -37,7 +37,6 @@ const BUTTON_ICON_MAP := {
 	"OnionSkinning": &"onion_skin",
 }
 
-static var _clean_layer_icons: Dictionary = {}
 static var _flat_empty_style := StyleBoxEmpty.new()
 static var _flat_hover_styles: Dictionary = {}
 
@@ -72,11 +71,7 @@ static func apply(timeline: Control) -> void:
 		var gbtn := timeline.find_child(gname, true, false) as BaseButton
 		if gbtn != null:
 			style_flat_layer_button(gbtn, mode)
-			if (
-				mode != Tokens.LEGACY
-				and gbtn.get_child_count() > 0
-				and gbtn.get_child(0) is TextureRect
-			):
+			if gbtn.get_child_count() > 0 and gbtn.get_child(0) is TextureRect:
 				apply_layer_icon(gbtn.get_child(0) as TextureRect, global_defaults[gname], mode)
 	_sync_timeline_state_buttons(timeline)
 	if timeline.has_method(&"update_global_layer_buttons") and Global.current_project != null:
@@ -95,7 +90,7 @@ static func _style_add_layer_dropdown(button: Button, mode: StringName) -> void:
 				tex_rect.set_meta(LEGACY_FLT_META, tex_rect.texture_filter)
 				tex_rect.set_meta(LEGACY_EXP_META, tex_rect.expand_mode)
 				tex_rect.set_meta(LEGACY_STR_META, tex_rect.stretch_mode)
-			var chev := QIcons.compact_icon_1x(&"chevron_down")
+			var chev := QIcons.standard_icon_1x(&"layer_type")
 			if chev != null:
 				tex_rect.set_meta(Q_ACTIVE_META, true)
 				tex_rect.texture = chev
@@ -117,6 +112,11 @@ static func _apply_button_q_icon(button: Button, mode: StringName) -> void:
 	var tex_rect := button.get_node_or_null(^"TextureRect") as TextureRect
 	if tex_rect == null:
 		return
+	# Only the legacy scene mirrors a shared right arrow for MoveFrameLeft.
+	if button.name == &"MoveFrameLeft":
+		tex_rect.flip_h = mode == Tokens.LEGACY
+	if button.button_pressed and button.name in [&"PlayForward", &"PlayBackwards"]:
+		icon_id = &"pause"
 	if mode != Tokens.LEGACY:
 		if not tex_rect.has_meta(LEGACY_TEX_META):
 			tex_rect.set_meta(LEGACY_TEX_META, tex_rect.texture)
@@ -141,9 +141,10 @@ static func _apply_button_q_icon(button: Button, mode: StringName) -> void:
 				)
 			tex_rect.set_meta(Q_ACTIVE_META, true)
 			tex_rect.texture = q_tex
-			tex_rect.offset_left = -10.0
+			# The desktop split button anchors its icon to the left, not the center.
+			tex_rect.offset_left = 0.0 if tex_rect.anchor_left == 0.0 else -10.0
 			tex_rect.offset_top = -10.0
-			tex_rect.offset_right = 10.0
+			tex_rect.offset_right = tex_rect.offset_left + 20.0
 			tex_rect.offset_bottom = 10.0
 			tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
@@ -176,222 +177,6 @@ static func _restore_tex_rect(tex_rect: TextureRect) -> void:
 		tex_rect.remove_meta(Q_ACTIVE_META)
 		if tex_rect.has_meta(&"phosprite_precolored_icon"):
 			tex_rect.remove_meta(&"phosprite_precolored_icon")
-
-
-static func _make_crisp_layer_icon(kind: StringName, mode: StringName) -> ImageTexture:
-	var key := "%s|%s" % [kind, mode]
-	if _clean_layer_icons.has(key):
-		return _clean_layer_icons[key] as ImageTexture
-	var img := Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
-	img.fill(Color.TRANSPARENT)
-	var ink := Tokens.color(mode, &"text_primary")
-	var muted := Tokens.color(mode, &"text_muted")
-	var accent := Tokens.color(mode, &"accent_primary")
-	var lilac := Tokens.color(mode, &"accent_soft")
-	var gold := Color("#F2B84B") if mode == Tokens.SUNNY else Color("#FFD166")
-
-	var pattern: Array[String] = []
-	var palette := {"#": ink, "m": muted, "a": accent, "l": lilac, "g": gold, "w": Color.WHITE}
-	match kind:
-		&"eye_open":
-			pattern = [
-				"................",
-				"................",
-				"................",
-				".....######.....",
-				"...##llllll##...",
-				"..#ll##aa##ll#..",
-				".#ll#awwwwa#ll#.",
-				".#l#a#a##a#a#l#.",
-				".#l#a#a##a#a#l#.",
-				".#ll#a#aa#a#ll#.",
-				"..#ll##aa##ll#..",
-				"...##llllll##...",
-				".....######.....",
-				"................",
-				"................",
-				"................",
-			]
-		&"eye_closed":
-			pattern = [
-				"................",
-				"................",
-				"................",
-				"................",
-				"................",
-				"..m..........m..",
-				"...mm......mm...",
-				"....mmmmmmmm....",
-				".....m.mm.m.....",
-				"....m..mm..m....",
-				"................",
-				"................",
-				"................",
-				"................",
-				"................",
-				"................",
-			]
-		&"lock_closed":
-			pattern = [
-				"................",
-				".....######.....",
-				"....#......#....",
-				"....#......#....",
-				"....#......#....",
-				"...##########...",
-				"...#gggggggg#...",
-				"...#gg####gg#...",
-				"...#gg####gg#...",
-				"...#ggg##ggg#...",
-				"...#ggg##ggg#...",
-				"...#gggggggg#...",
-				"...##########...",
-				"................",
-				"................",
-				"................",
-			]
-		&"lock_open":
-			pattern = [
-				"................",
-				".......#####....",
-				"......m.....m...",
-				"......m.....m...",
-				"......m.........",
-				"...mmmmmmmmmm...",
-				"...m........m...",
-				"...m...mm...m...",
-				"...m...mm...m...",
-				"...m...mm...m...",
-				"...m........m...",
-				"...mmmmmmmmmm...",
-				"................",
-				"................",
-				"................",
-				"................",
-			]
-		&"cel_linked":
-			pattern = [
-				"................",
-				"................",
-				"................",
-				"................",
-				"..#####..#####..",
-				".#aaaaa##aaaaa#.",
-				".#a...####...a#.",
-				".#a..######..a#.",
-				".#a...####...a#.",
-				".#aaaaa##aaaaa#.",
-				"..#####..#####..",
-				"................",
-				"................",
-				"................",
-				"................",
-				"................",
-			]
-		&"cel_unlinked":
-			pattern = [
-				"................",
-				"................",
-				"................",
-				"................",
-				"..mmmm....mmmm..",
-				".m....m..m....m.",
-				".m............m.",
-				".m....m..m....m.",
-				".m............m.",
-				".m....m..m....m.",
-				"..mmmm....mmmm..",
-				"................",
-				"................",
-				"................",
-				"................",
-				"................",
-			]
-		&"group_expanded":
-			pattern = [
-				"................",
-				"................",
-				"..#####.........",
-				".#lllll#........",
-				".#lllll#######..",
-				".#llllllllllll#.",
-				".#llllllllllll#.",
-				".#ll########ll#.",
-				".#ll#llllll#ll#.",
-				".#ll#llllll#ll#.",
-				".#ll########ll#.",
-				"..############..",
-				"................",
-				"................",
-				"................",
-				"................",
-			]
-		&"group_collapsed":
-			pattern = [
-				"................",
-				"................",
-				"..mmmmm.........",
-				".m.....m........",
-				".m.....mmmmmmm..",
-				".m............m.",
-				".m............m.",
-				".m............m.",
-				".m............m.",
-				".m............m.",
-				".m............m.",
-				"..mmmmmmmmmmmm..",
-				"................",
-				"................",
-				"................",
-				"................",
-			]
-		&"keyframe_view_off":
-			pattern = [
-				"................",
-				"................",
-				"................",
-				"................",
-				".......##.......",
-				"......#aa#......",
-				"..##.#aaaa#.##..",
-				".#ll##aaaa##ll#.",
-				".#ll##aaaa##ll#.",
-				"..##.#aaaa#.##..",
-				"......#aa#......",
-				".......##.......",
-				"................",
-				"................",
-				"................",
-				"................",
-			]
-		&"keyframe_view_on":
-			pattern = [
-				"................",
-				".##############.",
-				".#..#......#..#.",
-				"................",
-				".......##.......",
-				"......#aa#......",
-				"..##.#awwa#.##..",
-				".#aa##awwa##aa#.",
-				".#aa##awwa##aa#.",
-				"..##.#awwa#.##..",
-				"......#aa#......",
-				".......##.......",
-				"................",
-				".#..#......#..#.",
-				".##############.",
-				"................",
-			]
-	for y in range(mini(16, pattern.size())):
-		var row: String = pattern[y]
-		for x in range(mini(16, row.length())):
-			var ch := row[x]
-			if palette.has(ch):
-				img.set_pixel(x, y, palette[ch])
-	var tex := ImageTexture.create_from_image(img)
-	_clean_layer_icons[key] = tex
-	return tex
 
 
 static func style_flat_layer_button(button: BaseButton, mode: StringName) -> void:
@@ -429,16 +214,19 @@ static func style_flat_layer_button(button: BaseButton, mode: StringName) -> voi
 
 
 static func apply_layer_icon(tex_rect: TextureRect, kind: StringName, mode: StringName) -> void:
-	if not is_instance_valid(tex_rect) or mode == Tokens.LEGACY:
+	if not is_instance_valid(tex_rect):
 		return
-	var tex := _make_crisp_layer_icon(kind, mode)
+	if mode == Tokens.LEGACY:
+		_restore_tex_rect(tex_rect)
+		return
+	var tex := QIcons.standard_icon_1x(kind)
 	if tex != null:
+		_save_legacy_tex_rect(tex_rect)
 		tex_rect.set_meta(Q_ACTIVE_META, true)
-		tex_rect.set_meta(&"phosprite_precolored_icon", true)
 		tex_rect.texture = tex
 		tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
-		tex_rect.modulate = Color.WHITE
+		tex_rect.modulate = Stage4.icon_tint_for_button(mode, tex_rect.get_parent() as BaseButton)
 		tex_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
@@ -451,7 +239,9 @@ static func sync_global_layer_buttons(
 		btns[0].get_child(0) as TextureRect, &"eye_open" if flags[0] else &"eye_closed", mode
 	)
 	apply_layer_icon(
-		btns[1].get_child(0) as TextureRect, &"lock_closed" if flags[1] else &"lock_open", mode
+		btns[1].get_child(0) as TextureRect,
+		&"lock_closed" if flags[1] else &"layer_lock_open",
+		mode
 	)
 	apply_layer_icon(
 		btns[2].get_child(0) as TextureRect,

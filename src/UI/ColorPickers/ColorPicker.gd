@@ -3,6 +3,7 @@ extends Container
 signal color_options_toggled(expanded: bool)
 
 const TOUCH_MODAL_GUARD := preload("res://src/InputAdapter/TouchModalGuard.gd")
+const TOUCH_UI_BEHAVIOR := preload("res://src/InputAdapter/TouchUIBehavior.gd")
 const TOUCH_TOOLTIP_META := &"phosprite_touch_tooltip"
 const TOUCH_MOUSE_FILTER_META := &"phosprite_touch_mouse_filter"
 const TOUCH_TAP_SLOP_PX := 12.0
@@ -37,6 +38,7 @@ var _skip_color_picker_update := false
 var _screen_sampler_button: BaseButton
 var _touch_color_ui_mode := false
 var _touch_color_candidates: Dictionary = {}
+var _last_touch_msec := -1
 var _ios_screen_sampler_armed := false
 var _bound_viewport: Viewport
 
@@ -591,14 +593,25 @@ func _input(event: InputEvent) -> void:
 		_close_color_options_popup()
 	if OS.get_name() == "iOS":
 		if event is InputEventScreenTouch:
+			_last_touch_msec = Time.get_ticks_msec()
 			_handle_color_control_touch(event as InputEventScreenTouch)
 		elif event is InputEventScreenDrag:
+			_last_touch_msec = Time.get_ticks_msec()
 			_handle_color_control_drag(event as InputEventScreenDrag)
 		elif (
 			(event is InputEventMouseMotion or event is InputEventMouseButton)
 			and event.device != -1
 		):
-			_restore_pointer_color_ui()
+			if (
+				TOUCH_UI_BEHAVIOR
+				. should_restore_pointer_mode(
+					event.device,
+					not _touch_color_candidates.is_empty(),
+					Time.get_ticks_msec(),
+					_last_touch_msec,
+				)
+			):
+				_restore_pointer_color_ui()
 
 	var hue_value: float = float(_mm_change_hue.get_action_distance(event))
 	var sat_value: float = float(_mm_change_sat.get_action_distance(event))
@@ -766,6 +779,8 @@ func _enter_touch_color_ui() -> void:
 
 
 func _restore_pointer_color_ui() -> void:
+	if not _touch_color_candidates.is_empty():
+		return
 	if not _touch_color_ui_mode:
 		return
 	_touch_color_ui_mode = false

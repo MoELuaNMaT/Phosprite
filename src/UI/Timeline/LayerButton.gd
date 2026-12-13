@@ -376,39 +376,35 @@ func update_buttons() -> void:
 		or not is_instance_valid(lock_button)
 	):
 		return
+	var cur_mode := Stage4.active_mode()
 	if layer is GroupLayer and is_instance_valid(expand_button):
-		if layer.expanded:
-			Global.change_button_texturerect(expand_button.get_child(0), "group_expanded.png")
-		else:
-			Global.change_button_texturerect(expand_button.get_child(0), "group_collapsed.png")
+		var expand_tr := expand_button.get_child(0) as TextureRect
+		PhospriteStage4Timeline.apply_layer_icon(
+			expand_tr, &"group_expanded" if layer.expanded else &"group_collapsed", cur_mode
+		)
+		if cur_mode == PhospriteTokens.LEGACY:
+			Global.change_button_texturerect(
+				expand_tr, "group_expanded.png" if layer.expanded else "group_collapsed.png"
+			)
 
-	var px_mode := Stage4.active_mode() != PhospriteTokens.LEGACY
 	var vis_tr := visibility_button.get_child(0) as TextureRect
 	var lock_tr := lock_button.get_child(0) as TextureRect
-	if px_mode:
-		var cur_mode := Stage4.active_mode()
+	PhospriteStage4Timeline.apply_layer_icon(
+		vis_tr, &"eye_open" if layer.visible else &"eye_closed", cur_mode
+	)
+	PhospriteStage4Timeline.apply_layer_icon(
+		lock_tr, &"lock_closed" if layer.locked else &"layer_lock_open", cur_mode
+	)
+	if linked_button:
 		PhospriteStage4Timeline.apply_layer_icon(
-			vis_tr, &"eye_open" if layer.visible else &"eye_closed", cur_mode
+			linked_button.get_child(0) as TextureRect,
+			&"cel_linked" if layer.new_cels_linked else &"cel_unlinked",
+			cur_mode
 		)
-		PhospriteStage4Timeline.apply_layer_icon(
-			lock_tr, &"lock_closed" if layer.locked else &"lock_open", cur_mode
-		)
-		if linked_button:
-			var link_tr := linked_button.get_child(0) as TextureRect
-			PhospriteStage4Timeline.apply_layer_icon(
-				link_tr,
-				&"cel_linked" if layer.new_cels_linked else &"cel_unlinked",
-				Stage4.active_mode()
-			)
-	else:
-		var legacy_seed := load("res://assets/graphics/layers/layer_visible.png") as Texture2D
+	if cur_mode == PhospriteTokens.LEGACY:
 		for tr_item in [vis_tr, lock_tr, linked_button.get_child(0) if linked_button else null]:
 			if tr_item is TextureRect:
-				var rect := tr_item as TextureRect
-				rect.remove_meta(&"phosprite_q_icon_active")
-				rect.modulate = Global.modulate_icon_color
-				if rect.texture == null or rect.texture.resource_path.is_empty():
-					rect.texture = legacy_seed
+				tr_item.modulate = Global.modulate_icon_color
 		if layer.visible:
 			Global.change_button_texturerect(vis_tr, "layer_visible.png")
 		else:
